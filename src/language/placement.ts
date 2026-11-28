@@ -1,7 +1,7 @@
 import { AstUtils, type AstNode } from 'langium';
 import * as a from './generated/ast.js';
 import { formatName, formatPath, MESSAGE_SPELLING } from './names.js';
-import { body, constantValue, displayText, entryDeadline, entryPeriod, isExecutable, LIBRARY_3_0_URI, localOperation, members, nodes, occurrenceCount, occurrences, owner, resolve, schedule, signature, workspaceModels, OCCURRENCE_LIMIT, type Executable, type Occurrence, type Structure } from './semantic.js';
+import { body, constantValue, displayText, entryDeadline, entryPeriod, isExecutable, LIBRARY_3_0_URI, localOperation, members, nodes, occurrenceCount, occurrences, owner, resolve, schedule, signature, structureBase, workspaceModels, OCCURRENCE_LIMIT, type Executable, type Occurrence, type Structure } from './semantic.js';
 /**
  * Operation placement, Swaml::Os tasks and the static task rules of swa.ml 3.0 (WP8, ADR 0025): one plan per
  * deployment, shared by the validator (WP8-S01 to WP8-S10), the reference run (WP8-R01) and the binding check
@@ -11,7 +11,7 @@ export type TaskKindName = 'basic' | 'extended' | 'isr';
 /** The Swaml::Os role of a structure: the library's Task or Core, found through specialization and usage definitions. */
 export function osRole(s: Structure | undefined): 'Task' | 'Core' | undefined {
     const seen = new Set<Structure>();
-    for (let x: Structure | undefined = s; x && !seen.has(x); x = a.isComponentDef(x) ? x.specializes?.ref : x.definition?.ref) {
+    for (let x: Structure | undefined = s; x && !seen.has(x); x = structureBase(x)) {
         seen.add(x);
         // Only the built-in declaration counts: a workspace's own Swaml::Os hides the library package (WP3-L04), and its
         // Task or Core keeps the 2.2 meaning of an ordinary Node.

@@ -1,0 +1,45 @@
+package CombinedSchedule {
+  /** One schedule combined from three places (swa.ml 3.2): the definition WheelSensor samples every 10 ms, the part front of Axle adds a plausibility check every 10 ms, and the instance axle adds a wear counter every 10 ms. The instance runs all three. Entries that are due at the same instant are released in the combined order, the definition's first, then the part's, then the instance's, so the log of the sensor reads 1, 2, 3 at every 10 ms. Each entry keeps its own release guard and deadline: the check runs only while the sensor is enabled, and the wear counter has a deadline of 2 ms. */
+  component def WheelSensor {
+    const attribute enabled: bool = true;
+    attribute order: uint = 0;
+    attribute ticks: uint = 0;
+    operation sampleSpeed() {
+      ticks = ticks + 1;
+      order = order * 10 + 1;
+    }
+    schedule {
+      on every 10ms sampleSpeed();
+    }
+  }
+  component def Axle {
+    component front: WheelSensor {
+      attribute checks: uint = 0;
+      operation checkPlausible() {
+        checks = checks + 1;
+        order = order * 10 + 2;
+      }
+      schedule {
+        on every 10ms checkPlausible() if (enabled);
+      }
+    }
+  }
+  component axle: Axle {
+    component front {
+      attribute wear: uint = 0;
+      operation countWear() {
+        wear = wear + 1;
+        order = order * 10 + 3;
+      }
+      schedule {
+        on every 10ms countWear() deadline 2ms;
+      }
+    }
+  }
+  test 'Definition, part and instance entries run in order' of axle {
+    wait 10ms;
+    assert axle.front.order == 123;
+    wait 10ms;
+    assert axle.front.order == 123123 and axle.front.ticks == 2 and axle.front.checks == 2 and axle.front.wear == 2;
+  }
+}

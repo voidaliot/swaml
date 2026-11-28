@@ -13,7 +13,7 @@ export function withoutLanguageVersion(args: string[]): string[] {
             selected = true;
             const version = arg === '--language-version' ? args[++i] : arg.slice('--language-version='.length);
             if (version !== LANGUAGE_VERSION)
-                throw new Error(`Unsupported language version ${version ?? '(missing)'}; this host implements swa.ml ${LANGUAGE_VERSION}.${version === '2.3' ? ' The edition drafted as 2.3 is swa.ml 3.0, and swa.ml 3.1 adds to it: pass --language-version 3.1.' : version === '3.0' ? ' swa.ml 3.1 adds to 3.0 and every 3.0 source is valid 3.1: pass --language-version 3.1.' : ''}`);
+                throw new Error(`Unsupported language version ${version ?? '(missing)'}; this host implements swa.ml ${LANGUAGE_VERSION}.${version === '2.3' ? ' The edition drafted as 2.3 is swa.ml 3.0, and swa.ml 3.1 and 3.2 add to it: pass --language-version 3.2.' : version === '3.0' || version === '3.1' ? ` swa.ml 3.2 adds to ${version} and every ${version} source is valid 3.2: pass --language-version 3.2.` : ''}`);
         }
         else
             rest.push(arg);

@@ -1,0 +1,40 @@
+package RedefinedInAddition {
+  /** Replacing inside an addition (swa.ml 3.2). The instance lamp adds to its part driver and replaces two inherited things on purpose, each written with redefines: the operation dim, which the part already has (without redefines it would be the error "Inherited member dim needs redefines"), and the 50 ms entry of refresh, which now has a 10 ms deadline (without redefines, an entry with the same trigger and operation would be ignored with a warning, and the inherited entry would keep its deadline). Everything else the part has stays: refresh still calls dim, now the redefined one, and the added entry for check comes on top. */
+  component def Driver {
+    attribute level: uint = 100;
+    attribute refreshes: uint = 0;
+    operation dim() {
+      level = level - 10;
+    }
+    operation refresh() {
+      refreshes = refreshes + 1;
+      dim();
+    }
+    schedule {
+      on every 50ms refresh();
+    }
+  }
+  component def Lamp {
+    component driver: Driver;
+  }
+  component lamp: Lamp {
+    component driver {
+      attribute checks: uint = 0;
+      redefines operation dim() {
+        level = level - 1;
+      }
+      operation check() {
+        checks = checks + 1;
+      }
+      schedule {
+        redefines on every 50ms refresh() deadline 10ms;
+        on every 25ms check();
+      }
+    }
+  }
+  test 'Redefined dim and entry, added check' of lamp {
+    /** Two refreshes by 100 ms, each dimming by the redefined 1, and four checks. */
+    wait 100ms;
+    assert lamp.driver.refreshes == 2 and lamp.driver.level == 98 and lamp.driver.checks == 4;
+  }
+}

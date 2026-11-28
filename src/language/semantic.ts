@@ -31,30 +31,313 @@ export function resolve(n: AstNode, name: string, models: readonly a.Model[]): a
     const matches = models.flatMap(m => m.packages.flatMap(p => p.elements.filter(e => name.includes('::') ? `${p.name}::${e.name}` === name : e.name === name && (p === pkg || pkg?.imports.some(i => i.namespace === p.name)))));
     return matches.length === 1 ? matches[0] : undefined;
 }
+/**
+ * The structure c inherits its members and schedule from: the specialized definition of a definition; for a usage, the
+ * inherited part it adds to when it is an addition (3.2, ADD-S01), otherwise its definition. Every inheritance walk
+ * (members, schedule, the base chain of a rule) goes through here, so an addition inherits exactly as a usage of its part.
+ */
+export function structureBase(c: Structure): Structure | undefined {
+    if (a.isComponentDef(c))
+        return c.specializes?.ref;
+    return additionTarget(c) ?? c.definition?.ref;
+}
+/** The bases of c, nearest first (structureBase repeated), stopping before a cycle. */
+export function baseChain(c: Structure): Structure[] {
+    const out: Structure[] = [], seen = new Set<Structure>([c]);
+    for (let b = structureBase(c); b && !seen.has(b); b = structureBase(b)) {
+        seen.add(b);
+        out.push(b);
+    }
+    return out;
+}
+/**
+ * The member named name that c inherits: the declaration of its nearest base that declares one (the member that
+ * members(base) holds under that name), or undefined.
+ */
+export function inheritedMember(c: Structure, name: string): a.ComponentMember | undefined {
+    for (const b of baseChain(c)) {
+        const m = b.members.find(x => !a.isSchedule(x) && (x as Node).name === name);
+        if (m)
+            return m;
+    }
+    return undefined;
+}
+const additionsInProgress = new Set<a.ComponentUsage>();
+/**
+ * The inherited part an addition adds to (3.2, ADD-S01): a child usage written without redefines, in a definition or
+ * usage whose base already has a part of that name, that either names no definition or repeats the inherited part's
+ * effective definition and multiplicity exactly (ADD-S02). It is the same occurrence as that part with more members:
+ * everything the part has stays, and what the addition writes comes on top. Any other child usage, every usage in
+ * 3.1 sources included, is no addition (none of them parse to one without an error, ADD-C01), so they keep their
+ * 3.1 meaning.
+ */
+export function additionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
+    if (u.redefines || !u.name || additionsInProgress.has(u))
+        return undefined;
+    // Memoized until the workspace changes (review F2): the document builder calls invalidateSemanticCaches when an update
+    // starts and after parsing and linking (swaml-document-builder.ts), and a hit whose target is no longer in its
+    // document's current tree is recomputed, so an edit of another document never leaves a stale target (re-review NEW-1).
+    if (additionMemo.has(u)) {
+        const known = additionMemo.get(u);
+        if (!known || AstUtils.getDocument(known).parseResult.value === AstUtils.findRootNode(known))
+            return known;
+    }
+    const target = computeAdditionTarget(u);
+    additionMemo.set(u, target);
+    return target;
+}
+let additionMemo = new WeakMap<a.ComponentUsage, a.ComponentUsage | undefined>();
+/**
+ * Forgets what the semantic algorithms remember about a workspace: the parts additions add to (additionTarget) and the
+ * effects of the last validation pass (useEffectCache). Hosts call it whenever documents change; the reference
+ * document builder does at the start of every update and after parsing and linking.
+ */
+export function invalidateSemanticCaches(): void {
+    additionMemo = new WeakMap();
+    effectCache = undefined;
+}
+function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
+    const holder = u.$container;
+    if (!a.isComponentDef(holder) && !a.isComponentUsage(holder))
+        return undefined;
+    additionsInProgress.add(u);
+    try {
+        const inherited = inheritedMember(holder, u.name);
+        if (!a.isComponentUsage(inherited) || inherited === u)
+            return undefined;
+        if (u.definition && (!u.definition.ref || u.definition.ref !== partDefinition(inherited) || u.size !== partSize(inherited)))
+            return undefined;
+        return inherited;
+    }
+    finally {
+        additionsInProgress.delete(u);
+    }
+}
+/** The effective definition of a part: the one it names, or for an addition that names none, its inherited part's (ADD-S02). */
+export function partDefinition(u: a.ComponentUsage): a.ComponentDef | undefined {
+    if (u.definition)
+        return u.definition.ref;
+    const target = additionTarget(u);
+    return target ? partDefinition(target) : undefined;
+}
+/** The effective multiplicity of a part: the one it writes, or for an addition that names no definition, its inherited part's (ADD-S05). */
+export function partSize(u: a.ComponentUsage): number | undefined {
+    if (u.definition)
+        return u.size;
+    const target = additionTarget(u);
+    return target ? partSize(target) : u.size;
+}
 export function members(c: Structure, seen = new Set<Structure>()): a.ComponentMember[] {
     if (seen.has(c))
         return [];
     seen.add(c);
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     const inherited = base ? members(base, seen) : [];
     const own = c.members.filter(x => !a.isSchedule(x));
     const names = new Set(own.filter(x => 'name' in x && x.name).map(x => (x as Node).name));
-    return [...inherited.filter(x => !('name' in x) || !names.has(x.name)), ...own];
+    // An addition stands where the part it adds to stands (ADD-R01), so adding to a part never reorders occurrences,
+    // initialization or releases; a redefinition, as in 3.1, comes after the inherited members.
+    const additions = new Map<string, a.ComponentUsage>();
+    if (inherited.length)
+        for (const x of own)
+            if (a.isComponentUsage(x) && !x.redefines && x.name && !additions.has(x.name) && inherited.some(y => a.isComponentUsage(y) && y.name === x.name) && additionTarget(x))
+                additions.set(x.name, x);
+    if (!additions.size)
+        return [...inherited.filter(x => !('name' in x) || !names.has(x.name)), ...own];
+    return [...inherited.flatMap(x => !('name' in x) || !names.has(x.name) ? [x] : additions.has((x as Node).name) ? [additions.get((x as Node).name)!] : []), ...own.filter(x => !a.isComponentUsage(x) || additions.get(x.name) !== x)];
 }
 /** The (trigger, operation) identity of a schedule entry, for inheritance replacement and duplicates (WP4-S07, WP4-M04). */
 export function entryKey(e: a.ScheduleEntry): string { return `${e.kind}:${triggerIdentity(e)}:${e.operation}`; }
+/**
+ * The effective schedule of c: the effective schedule of its base, then the entries c writes, in source order. An entry
+ * with the trigger identity of an inherited one replaces it in its place (a redefines entry, or in a specialization or
+ * a usage of a definition the 3.1 implicit replacement, WP4-S07), except in an addition, where an entry with an
+ * inherited entry's identity written without redefines is ignored and the inherited entry stays (ADD-S04, ignoredEntries);
+ * any other entry is added after the inherited ones (ADD-R02). Entries of a definition, of a part and of an instance
+ * therefore combine in the instance, base first.
+ */
 export function schedule(c: Structure, seen = new Set<Structure>()): a.ScheduleEntry[] {
     if (seen.has(c))
         return [];
     seen.add(c);
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     const out = new Map((base ? schedule(base, seen) : []).map(e => [entryKey(e), e]));
+    const inherited = new Map(out), adds = a.isComponentUsage(c) && !!additionTarget(c);
     for (const e of c.members.filter(a.isSchedule).flatMap(s => s.entries))
-        out.set(entryKey(e), e);
+        if (!(adds && !e.redefines && inherited.has(entryKey(e))))
+            out.set(entryKey(e), e);
     return [...out.values()];
+}
+/**
+ * The entries an addition writes that are ignored (ADD-S04): written without redefines with the trigger identity
+ * (WP4-S07: kind, member or period, and operation) of an entry the part already has, each with that inherited entry,
+ * which stays in the effective schedule and keeps its arguments, guard, deadline and concurrent flag.
+ */
+export function ignoredEntries(c: Structure): { entry: a.ScheduleEntry; inherited: a.ScheduleEntry }[] {
+    if (!a.isComponentUsage(c) || !additionTarget(c))
+        return [];
+    const base = structureBase(c), inherited = new Map((base ? schedule(base) : []).map(e => [entryKey(e), e]));
+    return c.members.filter(a.isSchedule).flatMap(s => s.entries).flatMap(e => !e.redefines && inherited.has(entryKey(e)) ? [{ entry: e, inherited: inherited.get(entryKey(e))! }] : []);
+}
+/** What kind of structure declares a member (ADD-M01): a definition, an instance (a top-level occurrence), a part, or an addition to an inherited part. */
+export type OriginRole = 'definition' | 'instance' | 'part' | 'addition';
+/**
+ * Where an effective member or schedule entry comes from (3.2, ADD-M01): the structure that declares it, its identity
+ * (Package::Definition, Package::instance or Package::Owner.part, the spelling of identity()), its role, and whether
+ * it is written with redefines (or, for an entry of a specialization or typed usage, replaces an inherited entry
+ * implicitly as in 3.1), with the inherited member or entry it replaces in the structure it is read for.
+ */
+export type MemberOrigin = { structure: Structure; identity: string; role: OriginRole; redefines: boolean; replaces?: a.ComponentMember | a.ScheduleEntry };
+/** The role of a structure as a declarer of members (ADD-M01). */
+export function originRole(s: Structure): OriginRole {
+    if (a.isComponentDef(s))
+        return 'definition';
+    if (a.isPackage(s.$container))
+        return 'instance';
+    return additionTarget(s) ? 'addition' : 'part';
+}
+function origin(declared: Structure, redefines: boolean, replaces: a.ComponentMember | a.ScheduleEntry | undefined): MemberOrigin {
+    return { structure: declared, identity: identity(declared), role: originRole(declared), redefines, ...(replaces ? { replaces } : {}) };
+}
+/**
+ * The effective members of c with their provenance (ADD-M01), in the order of members(c): for each member the structure
+ * that writes it (c or one of its bases, baseChain). Tools use it to show where each member of a combined part comes from.
+ */
+export function memberOrigins(c: Structure): { member: a.ComponentMember; origin: MemberOrigin }[] {
+    return members(c).map(m => {
+        const declared = container(m) ?? c, name = (m as Node).name as string | undefined, redefines = !!(m as Node).redefines;
+        return { member: m, origin: origin(declared, redefines, redefines && name ? inheritedMember(declared, name) : undefined) };
+    });
+}
+/** The effective schedule of c with the provenance of every entry (ADD-M01), in the order of schedule(c). */
+export function scheduleOrigins(c: Structure): { entry: a.ScheduleEntry; origin: MemberOrigin; ignored?: a.ScheduleEntry }[] {
+    const effective: { entry: a.ScheduleEntry; origin: MemberOrigin; ignored?: a.ScheduleEntry }[] = schedule(c).map(e => {
+        const declared = container(e) ?? c, base = structureBase(declared), key = entryKey(e);
+        const replaces = base ? schedule(base).find(x => entryKey(x) === key) : undefined;
+        return { entry: e, origin: origin(declared, !!replaces, replaces) };
+    });
+    // Ignored entries of c and of the additions it inherits from come last, marked with the inherited entry that stays.
+    const ignored = [c, ...baseChain(c)].flatMap(s => ignoredEntries(s)).map(x => ({ entry: x.entry, origin: origin(container(x.entry) ?? c, false, undefined), ignored: x.inherited }));
+    return [...effective, ...ignored];
 }
 export function signature(op: Executable): a.Operation | undefined { return a.isOperation(op) ? op : op.definition.ref; }
 export function body(op: Executable): a.OperationBody | undefined { return op.body ?? signature(op)?.body; }
+/** The nodes of root in its own flow: every descendant except those inside a nested operation. */
+function ownFlowNodes(root: AstNode): AstNode[] {
+    const out: AstNode[] = [];
+    const visit = (n: AstNode) => {
+        for (const x of AstUtils.streamContents(n)) {
+            if (isExecutable(x))
+                continue;
+            out.push(x);
+            visit(x);
+        }
+    };
+    visit(root);
+    return out;
+}
+/** Whether n is an item of a statement list: of an operation body, a block (an if branch, a loop, an event line, a part) or a state's braces. */
+const isListItem = (n: AstNode): boolean => n.$containerProperty === 'statements' && !!n.$container && (a.isOperationBody(n.$container) || a.isBlock(n.$container) || a.isElseIf(n.$container) || a.isStateStep(n.$container));
+/**
+ * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: a reachable `exit;` in its
+ * braces that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last
+ * inner state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively,
+ * every parallel counts). A `to S;` leaves s for S, which counts as a reached target instead; `return` and a failure
+ * end the operation. Without a reachability predicate every statement in s counts as reachable.
+ */
+export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boolean = () => true): boolean {
+    for (const n of ownFlowNodes(s)) {
+        if (!(a.isParallel(n) || a.isExit(n)) || !reachable(n))
+            continue;
+        if (a.isParallel(n))
+            return true;
+        let x = owner(n, a.isStateStep);
+        while (x && x !== s) {
+            const parent = x.$container;
+            if (!a.isStateStep(parent))
+                return true;
+            const list = parent.statements;
+            if (list[list.indexOf(x) + 1])
+                break;
+            x = parent;
+        }
+        if (x === s)
+            return true;
+    }
+    return false;
+}
+/** What UNR-S01 reports: a reachable state that is never left and the statements after it in its list that no flow reaches. */
+export type UnreachableRun = { state: a.StateStep; statements: AstNode[]; /** 'to' when a reached jump leaves the state, which then never falls through; 'none' when nothing leaves it. */ leftBy: 'none' | 'to' };
+/**
+ * The statements of an operation's own flow that are never reached because a state before them in the same list is
+ * never left (3.2, UNR-S01). Reachability is computed forwards to a fixpoint over the statement lists of the operation
+ * (its body, blocks, state braces and parts of a parallel): the first item of a list is reached when its owner is; the
+ * next item when the previous one is reached and is not a state that is never left (every other statement counts as
+ * going on, conservatively); a state named by a `to` written in reached code is reached, with every state around it
+ * (a jump enters the parents on the way). A state is never left when no reached `exit;` or parallel lets it fall
+ * through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
+ * list up to the first reached one. Tools may grey the statements out; the validator reports one warning per run, at
+ * its first statement (UNR-D01).
+ */
+export function unreachableStatements(op: Executable): UnreachableRun[] {
+    const b = body(op);
+    if (!b)
+        return [];
+    const flow = ownFlowNodes(b), states = flow.filter(a.isStateStep);
+    if (!states.length)
+        return [];
+    const jumps = flow.filter(a.isJump), byName = new Map(states.map(s => [s.name, s] as const));
+    const reached = new Set<AstNode>();
+    const reachable = (n: AstNode): boolean => { for (let p: AstNode | undefined = n; p && p !== b; p = p.$container) if (isListItem(p) && !reached.has(p)) return false; return true; };
+    const never = new Map<a.StateStep, boolean>();
+    const neverLeft = (s: a.StateStep) => never.get(s) ?? never.set(s, !stateFallsThrough(s, reachable)).get(s)!;
+    const isList = (n: AstNode): n is a.OperationBody | a.Block | a.ElseIf | a.StateStep => a.isOperationBody(n) || a.isBlock(n) || a.isElseIf(n) || a.isStateStep(n);
+    for (let changed = true; changed;) {
+        changed = false;
+        never.clear();
+        const add = (n: AstNode) => { if (!reached.has(n)) { reached.add(n); changed = true; } };
+        // Depth first in text order, so a state's braces are visited before the item after it asks whether it is left
+        // (one pass per jump instead of one pass per state, review round 3).
+        const visit = (n: AstNode): void => {
+            if (isList(n)) {
+                const items = n.statements as AstNode[];
+                for (let k = 0; k < items.length; k++) {
+                    if (k === 0 || reached.has(items[k - 1]) && !(a.isStateStep(items[k - 1]) && neverLeft(items[k - 1] as a.StateStep)))
+                        add(items[k]);
+                    if (reached.has(items[k]))
+                        visit(items[k]);
+                }
+                return;
+            }
+            for (const x of AstUtils.streamContents(n))
+                if (!isExecutable(x))
+                    visit(x);
+        };
+        visit(b);
+        for (const j of jumps) {
+            const target = j.target !== undefined ? byName.get(j.target) : undefined;
+            if (target && reachable(j))
+                for (let p: AstNode | undefined = target; p && p !== b; p = p.$container)
+                    if (isListItem(p))
+                        add(p);
+        }
+    }
+    never.clear();
+    const runs: UnreachableRun[] = [];
+    for (const s of states) {
+        if (!reachable(s) || !neverLeft(s))
+            continue;
+        const list = (s.$container as { statements: AstNode[] }).statements, after: AstNode[] = [];
+        for (const n of list.slice(list.indexOf(s) + 1)) {
+            if (reached.has(n))
+                break;
+            after.push(n);
+        }
+        if (after.length)
+            runs.push({ state: s, statements: after, leftBy: ownFlowNodes(s).some(j => a.isJump(j) && reachable(j) && !ownFlowNodes(s).some(x => a.isStateStep(x) && x.name === j.target) && j.target !== s.name) ? 'to' : 'none' });
+    }
+    return runs;
+}
 /** The states of an operation's own body (not of nested operations), parents before their inner states, in source order (SIF-G01). */
 export function flowStates(op: Executable): a.StateStep[] {
     const b = body(op);
@@ -473,7 +756,8 @@ export function endpoint(c: Structure, path: string): {
     if (parts.length === 2) {
         const match = /^(.+?)(?:\[(\d+)\])?$/.exec(parts[0]);
         const child = match && members(c).filter(a.isComponentUsage).find(x => x.name === match[1]);
-        if (!child || (child.size !== undefined ? match![2] === undefined || Number(match![2]) >= child.size : match![2] !== undefined))
+        const size = child ? partSize(child) : undefined;
+        if (!child || (size !== undefined ? match![2] === undefined || Number(match![2]) >= size : match![2] !== undefined))
             return undefined;
         structure = child;
     }
@@ -780,9 +1064,9 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
     }
 }
 export const OCCURRENCE_LIMIT = 10000;
-export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number { const def = a.isComponentUsage(c) ? c.definition?.ref ?? c : c; if (seen.has(def))
+export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number { const def = a.isComponentUsage(c) ? partDefinition(c) ?? c : c; if (seen.has(def))
     return 0; let count = 1; for (const child of members(c).filter(a.isComponentUsage)) {
-    count += (child.size ?? 1) * occurrenceCount(child, new Set([...seen, def]));
+    count += (partSize(child) ?? 1) * occurrenceCount(child, new Set([...seen, def]));
     if (count > OCCURRENCE_LIMIT || !Number.isSafeInteger(count))
         return OCCURRENCE_LIMIT + 1;
 } return count; }
@@ -795,19 +1079,21 @@ export type Occurrence = {
 export function occurrences(root: Structure, prefix = root.name, seen = new Set<Structure>()): Occurrence[] {
     if (!seen.size && occurrenceCount(root) > OCCURRENCE_LIMIT)
         throw new Error('Reference occurrence limit exceeded');
-    const def = a.isComponentUsage(root) ? root.definition?.ref ?? root : root;
+    const def = a.isComponentUsage(root) ? partDefinition(root) ?? root : root;
     if (seen.has(def))
         return [];
     const out: Occurrence[] = [{ path: prefix, structure: root, definition: def }];
     const next = new Set([...seen, def]);
-    for (const ch of members(root).filter(a.isComponentUsage))
-        for (let i = 0; i < (ch.size ?? 1); i++) {
-            const path = `${prefix}.${ch.name}${ch.size !== undefined ? `[${i}]` : ''}`;
+    for (const ch of members(root).filter(a.isComponentUsage)) {
+        const size = partSize(ch);
+        for (let i = 0; i < (size ?? 1); i++) {
+            const path = `${prefix}.${ch.name}${size !== undefined ? `[${i}]` : ''}`;
             const children = occurrences(ch, path, next);
             if (children[0])
                 children[0].parent = prefix;
             out.push(...children);
         }
+    }
     return out;
 }
 export function isNode(c: Structure, seen = new Set<Structure>()): boolean {
@@ -816,7 +1102,7 @@ export function isNode(c: Structure, seen = new Set<Structure>()): boolean {
     seen.add(c);
     if (identity(c) === 'Swaml::Platform::Node')
         return true;
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     return !!base && isNode(base, seen);
 }
 
@@ -891,7 +1177,8 @@ export function designComponent(p: a.Package, path: string): Structure | undefin
     let current: Structure | undefined = p.elements.find((e): e is Structure => (a.isComponentDef(e) || a.isComponentUsage(e)) && e.name === head);
     for (const part of tail) {
         const match = /^(.+?)(?:\[(\d+)\])?$/.exec(part)!, child: a.ComponentUsage | undefined = current && members(current).filter(a.isComponentUsage).find(x => x.name === match[1]);
-        if (!child || match[2] !== undefined && (child.size === undefined || Number(match[2]) >= child.size))
+        const size = child ? partSize(child) : undefined;
+        if (!child || match[2] !== undefined && (size === undefined || Number(match[2]) >= size))
             return undefined;
         current = child;
     }
@@ -1049,7 +1336,7 @@ export function testCanAccess(s: a.Scenario, path: string): boolean {
     for (const part of parts) {
         // A part of a multiplicity family is named with its literal index, as in twins[0] (WP1-S06).
         const [, name, index] = /^(.*?)(?:\[(\d+)\])?$/.exec(part)!;
-        current = current && members(current).filter(a.isComponentUsage).find(child => child.name === name && (index === undefined ? child.size === undefined : child.size !== undefined && Number(index) < child.size));
+        current = current && members(current).filter(a.isComponentUsage).find(child => child.name === name && (index === undefined ? partSize(child) === undefined : partSize(child) !== undefined && Number(index) < partSize(child)!));
         if (!current)
             return false;
     }
@@ -1185,7 +1472,8 @@ export function walkParts(start: Structure, path: string, steps: readonly Step[]
         if (!child)
             break;
         const next = steps[i + 1];
-        if (child.size === undefined) {
+        const size = partSize(child);
+        if (size === undefined) {
             if (next && next.index !== undefined)
                 return { structure, path: at, next: i, problem: { problem: 'single', child, index: next.index, path: at + '.' + child.name } };
             at += '.' + child.name;
@@ -1197,7 +1485,7 @@ export function walkParts(start: Structure, path: string, steps: readonly Step[]
             const n = literalIndex(next.index);
             if (n === undefined)
                 return { structure, path: at, next: i, problem: { problem: 'literal', child, index: next.index, path: at + '.' + child.name } };
-            if (!Number.isSafeInteger(n) || n < 0 || n >= child.size)
+            if (!Number.isSafeInteger(n) || n < 0 || n >= size)
                 return { structure, path: at, next: i, problem: { problem: 'range', child, index: next.index, path: at + '.' + child.name } };
             at += `.${child.name}[${n}]`;
             i += 2;

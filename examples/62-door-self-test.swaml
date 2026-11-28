@@ -1,0 +1,40 @@
+package DoorSelfTest {
+  /** A door control unit samples its inputs through an input abstraction (swa.ml 3.2). The definition filters glitches every 5 ms on its ioIn part; the instance dcu adds a self test to that part by writing the part again without redefines. dcu.ioIn keeps filterGlitch and its 5 ms entry and gains selfTest and its 100 ms entry; no type is repeated, and selfTest calls the inherited filterGlitch. */
+  component def IoHwAbInput {
+    attribute samples: uint = 0;
+    operation sample() {
+      samples = samples + 1;
+    }
+    schedule {
+      on every 10ms sample();
+    }
+  }
+  component def DoorControlUnit {
+    component ioIn: IoHwAbInput {
+      attribute glitches: uint = 0;
+      operation filterGlitch() {
+        glitches = glitches + 1;
+      }
+      schedule {
+        on every 5ms filterGlitch();
+      }
+    }
+  }
+  component dcu: DoorControlUnit {
+    component ioIn {
+      attribute selfTests: uint = 0;
+      operation selfTest() {
+        filterGlitch();
+        selfTests = selfTests + 1;
+      }
+      schedule {
+        on every 100ms selfTest();
+      }
+    }
+  }
+  test 'Self test adds to the part' of dcu {
+    /** At 100 ms the inherited entries have run 20 and 10 times and the added entry once, and its call of filterGlitch counted one more glitch. */
+    wait 100ms;
+    assert dcu.ioIn.samples == 10 and dcu.ioIn.glitches == 21 and dcu.ioIn.selfTests == 1;
+  }
+}

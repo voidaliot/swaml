@@ -1,7 +1,7 @@
 import { AstUtils, DefaultDocumentBuilder, DefaultDocumentValidator, DocumentState, type LangiumDocument, type AstNode, type BuildOptions, type LinkingError, type LangiumSharedCoreServices, type ValidationOptions } from 'langium';
 import type { CancellationToken, Diagnostic } from 'vscode-languageserver';
 import { isModel, isPackage, type Model, type Package } from './generated/ast.js';
-import { LIBRARY_3_0_URI, isLibraryCopyDocument } from './semantic.js';
+import { LIBRARY_3_0_URI, isLibraryCopyDocument, invalidateSemanticCaches } from './semantic.js';
 import { MESSAGE_SPELLING, formatQualifiedName } from './names.js';
 import { BRACKET_NESTING_CLAUSE } from './swaml-syntax.js';
 /** The packages of each built-in document as loaded, before any is hidden. */
@@ -48,6 +48,10 @@ export class SwamlDocumentBuilder extends DefaultDocumentBuilder {
         };
         this.onUpdate(hide);
         this.onBuildPhase(DocumentState.IndexedContent, hide);
+        // What the semantic algorithms remember belongs to one state of the workspace (re-review NEW-1).
+        this.onUpdate(() => invalidateSemanticCaches());
+        this.onBuildPhase(DocumentState.Parsed, () => invalidateSemanticCaches());
+        this.onBuildPhase(DocumentState.Linked, () => invalidateSemanticCaches());
     }
     override async build<T extends AstNode>(documents: LangiumDocument<T>[], options?: BuildOptions, cancelToken?: CancellationToken): Promise<void> {
         const libraries = this.langiumDocuments.all.filter(d => d.uri.scheme === 'builtin' && !documents.some(x => x === d)).toArray();

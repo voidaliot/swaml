@@ -51,13 +51,45 @@ Strings use double quotes and the portable escapes for quote, backslash, newline
 
 ## 1.2 Components and occurrences
 
-component def declares a reusable type. component name: Type; creates a usage; a package-owned usage is a top-level occurrence and an execution root. An untyped package usage may own inline topology. Child usages require definitions. Closure is checked per package over all top-level occurrences and package connections (section 2.3). Definitions may be reusable open libraries; an unused definition is not an execution root.
+component def declares a reusable type. component name: Type; creates a usage; a package-owned usage is a top-level occurrence and an execution root. An untyped package usage may own inline topology. Child usages require definitions, except an addition, which inherits the definition of the part it adds to (3.2, below). Closure is checked per package over all top-level occurrences and package connections (section 2.3). Definitions may be reusable open libraries; an unused definition is not an execution root.
 
 A component whose effective members, including specialization, have ports but no operations, schedule entries or parts is interface-only. It needs no implementation: the emission and input-owner rules of section 2.1 do not apply to it. In a run it does nothing on its own; only a case script acts through its ports. Actors (external systems) and test stubs are written as interface-only components.
 
-A usage body is an anonymous specialization with explicit whole-member replacement and added members, including typed roots. Single specializes inheritance is acyclic. An inherited member with the same name requires redefines; a nonexistent inherited target is an error. Replacement preserves category, types, operation signature and body category. Child component definitions may specialize the replaced type. Port replacement preserves directed compatibility and optionality. Attributes preserve constness and type. No partial operation-body merge, super dispatch or implicit shadowing exists.
+A usage body is an anonymous specialization with explicit whole-member replacement and added members, including typed roots. Single specializes inheritance is acyclic. An inherited member with the same name requires redefines; a nonexistent inherited target is an error. Replacement preserves category, types, operation signature and body category. Child component definitions may specialize the replaced type. Port replacement preserves directed compatibility and optionality. Attributes preserve constness and type. No partial operation-body merge, super dispatch or implicit shadowing exists. Writing an inherited part again without redefines adds to it (3.2, below); it never replaces it.
 
 A literal positive multiplicity [n] on a child creates n separate occurrences. Paths index every array usage with a literal in range, as in wheels[2].svc; a test's inspection path indexes part families the same way (section 3.7, WP1-S06). Connector loops and port arrays do not exist. Composition is finite and acyclic. Definition identity does not identify an occurrence or a store.
+
+### Additive usages (3.2)
+
+A part written again without `redefines`, inside an instance, a part or a specialising definition, adds to the part it inherits: what the addition writes comes on top of everything the part has, and nothing is dropped ([ADR 0028](../decisions/0028-additive-usages.md), the [door self test](../../examples/62-door-self-test.swaml), [combined schedule](../../examples/63-combined-schedule.swaml), [redefined in an addition](../../examples/64-redefined-in-addition.swaml) and [deeper addition](../../examples/65-deeper-addition.swaml) examples). Replacing stays possible, only with `redefines` written out, with the 3.1 meaning.
+
+```text
+component def DoorControlUnit {
+  component ioIn: IoHwAbInput {
+    operation filterGlitch() { }
+    schedule { on every 5ms filterGlitch(); }
+  }
+}
+component dcu: DoorControlUnit {
+  component ioIn {
+    operation selfTest() { filterGlitch(); }
+    schedule { on every 100ms selfTest(); }
+  }
+}
+```
+
+`dcu.ioIn` keeps `filterGlitch` and its 5 ms entry and gains `selfTest` and its 100 ms entry. Every addition was an error in 3.1 (`Inherited member ioIn needs redefines.`, or `A child usage requires a component definition.`), so every valid 3.1 source keeps its meaning.
+
+| ID | Rule |
+| --- | --- |
+| ADD-G01 | **Grammar.** An addition is an ordinary `ComponentUsage` without `redefines`; the only new syntax is an optional `redefines` before a schedule entry (`redefines on every 5ms f();`, `redefines after a b();`, ADD-S04). `redefines` was reserved in 3.1, so no 3.1 source changes its parse. |
+| ADD-S01 | **Addition.** A child usage written without `redefines`, in a component definition or usage whose base (its specialized definition, its definition, or for an addition the part it adds to) has a part of that name, is an addition to that part (`additionTarget` in `semantic.ts`; the nearest base that declares the name decides). It is the same occurrence, or the same family of occurrences, as that part: its base is the inherited part, so its effective members are the part's effective members followed by what it writes, and its effective schedule is the part's followed by its own entries (ADD-S04). An addition may stand in an instance, in a part of a definition, in a part redefinition, in a specialising definition (the specialization's part then adds to the base's) and in another addition. Deeper parts are addressed by nesting, `component a { component b { … } }`; there is no dotted path form. A part of a name the base does not have is a new part and needs a definition, as before. |
+| ADD-S02 | **No other type.** An addition names no definition, or repeats exactly the effective definition and multiplicity of the part it adds to (`component ioIn: IoHwAbInput { … }`), which changes nothing. Naming another definition (a subtype included) or another multiplicity without `redefines` is an error (SW2003, ADD-D02); with `redefines` it is the 3.1 part redefinition, which replaces the part and drops what the part wrote. |
+| ADD-S03 | **Same name.** A member an addition writes whose name the part already has (an operation, operation usage, attribute, port or connect, wherever in the part's chain it is declared) is an error without `redefines`, never a silent override (SW2003, ADD-D01). With `redefines` it replaces the inherited member under the 3.1 rules (category, signature, type, constness, body category and port compatibility kept). A part the part already has, written without `redefines`, is a nested addition (ADD-S01). The rule is the 3.1 rule for specializations and usages; inside an addition it has the message of ADD-D01. |
+| ADD-S05 | **Multiplicity.** An addition to a part family (`component cells { … }` for `cells: Cell[3]`) adds to every element; each element keeps its own store. An addition cannot address one element: an index is not part of a name. |
+| ADD-S06 | **Names in an addition.** Inside an addition, names resolve in the addition's effective members, inherited ones included: an added operation calls an inherited one (`selfTest` calls `filterGlitch`), reads and writes inherited attributes and uses inherited ports, and a parameter cannot shadow an inherited attribute (SW2001). An inherited body is typed where it is written; a call in it resolves by name in the occurrence's effective members, so it reaches a redefinition written in the addition, as for every redefinition in 3.1. Inherited schedule entries' arguments and release guards are typed in the addition, as in every effective structure. The container's members are not in scope (no cross-component lookup). |
+| ADD-S07 | **What an addition may hold.** Every component member: attributes, ports, operations (with states and `parallel`), operation usages, parts (new parts or nested additions), connects over the combined part's ports and parts, and one schedule block. Every rule of the combined occurrence applies to it as to any occurrence: one input owner per input and an emitter per output (chapter 2.1), the entry rules of an operation with states (one `on start` or one `every` entry, not concurrent, over the combined schedule), Node content (chapter 4.1), duplicates within the written block, and the deployment rules for its paths (an occurrence path or an operation an effective entry releases). |
+| ADD-M02 | **Rename.** Renaming a part renames its additions with it, and renaming an addition renames the part it adds to with every addition and redefinition of it; the rename is validated as a whole workspace, as before. |
 
 ## 1.3 State and lexical values
 

@@ -180,6 +180,18 @@
       "SeatHeater::An overheat ends both parts": "pass",
       "SeatHeater::Switching off ends both parts": "pass"
     },
+    "examples/62-door-self-test.swaml": {
+      "DoorSelfTest::Self test adds to the part": "pass"
+    },
+    "examples/63-combined-schedule.swaml": {
+      "CombinedSchedule::Definition, part and instance entries run in order": "pass"
+    },
+    "examples/64-redefined-in-addition.swaml": {
+      "RedefinedInAddition::Redefined dim and entry, added check": "pass"
+    },
+    "examples/65-deeper-addition.swaml": {
+      "DeeperAddition::Every mat checks its heat": "pass"
+    },
     "examples/notation/catalog.swaml": {
       "Notation::Startup": "pass"
     },

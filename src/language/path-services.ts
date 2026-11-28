@@ -3,7 +3,7 @@ import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesPro
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { viewCandidates, selectView } from './presentation.js';
-import { body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
+import { additionTarget, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
 import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
@@ -362,11 +362,16 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
         const documents = models.filter(m => AstUtils.getDocument(m).uri.scheme !== 'builtin').map(AstUtils.getDocument);
         if (documents.some(d => d.diagnostics?.some(x => x.severity === 1)))
             return undefined;
-        const family = new Set([selected.symbol.key]), target = selected.symbol.node as Node, structure = container(target);
+        // Renaming an addition renames the part it adds to, with every addition and redefinition of that part (3.2, ADD-M02).
+        let target = selected.symbol.node as Node;
+        for (let t = a.isComponentUsage(target) ? additionTarget(target) : undefined; t; t = additionTarget(t))
+            target = t as Node;
+        const family = new Set([target === selected.symbol.node ? selected.symbol.key : index.find(r => r.declaration && r.symbol.node === target)?.symbol.key ?? selected.symbol.key]), structure = container(target);
         if (structure && target.$container === structure)
             for (const m of models)
                 for (const n of nodes(m)) {
-                    if (n.name !== selected.symbol.name || !n.redefines)
+                    // A redefinition and an addition (3.2, ADD-S01) of the renamed member are renamed with it.
+                    if (n.name !== selected.symbol.name || !n.redefines && !(a.isComponentUsage(n) && additionTarget(n)))
                         continue;
                     let c = container(n), seen = new Set<Structure>();
                     while (c && !seen.has(c)) {
@@ -377,7 +382,7 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
                                 family.add(symbol.symbol.key);
                             break;
                         }
-                        c = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+                        c = structureBase(c);
                     }
                 }
         const changes = new Map<string, TextEdit[]>();
