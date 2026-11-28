@@ -122,8 +122,21 @@ export function statementReads(item: AstNode, c: Structure): StatementReads {
 }
 /** A state's inner states: the states standing in its braces (SIF-S03). */
 export const innerStates = (s: a.StateStep): a.StateStep[] => s.statements.filter(a.isStateStep);
-/** A state's items: everything in its braces before (and, in an invalid text, between) its inner states (SIF-S03). */
-export const stateItems = (s: a.StateStep): Exclude<a.StateMember, a.StateStep>[] => s.statements.filter((x): x is Exclude<a.StateMember, a.StateStep> => !a.isStateStep(x));
+/**
+ * A state's items: everything in its braces before (and, in an invalid text, between) its inner states (SIF-S03). A
+ * parallel standing in the braces is the state's inner content like inner states (PAR-S03), never an item of a look.
+ */
+export const stateItems = (s: a.StateStep): Exclude<a.StateMember, a.StateStep | a.Parallel>[] => s.statements.filter((x): x is Exclude<a.StateMember, a.StateStep | a.Parallel> => !a.isStateStep(x) && !a.isParallel(x));
+/** The parallel standing directly in a state's braces, its inner content (3.1, PAR-S03), if any. */
+export const stateParallel = (s: a.StateStep): a.Parallel | undefined => s.statements.find(a.isParallel);
+/** The part (block) of a parallel that contains n, and that parallel, innermost first; empty outside every part (PAR-S06, PAR-S07). */
+export function enclosingParts(n: AstNode): { parallel: a.Parallel; part: a.Block }[] {
+    const out: { parallel: a.Parallel; part: a.Block }[] = [];
+    for (let child: AstNode = n, p = n.$container; p && !isExecutable(p); child = p, p = p.$container)
+        if (a.isParallel(p) && a.isBlock(child))
+            out.push({ parallel: p, part: child });
+    return out;
+}
 /** A body written without braces (SIF-S08): only the concrete syntax tells it apart from { exit; } or { to S; }. */
 export const isShortBody = (b: a.Block): boolean => !!b.$cstNode && !b.$cstNode.text.startsWith('{');
 export const isExecutable = (n: AstNode): n is Executable => a.isOperation(n) || a.isOperationUsage(n);
@@ -646,7 +659,8 @@ export function localVisible(n: AstNode, name: string): boolean {
             return p.bindings.includes(name);
         // A local declared in a state's braces is a local of the look (SIF-R10): seen by its later items and by the items of its
         // inner states, not by on entry or on exit, which run outside the look.
-        if (a.isStateAction(child))
+        // The parts of a parallel standing in a state's braces see the flow's scope, not the locals of the look (PAR-S06).
+        if (a.isStateAction(child) || a.isParallel(child))
             inAction = true;
         if (a.isBlock(p) || a.isOperationBody(p) || a.isScenario(p) || a.isStateStep(p) && !inAction) {
             const index = child.$containerProperty === 'statements' ? child.$containerIndex ?? 0 : 0;

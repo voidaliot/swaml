@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "3.0",
+  "languageVersion": "3.1",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -309,6 +309,15 @@
         "Feature"
       ],
       "semantic": "Jump: to S leaves the states up to the list that contains S and reaches S, entering parents on the way (SIF-R09, SIF-S06); it lowers to a transition to S, preserving order, occurrence identity and source provenance.",
+      "normative": "docs/spec/03-behavior.md"
+    },
+    {
+      "source": "Parallel",
+      "kind": "lowering",
+      "kernel": [
+        "Feature"
+      ],
+      "semantic": "Parallel: two or more blocks, each a part that runs at the same time as its own flow (3.1, PAR-G01, PAR-R01); in the flow it is a fork whose join is the end of every part, in a state's braces it holds the state's parts, forked once per arrival (PAR-R02). It lowers to a fork and join of the operation's behaviour with one concurrent region per part, preserving ownership, part order, occurrence identity and source provenance.",
       "normative": "docs/spec/03-behavior.md"
     },
     {

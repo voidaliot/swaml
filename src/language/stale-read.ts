@@ -415,6 +415,15 @@ class Analysis {
         }
         else if (a.isExit(s) || a.isJump(s))
             this.leaves.at(-1)?.push({ flow: flow.copy(), node: s });
+        else if (a.isParallel(s)) {
+            // 3.1 (PAR-R01): each part starts from the flow before the parallel and its suspensions age what it read; the
+            // flow after the parallel joins them. The interleaving of parts with each other is not analysed (chapter 3.3).
+            const parts = s.blocks.map(b => this.block(b, flow.copy()));
+            const joined = parts[0] ?? flow;
+            for (const p of parts.slice(1))
+                joined.merge(p);
+            return joined;
+        }
         else if (a.isStateStep(s)) {
             // States in the flow (SIF-R01, SIF-R02, SIF-R05, SIF-R09): on entry once (under the conditions of the leave of
             // the state written before it, if any); then looks, each possibly after a wait (a suspension), running the

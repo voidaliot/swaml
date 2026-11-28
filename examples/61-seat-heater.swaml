@@ -1,0 +1,97 @@
+package SeatHeater {
+  /** A leave ends every part (swa.ml 3.1). The heating state holds two parts: one heats at level 3 for 20 ms and then holds level 2, the other watches the cushion temperature. When the watcher sees an overheat it jumps to fault, a state outside the parallel: that leave ends both parts at once, and the on exit of every state left runs, the watcher's first (it left), then the other part's, then heating's own. When the seat is switched off, heating's own line leaves it: the parts end in written order, then heating. exitTrail records the order, one digit per on exit. */
+  port def Seat {
+    provides event switchedOn();
+    provides event switchedOff();
+    provides event temperature(celsius: int);
+  }
+  component def Heater {
+    reversed port seat: Seat;
+    attribute level: uint = 0;
+    attribute exitTrail: uint = 0;
+    attribute faults: uint = 0;
+    operation control() {
+      while (true) {
+        state idle {
+          on receive seat.switchedOn() exit;
+        }
+        state heating {
+          on entry {
+            exitTrail = 0;
+          }
+          on exit {
+            level = 0;
+            exitTrail = exitTrail * 10 + 3;
+          }
+          on receive seat.switchedOff() to idle;
+          parallel {
+            state warmup {
+              on entry {
+                level = 3;
+              }
+              on exit {
+                exitTrail = exitTrail * 10 + 1;
+              }
+              after 20ms exit;
+            }
+            state holding {
+              on entry {
+                level = 2;
+              }
+              on exit {
+                exitTrail = exitTrail * 10 + 1;
+              }
+              if (level == 0) exit;
+            }
+          } {
+            state watching {
+              on exit {
+                exitTrail = exitTrail * 10 + 2;
+              }
+              on receive seat.temperature(celsius) {
+                if (celsius > 45) {
+                  to fault;
+                }
+              }
+            }
+          }
+        }
+        state fault {
+          on entry {
+            faults = faults + 1;
+          }
+          on receive seat.switchedOff() to idle;
+        }
+      }
+    }
+    schedule {
+      on start control();
+    }
+  }
+  component def Switch {
+    /** Interface-only actor: the seat switch and the cushion sensor. */
+    port seat: Seat;
+  }
+  component heater: Heater;
+  component seat: Switch;
+  connect (seat.seat, heater.seat);
+  associate seat to 'An overheat ends both parts', 'Switching off ends both parts';
+  test 'An overheat ends both parts' of heater {
+    /** The watcher leaves first (2), then the warming part is ended (1), then heating (3). */
+    publish seat.seat.switchedOn();
+    wait 5ms;
+    assert heater.level == 3;
+    publish seat.seat.temperature(50);
+    wait 1ms;
+    assert heater.faults == 1 and heater.level == 0 and heater.exitTrail == 213;
+  }
+  test 'Switching off ends both parts' of heater {
+    /** warmup was left at 20 ms (1); at 25 ms heating's line ends holding (1), then watching (2), then heating itself (3). */
+    publish seat.seat.switchedOn();
+    wait 25ms;
+    assert heater.level == 2;
+    publish seat.seat.switchedOff();
+    wait 1ms;
+    assert heater.level == 0 and heater.faults == 0 and heater.exitTrail == 1123;
+  }
+}

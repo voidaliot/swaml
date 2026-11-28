@@ -77,7 +77,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         let child = origin;
         for (let p = origin.$container; p; child = p, p = p.$container) {
             // A local declared in a state's braces is seen by the later items of that state, not by its actions or inner states (SIF-R10).
-            if (a.isBlock(p) || a.isOperationBody(p) || a.isScenario(p) || a.isStateStep(p) && !a.isStateAction(child) && !a.isStateStep(child)) {
+            if (a.isBlock(p) || a.isOperationBody(p) || a.isScenario(p) || a.isStateStep(p) && !a.isStateAction(child) && !a.isStateStep(child) && !a.isParallel(child)) {
                 const index = child.$containerProperty === 'statements' ? child.$containerIndex ?? 0 : p.statements.length;
                 const local = p.statements.slice(0, index).filter(a.isLocalVariable).reverse().find(v => v.name === name);
                 if (local)

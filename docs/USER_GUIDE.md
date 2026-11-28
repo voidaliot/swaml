@@ -1,8 +1,8 @@
-# swa.ml 3.0 usage guide
+# swa.ml 3.1 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.0. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.0 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.0 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
 
 ## A first model
 
@@ -381,6 +381,10 @@ package LongPress {
 ```
 
 A press that begins and ends between two releases is never seen. The [interior light](../examples/54-interior-light.swaml), [window auto-up](../examples/55-window-auto-up.swaml), [cooling fan](../examples/56-cooling-fan.swaml) and [turn signal flasher](../examples/57-turn-signal-flasher.swaml) examples show these forms in full; [the state example](../examples/04-stateful-function.swaml) completes when its flow reaches its end. The end of a waiting machine's flow completes it once and releases its `after` dependents; a waiting state does not. A 2.2 state machine (`initial`, `final`, ordered transitions with `when`) is a syntax error in 3.0 whose message names `swaml migrate`, which rewrites it ([tooling](TOOLING.md#migrating-22-state-machines)).
+
+## Run parts at the same time with parallel
+
+From 3.1, `parallel { … } { … }` runs two or more blocks at the same time, each a part with its own flow, which may contain states. In the flow it waits until every part has ended. Written last in a state's braces it holds the state's parts: the state forks them once when it is reached, keeps applying its own lines while they run, and is left as by `exit;` when every part has ended. A `to S;` out of a part, or a line of the state that leaves it, ends every part, and `on exit` runs for every state left. A message that two waiting parts name reaches both. A local of one part is not visible in another, and parts share only the component's attributes. The [startup checks](../examples/58-startup-checks.swaml), [charging parts](../examples/59-charging-parts.swaml), [shared message](../examples/60-shared-message.swaml) and [seat heater](../examples/61-seat-heater.swaml) examples show each rule with cases ([chapter 3.6](spec/03-behavior.md#parallel-31)).
 
 ## Describe deployment, intent and views
 
