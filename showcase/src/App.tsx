@@ -260,6 +260,7 @@ export default function App() {
           <h1 id="hero-title">Model software architecture<br/>with executable behavior.</h1>
           <p className="hero-description">swa.ml is a textual modeling language for software architects. Define component boundaries, typed communication and the operations that implement software behavior, with states as steps of their flow and parts that run in parallel, in one reviewable model.</p>
           <p className="hero-detail">Validate the architecture, execute it in the reference interpreter, and inspect its state changes and message trace before implementing it on a target platform.</p>
+          <p className="hero-detail">New in {model.edition}: add operations, ports and schedule entries to a part where it is used, without writing its type again. Two new warnings point to statements that never run because a state before them is never left, and to a schedule entry that an inherited one already covers.</p>
           <div className="hero-actions"><a className="button primary" href="#explore">Inspect the example <Icon name="arrow"/></a><a className="text-link" href="#execution">Execution semantics <Icon name="arrow" size={16}/></a><a className="text-link" href="./spec/">Read the specification <Icon name="arrow" size={16}/></a></div>
           <div className="hero-footnote"><span>{released ? `${model.edition} standard` : `${model.edition} unreleased candidate`}</span><span>Open source · MIT</span></div>
         </div>

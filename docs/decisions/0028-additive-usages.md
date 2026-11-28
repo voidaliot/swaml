@@ -1,6 +1,6 @@
 # ADR 0028: Additive usages
 
-Status: accepted for standard 3.2, 28 November 2026; an unreleased candidate. Issue [#63](https://github.com/voidaliot/swaml/issues/63). An addition to 3.1; every valid 3.1 source keeps its meaning. The normative rules are chapter [1.2](../spec/01-structure-and-types.md#additive-usages-32) (ADD-G01, ADD-S01 to ADD-S03, ADD-S05 to ADD-S07, ADD-M02), [3.5](../spec/03-behavior.md#35-schedule) (ADD-S04, ADD-R02, ADD-R03), [4.4](../spec/04-systems-and-conformance.md) (diagnostics ADD-D01 to ADD-D04), [6.1](../spec/06-execution-contract.md) (ADD-R01) and [7.1](../spec/07-normalized-model.md) (provenance, ADD-M01).
+Status: accepted for standard 3.2, 28 November 2026; released with swa.ml 3.2 on the same day. Issue [#63](https://github.com/voidaliot/swaml/issues/63). An addition to 3.1; every valid 3.1 source keeps its meaning. The normative rules are chapter [1.2](../spec/01-structure-and-types.md#additive-usages-32) (ADD-G01, ADD-S01 to ADD-S03, ADD-S05 to ADD-S07, ADD-M02), [3.5](../spec/03-behavior.md#35-schedule) (ADD-S04, ADD-R02, ADD-R03), [4.4](../spec/04-systems-and-conformance.md) (diagnostics ADD-D01 to ADD-D04), [6.1](../spec/06-execution-contract.md) (ADD-R01) and [7.1](../spec/07-normalized-model.md) (provenance, ADD-M01).
 
 ## Context
 

@@ -2,7 +2,7 @@
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.2, the unreleased candidate after 3.1: the 3.0 language with `parallel` (3.1) and additive usages (3.2). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.1 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 3.2, the current edition: the 3.0 language with `parallel` (3.1) and additive usages (3.2). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.2 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.1, 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
 
 ## A first model
 
@@ -406,7 +406,7 @@ package LongPress {
 }
 ```
 
-A press that begins and ends between two releases is never seen. The [interior light](../examples/54-interior-light.swaml), [window auto-up](../examples/55-window-auto-up.swaml), [cooling fan](../examples/56-cooling-fan.swaml) and [turn signal flasher](../examples/57-turn-signal-flasher.swaml) examples show these forms in full; [the state example](../examples/04-stateful-function.swaml) completes when its flow reaches its end. The end of a waiting machine's flow completes it once and releases its `after` dependents; a waiting state does not. A 2.2 state machine (`initial`, `final`, ordered transitions with `when`) is a syntax error in 3.0 whose message names `swaml migrate`, which rewrites it ([tooling](TOOLING.md#migrating-22-state-machines)).
+A press that begins and ends between two releases is never seen. The [interior light](../examples/54-interior-light.swaml), [window auto-up](../examples/55-window-auto-up.swaml), [cooling fan](../examples/56-cooling-fan.swaml) and [turn signal flasher](../examples/57-turn-signal-flasher.swaml) examples show these forms in full; [the state example](../examples/04-stateful-function.swaml) completes when its flow reaches its end. The end of a waiting machine's flow completes it once and releases its `after` dependents; a waiting state does not. A 2.2 state machine (`initial`, `final`, ordered transitions with `when`) is a syntax error from 3.0 on, whose message names `swaml migrate`, which rewrites it ([tooling](TOOLING.md#migrating-22-state-machines)).
 
 ## Run parts at the same time with parallel
 

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 3.2 — 2026-11-28
+
+### Publication
+
+- Publish swa.ml 3.2: the 3.2 PDF, source manifest and SHA-256 checksum under `output/pdf`, built by the new 3.2 publication tools (`build-spec-pdf-3.2.py`, `check-spec-pdf-3.2.py`, `publication_3_2_sources.py`, `test-publication-3-2.py`, the 3.1 tools with the 3.2 identifiers, ADR 0028 and examples 62 to 65 in the inventory and checks, and a checker that rejects the 3.1 and 3.0 publication files) and pinned in `check-frozen-publications.mjs` with the frozen 3.2 reference, release notes, figures, notation, trace and tools. The Publication and compatibility workflow checks 3.2 strictly and the published 3.1 edition in archive mode; the 3.1 and 3.0 bytes are unchanged. The website front page names 3.2 and says in a few words what is new (adding to a part where it is used, and the two new warnings); the specification reader shows the 3.2 book (the 3.1 book remains in the 3.1 release and PDF; the reader page of the 3.1 release notes, spec/release-3-1/, is no longer on the site). The release notes name two open points: what one step is (issue #72) is still under revision, and the next major edition removes the pass-through of states with nothing to look at (issue #77), so that a state is left only by `exit;` or `to S;`. The guides, skills and the simulation chapter name 3.2; the usage guide's `--language-version` example is 3.2, which the host requires.
+
 ### Language 3.2 / implementation 4.2.0
 
 - Allocate the swa.ml 3.2 candidate, an additive edition after 3.1: `spec/standard.json` 3.2, parser and host semantics 3.2, reference profile `swaml-reference/3.2` and implementation package 4.2.0 with its lockfile. The host refuses `--language-version 3.1` and `3.0` with the hint that every such source is valid 3.2. The published 3.1 reference, PDF, manifest, checksum, figures, notation and trace keep their bytes; the generated 3.2 reference, figures, notation, Hello trace, inventories and site data are new 3.2 files.

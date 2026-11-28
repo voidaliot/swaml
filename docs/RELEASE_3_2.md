@@ -1,8 +1,8 @@
 # swa.ml 3.2 release
 
-Unreleased candidate. Standard 3.2, parser and host semantics 3.2, reference profile `swaml-reference/3.2`, reference implementation package 4.2.0. No `v3.2` tag, PDF or publication exists; the edition is published only when its tag and verified reference, PDF, manifest and checksum exist ([VERSIONING.md](VERSIONING.md)).
+28 November 2026. Standard 3.2, parser and host semantics 3.2, reference profile `swaml-reference/3.2`, reference implementation package 4.2.0. The edition is published by the `v3.2` tag with its [complete reference](SWAML-3.2-Reference.md), [PDF](../output/pdf/SWAML-3.2-Specification.pdf), [source manifest](../output/pdf/SWAML-3.2-Specification.manifest.json) and [SHA-256 checksum](../output/pdf/SWAML-3.2-Specification.sha256) ([VERSIONING.md](VERSIONING.md)).
 
-swa.ml 3.2 is an additive edition after the [3.1 release](RELEASE_3_1.md): every valid 3.1 source is a valid 3.2 source with the same meaning, so there is no migration.
+swa.ml 3.2 is an additive edition after the [3.1 release](RELEASE_3_1.md): every valid 3.1 source is a valid 3.2 source with the same meaning, so there is no migration. A 2.2 source with a state machine is still rewritten by `swaml migrate` ([3.0 migration guide](MIGRATION_3_0.md)); its result is a 3.0 source and therefore a 3.2 source.
 
 ## Additive usages
 
@@ -47,7 +47,13 @@ The published 3.1 and older references, PDFs, manifests, checksums, figures, not
 
 ## Open points
 
+- **What one step is.** The rule that decides how far an activation, or a part of a `parallel`, runs before another one runs at the same instant is under revision ([issue #72](https://github.com/voidaliot/swaml/issues/72)). 3.2 keeps the 3.0 rule unchanged; a later edition that changes it changes it for activations and parts together.
+- **States that are passed through will go.** A state with nothing to look at (empty, or with only `on entry` and `on exit`) does not wait today: the flow passes through it as a named step (SIF-R01), and SW2022 follows that rule. The next major edition removes this exception ([issue #77](https://github.com/voidaliot/swaml/issues/77)): a state will be left only by `exit;` or `to S;`, so `state Fault { }` will be a state the machine rests in. That changes the meaning of valid 3.x models, so it waits for the next major edition and its migration, which is planned to add `exit;` where a state is passed through today.
 - An addition cannot address one element of a family, and a deeper part is reached only by nesting, not by a dotted path.
 - A second input owner added by an addition is reported, as in 3.1, at the inherited port, which may be in the definition.
 - The reachability behind SW2022 takes one pass over an operation per chained `to`, so an operation with hundreds of states that jump to each other in a chain takes noticeable time (800 in a ring about 4 s); realistic sizes take milliseconds. Statements after a parallel or a loop that contains a stuck state are not reported (conservative).
 - No warning compares an added unguarded entry with an inherited guarded entry of the same operation; both are shown by the provenance.
+
+## Publication
+
+Following [VERSIONING.md](VERSIONING.md) and [PDF_PUBLICATION.md](PDF_PUBLICATION.md): the complete `npm run check` and `node --test test/ci/*.test.mjs` on Node 26.12.0; the figure builders with `--check`; `python scripts/build-spec-pdf-3.2.py`, the strict current-source check `python scripts/check-spec-pdf-3.2.py` and `python scripts/test-publication-3-2.py`; every page rendered and inspected; the 3.2 PDF, manifest and checksum pinned in `check-frozen-publications.mjs`; the Publication and compatibility workflow on the release commit; then the `v3.2` tag and the GitHub release with the reference, PDF, manifest and checksum. The site's specification reader shows the 3.2 book; the 3.1 book stays in the 3.1 release and its PDF.

@@ -1,6 +1,6 @@
 # Guide for UML architects
 
-swa.ml 3.1.
+swa.ml 3.2.
 
 A swa.ml component is a software ownership/communication boundary, with private attributes, child occurrences and operations. A component def is reusable; a usage is an occurrence. swa.ml intentionally has no separate class/function categories, performers or action allocation. Single specialization and explicit compatible whole-member redefinition are supported; generic UML object/reference semantics are not implicit.
 

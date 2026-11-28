@@ -1,6 +1,6 @@
 # Modeling overview
 
-swa.ml 3.1.
+swa.ml 3.2.
 
 Model from ownership outward. First choose the execution root and reusable components. Allocate persistent state to attributes and temporary copied data to var. Add operations for local behavior, then a schedule for activation; behavior that waits for events or time over several steps is written as states in an operation's flow. A definition states reusable structure; a usage creates an occurrence with its own store. Usage bodies explicitly replace inherited whole members or add new ones.
 
