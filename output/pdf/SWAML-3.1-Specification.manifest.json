@@ -61,7 +61,7 @@
     {
       "path": "docs/GRAPHICAL_NOTATION.md",
       "attachmentName": "docs__GRAPHICAL_NOTATION.md",
-      "sha256": "32395afcd3f8f359988748ff90635fb8d927225c1a3a7a6d3bfb208d5205e513"
+      "sha256": "743c5c62275bfdae94bc1372b753e5c0a8919daa95db19b6e08dfb9a55961450"
     },
     {
       "path": "docs/GRAPHICAL_CATALOG.md",
@@ -86,7 +86,7 @@
     {
       "path": "docs/USER_GUIDE.md",
       "attachmentName": "docs__USER_GUIDE.md",
-      "sha256": "c5fed49068773432abcc716bb0da6a4727651a82121612ddc2738aca07470391"
+      "sha256": "6a30d141a199f64714bf4bba333cbd983e269f44c46e038c7bac37c340a79e8a"
     },
     {
       "path": "docs/AI_GUIDE.md",
@@ -96,22 +96,22 @@
     {
       "path": "docs/ARCHITECTURE_PATTERNS.md",
       "attachmentName": "docs__ARCHITECTURE_PATTERNS.md",
-      "sha256": "6a852fb5e776a188c3c0bbef01583b8d0e26609df0b3a096a0c062424d88c758"
+      "sha256": "c16f2838c244df429158029587876bee22931c9cad957b5eccf38179833989cd"
     },
     {
       "path": "docs/ONTOLOGY_AND_VIEWS.md",
       "attachmentName": "docs__ONTOLOGY_AND_VIEWS.md",
-      "sha256": "1f562802c2d37da789ffc12d5602d1830515611b81c306262491ec0f680d8e64"
+      "sha256": "add2f6d1af091573188d73741965a2202906990b9fa8c7b1702ac7611eb1b291"
     },
     {
       "path": "docs/SIMULATION.md",
       "attachmentName": "docs__SIMULATION.md",
-      "sha256": "0641c3f6fccf82f245a8d6ca46b76ad14b3e13430e4fb1c0c32daf6771277c23"
+      "sha256": "f1798530086b63529770c05a55621aef1f9e4c52b8123322b58a63aafa0408b6"
     },
     {
       "path": "docs/REQUIREMENTS_AND_DOCUMENTATION.md",
       "attachmentName": "docs__REQUIREMENTS_AND_DOCUMENTATION.md",
-      "sha256": "00b6df87e372df70bca47e4343ff60e509f0bf913cf7c0daa1c16df35bd00d92"
+      "sha256": "ecc0c96df22abfd2907af604e556f4249e15dd43f8c0609d1f471640576f46fa"
     },
     {
       "path": "docs/KEYWORD_REFERENCE.md",
@@ -131,7 +131,7 @@
     {
       "path": "docs/TOOLING.md",
       "attachmentName": "docs__TOOLING.md",
-      "sha256": "e38788d92ca008e75c0b64bcbc13dfb30ec5bdfbeaa6391e698357898b077ff8"
+      "sha256": "d34368af3c63a6ab83dcbeae31c880753c89487ada9335cd2bd5572b38fb4264"
     },
     {
       "path": "docs/VERSIONING.md",
@@ -521,7 +521,7 @@
     {
       "path": "docs/SWAML-3.1-Reference.md",
       "attachmentName": "docs__SWAML-3.1-Reference.md",
-      "sha256": "8eef7452266e5171ece9635d8143df908016f8788b42a0aac03f6f0d54340991"
+      "sha256": "74e87c28794eda8d0e40bb4158299045092d076eb67da462e0edce41fd9ba582"
     },
     {
       "path": "spec/standard.json",
@@ -1314,8 +1314,8 @@
       "sha256": "78a333fa3e0968847ae770f206d7f5f5bd36a0dc8201ef4d657e1b6d3884c371"
     }
   ],
-  "sourceBaseCommit": "423e53107d504f594c31202596f5f3e29d896b63",
-  "sourceBundleSha256": "97cd7e52062398894aeeb1e9769a373820c00e433d64cc41999b59806665bd1c",
+  "sourceBaseCommit": "5d93b559ee5a67da45906deb6e675eb64e597537",
+  "sourceBundleSha256": "daffb8e2b8ea399616988cb754c9ddba739f671fb9810cf11d1cd3af2fdf9ce6",
   "dependencies": {
     "reportlab": "4.4.9",
     "mistune": "3.4.0",
@@ -1324,5 +1324,5 @@
     "Pillow": "13.0.0"
   },
   "python": "3.14.4",
-  "pdfSha256": "ba4822ff93d53da18d56fff19a01fbbe29da4dc1c97acc3ed3952a2ed8d3395c"
+  "pdfSha256": "3304f85738948a66736c0e22e2a23018cfd8f33731a4f773a7c4503bb81b6fb5"
 }

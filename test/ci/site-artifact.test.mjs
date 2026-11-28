@@ -107,3 +107,24 @@ test('front-page specification links, repository links and link case are checked
     await writeFile(join(root, 'spec/index.html'), await specPage('<h1 id="top">x</h1><iframe src="x"></iframe>'));
     await assert.rejects(checkSiteArtifact(root), /embeds a resource/);
 });
+
+test('without its tag, the edition being released checks links against HEAD; an older edition against its manifest', async t => {
+    const { execFileSync } = await import('node:child_process');
+    const { pathToFileURL } = await import('node:url');
+    const { editionTree } = await import('../../scripts/site-publication.mjs');
+    const root = await temporary(t, 'swaml-tree-');
+    await mkdir(join(root, 'spec')); await mkdir(join(root, 'docs'));
+    await writeFile(join(root, 'spec/standard.json'), '{"version":"9.9"}');
+    await writeFile(join(root, 'docs/BOOK.md'), 'book');
+    await writeFile(join(root, 'docs/OTHER.md'), 'other');
+    const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'x');
+    const url = pathToFileURL(root + '/'), manifest = { sources: [{ path: 'docs/BOOK.md' }] };
+    const current = editionTree(url, '9.9', manifest);
+    assert.equal(current.fromTag, false);
+    assert.ok(current.paths.has('docs/OTHER.md') && current.label.startsWith('HEAD'));
+    const older = editionTree(url, '9.8', manifest);
+    assert.ok(older.paths.has('docs/BOOK.md') && !older.paths.has('docs/OTHER.md'));
+    git('tag', 'v9.8');
+    assert.equal(editionTree(url, '9.8', manifest).fromTag, true);
+});

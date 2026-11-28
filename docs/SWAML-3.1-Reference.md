@@ -202,7 +202,7 @@ Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples)
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.0 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.1 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
 
 ## A first model
 
@@ -2075,7 +2075,7 @@ A conforming reference trace records enough identity and order to reconstruct ob
 
 <a id="chapter-14"></a>
 
-# swa.ml 3.0 graphical notation
+# swa.ml 3.1 graphical notation
 
 Original monochrome swa.ml notation uses thin rules, explicit labels and owned compartments. It does not claim OMG notation conformance. [The canonical catalog](GRAPHICAL_CATALOG.md) pairs every concept with context, source subject, drawing and constraints. [Worked diagrams](GRAPHICAL_EXAMPLES.md) retain source-backed model subjects. spec/notation.json covers every grammar/type family and every keyword, including a text-only rationale for lexical spelling.
 
@@ -2410,7 +2410,7 @@ Source: [Timing::Demo.sample](../examples/17-function-timing.swaml).
 
 <a id="chapter-17"></a>
 
-# swa.ml 3.0 reference simulation
+# swa.ml 3.1 reference simulation
 
 The portable interpreter selects **swaml-reference/3.1** (a 3.0 model runs with its 3.0 results and trace, a 2.2 model without a state machine with its 2.2 results and trace) and requires linked, validated source. All activation comes from ordinary source schedules/ports/routes, including authored test drivers. [Execution semantics](spec/06-execution-contract.md) is normative; this guide covers the reference host.
 
@@ -2440,7 +2440,7 @@ Trace events carry source, the statementIdentity of the statement or schedule en
 
 A statement identity is the identity of its executable, a slash and a statement path, for example Hello::Sender.emit/0 or Banking::ATM.serve/2/then/0. The executable identity is the declaring operation, or a case, with decoded names; an operation usage that inherits its body names the definition. The path walks the abstract syntax from the executable's body: a statement contributes its index in the enclosing statement list and every other step its slot name, followed by an index for list slots: then, otherwise, body, branches/N, timeoutBody, handler, initializer and update. The if of an else if (3.0) has the identity of the if in the 2.2 form else { if … }, as in Banking::ATM.serve/2/otherwise/0/then/0 for both spellings, so a trace source does not change when one spelling is rewritten as the other. A state is a statement, so it has the index of its statement list; its items (on entry, on exit, event lines, statements, inner states and leaves) are its statement list, and the block of an action or event line is body, as in LockController::Lock.control/1/1/body/0 for the exit; of the second item of the state that is statement 1. A body written without braces (after 250ms exit;) has the identities of its braced form. A migrated 2.2 machine maps its new identities to the 2.2 ones through the identity map of the migration. A schedule entry is the component identity followed by /schedule/N. resolveStatement maps an identity back to its node, trying the longest declared owner first because a quoted name may contain a slash. Legal names can therefore make it ambiguous: an operation 'run/0/then' with statement 0 and an operation run with statement path 0/then/0 both yield Pkg::Def.run/0/then/0, and resolveStatement selects the longer owner. Avoid such names when trace sources must be unambiguous. Identities follow source structure, so reordering statements changes them. Preserve available subject and activation fields; these often distinguish occurrences but cannot distinguish every borrowed-call failure or repeated invocation. Do not copy a shared declaration's facts to every instance, or claim that an individual read, short-circuited subexpression or return was observed when the trace provides no such observation.
 
-The examples' expected final stores and placements are checked independently, every use case and test of the examples runs with its expected result (examples/simulation/cases.json), and deterministic reruns check reproducibility. The current [3.0 hello trace](../examples/simulation/3.0/hello-trace.json) uses the selected 3.0 profile; the [2.2 hello trace](../examples/simulation/2.2/hello-trace.json) and the [published 2.1 trace](../examples/simulation/hello-trace.json) stays frozen. Tests cover package and isolated component runs, adversarial requests, interruptions, failure effects and resource limits. Physical CPU/WCET, production transport/retry protocols, target scheduling and universal analysis remain outside this logical interpreter. Exporting a trace does not establish those claims.
+The examples' expected final stores and placements are checked independently, every use case and test of the examples runs with its expected result (examples/simulation/cases.json), and deterministic reruns check reproducibility. The current [3.1 hello trace](../examples/simulation/3.1/hello-trace.json) uses the selected 3.1 profile; the published [3.0 hello trace](../examples/simulation/3.0/hello-trace.json), the [2.2 hello trace](../examples/simulation/2.2/hello-trace.json) and the [published 2.1 trace](../examples/simulation/hello-trace.json) stay frozen. Tests cover package and isolated component runs, adversarial requests, interruptions, failure effects and resource limits. Physical CPU/WCET, production transport/retry protocols, target scheduling and universal analysis remain outside this logical interpreter. Exporting a trace does not establish those claims.
 
 Outcome failure-observed includes caught expression failures as well as failed activations; status separately records whether execution reached quiescence, a horizon or a resource/contract stop. The CLI returns 1 when a failure was observed, including a successfully handled fallback, so automation must inspect the trace and final stores when exercising expected failure scenarios.
 
@@ -2465,7 +2465,7 @@ The core exports runCase(models, 'Package::Case', options), runTests(models, opt
 
 # Architecture patterns
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 Start each pattern from owned component state and explicit typed boundary members. Components may be leaves or composites and both may own operations. A composite forwards a port to an immediate child with same-direction connect; peer connections use opposite-compatible directions and own queues.
 
@@ -2486,7 +2486,7 @@ Classic, Adaptive, web and cloud example filenames illustrate these software pat
 
 # Requirements, documentation and intent
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 A requirement owns immutable typed attributes and at most one formal doc. Use `/** ... */` first in a body or immediately before the semicolon of a leaf declaration. Ordinary `//` and `/* ... */` comments remain separate lexical annotations. Formal documentation is owned source, not an executable statement or proof.
 
@@ -2503,7 +2503,7 @@ Subjects, associations and design paths must resolve in the package. Cases do no
 
 # Ontology and views
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 The semantic families are package, nominal values/types, component definition/usage, attribute/local/parameter, port/member, operation definition/declaration/usage, schedule/entry, connection/forwarding, state and leave, deployment, requirement, case and view. A nested operation has no closure capture; an operation body has no independent executable identity. An indexed occurrence is distinct from its shared definition.
 
@@ -3849,7 +3849,7 @@ Following [VERSIONING.md](VERSIONING.md) and [PDF_PUBLICATION.md](PDF_PUBLICATIO
 
 # Tool integration
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 The language core is portable TypeScript over Langium 4.4.0 and the normative grammar. Node CLI/server adapters own file access and source hashing. Build with npm run build; validate with node out/src/cli/main.js --json and explicitly load all application dependencies. The host selects parser 3.0; unsupported edition flags are errors.
 
@@ -3873,7 +3873,7 @@ swaml migrate [--write] file.swaml|directory [more files or directories...]
 - **Dry run by default.** For each file that changes, it prints the machines it rewrites (`line:column Package::Component.operation: N state(s)`), what it removed or changed (transitions and timers that 2.2 never took, renamed bindings, exit actions copied into leaving blocks, notes) and the changed lines, old (`-`) then new (`+`). Nothing is written. `--write` writes the files.
 - **Directories.** A directory is walked recursively for `.swaml` files in name order; `node_modules`, `out` and hidden directories are skipped. A file named twice, in any spelling (its real path), is migrated once.
 - **Release guards.** A release guard written `when (g)` after the operation call of a schedule entry, as in drafts of 3.0, is rewritten to `if (g)`.
-- **Validation.** Every migrated text is validated with the 3.0 language as one workspace together with the other files given, unchanged ones included, so give every file a model needs. Nothing is written for any file unless every file migrates or has nothing to migrate and every migrated file validates, and nothing is written when a file cannot be written: every target is checked first, the new texts are written beside the targets and replace them only when all were written, and a failure puts back what was replaced. Line ends (LF or CRLF) and a byte order mark are kept.
+- **Validation.** Every migrated text is validated with the current language (3.1, which accepts every 3.0 source) as one workspace together with the other files given, unchanged ones included, so give every file a model needs. Nothing is written for any file unless every file migrates or has nothing to migrate and every migrated file validates, and nothing is written when a file cannot be written: every target is checked first, the new texts are written beside the targets and replace them only when all were written, and a failure puts back what was replaced. Line ends (LF or CRLF) and a byte order mark are kept.
 - **The rewrite** (the recipe in the [migration guide](MIGRATION_3_0.md#swaml-migrate)): the initial state comes first and final states last; each 2.2 timer becomes a line `after D { … }` and the transitions on one member one line `on receive p.m(x) { … }` whose block is an `if`/`else if` chain in their 2.2 order; a leave to the state written next is `exit;`, any other `to T;`, and a body that is only the leave is written short; a final state becomes a state at the end of the flow, so the operation completes when it is reached. No parents are introduced. Unhandled input needs nothing: 2.2 dropped it while a machine waited, and so does 3.0. The migrated text gives the 2.2 results apart from two accepted differences: queued input is looked at in delivery order, and an `if` test in a migrated block is no scheduling step (compatibility gates B and C of the [release notes](design/3.0-release-plan.md#compatibility-gates)).
 
 A dry run over a directory with the 2.2 [state example](../examples/04-stateful-function.swaml) prints:
@@ -3897,7 +3897,7 @@ Dry run: 1 file(s) would change, 0 file(s) have nothing to migrate; nothing writ
 
 A file that cannot be migrated is reported as `file:line:column refused: reason` (or, after validation, `file: the migrated text does not validate, nothing written` with the errors), and nothing is written:
 
-- a file that parses neither as 3.0 nor as 2.2, such as one that mixes 3.0 syntax with a 2.2 machine, refused at its first syntax error (the 2.2 grammar's when the file holds 2.2 machine syntax, else the 3.0 grammar's, with location and whole message); a file that parses only as 2.2 but has no machine to migrate;
+- a file that parses neither with the current grammar nor as 2.2, such as one that mixes 3.0 syntax with a 2.2 machine, refused at its first syntax error (the 2.2 grammar's when the file holds 2.2 machine syntax, else the current grammar's, with location and whole message); a file that parses only as 2.2 but has no machine to migrate;
 - the forms of the unreleased 3.0 drafts (completion transitions, internal transitions, guarded timers and `defer`), each refused with how to write it by hand;
 - a machine the recipe cannot rewrite: a state that is not final and has no transitions, a final initial state, a binding rename that would capture a name, a binding written before `.` (a port or field named like it), or an end of the flow that would not match the reachability of a final state;
 - a migrated text that does not validate. The known case is about 2% of generated 2.2 machines (8 of 387 in the verification review): removing a transition that 2.2 never took deletes the only `publish` of a member, which then has no emitting operation. Rewrite such a machine by hand.

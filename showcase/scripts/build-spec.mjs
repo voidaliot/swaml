@@ -103,7 +103,7 @@ function resolveLink(url, source, from) {
     if (anchor) linkChecks.push({page: target, anchor, where: `${url} in ${source}`});
     return {url: href(from, target, anchor)};
   }
-  if (!tree.paths.has(rel)) throw Error(`Broken repository link ${url} in ${source}: not in ${tree.fromTag ? 'tag v' + standard : 'the ' + standard + ' manifest (fetch tag v' + standard + ' to check other files)'}`);
+  if (!tree.paths.has(rel)) throw Error(`Broken repository link ${url} in ${source}: not in ${tree.label}`);
   return {url: REPO + rel.split('/').map(encodeURIComponent).join('/') + (fragment ? '#' + fragment : ''), external: true};
 }
 
