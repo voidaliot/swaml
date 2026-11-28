@@ -2045,7 +2045,9 @@ class Interpreter {
         this.log('fork', this.label(f), { activation: f.id, source: this.source(s), parts: group.parts.map(p => p.id) });
         for (const p of group.parts) {
             this.addFrame(p);
-            this.setMachine(p, this.label(p), '');
+            // Only an operation with states has a machines entry (PAR-T04).
+            if (flowStates(p.op).length)
+                this.setMachine(p, this.label(p), '');
         }
         return group;
     }

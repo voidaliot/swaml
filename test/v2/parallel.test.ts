@@ -507,3 +507,8 @@ test('review N1 N2: a leave of a part that was not presented the message ends ev
     assert.deepEqual([store.x, store.y, store.z], [1, 0, 3], 'a\'s timer leave at 1 ms ends b and the look of h at once');
     assert.equal(of(trace, 'join')[0].timeNs, 1e6);
 });
+
+test('review (re-verify): an operation without states that runs a parallel has no machines entry', async () => {
+    const { r } = await drive(machine('run() { parallel { x = 1; } { y = 1; } }'), '');
+    assert.deepEqual(r.machines, {});
+});
