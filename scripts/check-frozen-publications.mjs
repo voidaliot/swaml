@@ -27,6 +27,7 @@ export const publishedEditions = new Map([
     ['2.2', {pdf: '481ee9a6a08d155f332180aa89a97b4854bf82abd73c12dd4a817b03b04ec868', 'manifest.json': 'a52a67639784965090517151312c7a3fc57c1e77fb74d81a4fc04a9cb483fffa', sha256: 'c24d3f6b61021eff4766e821e11fface5c8cff9d7b1e1cb8eec0966fce5ba911'}],
     ['3.0', {pdf: 'dbef3a2b6834bdfc03f4553c2884b677911296af06129b1131d460f57a5b762a', 'manifest.json': '750ef8cbaf92dcbf9f951e071f3030bc6cc7114db1e8671d69ff124558dd791b', sha256: '54433ce47b36b54bab37f465c48079e8c54c759c1f7f5b9528930b405fd7322f'}],
     ['3.1', {pdf: 'e1bd3b3b7f26f6e97aa874c3c57168cf2570e390459862af53045fd201af7d9b', 'manifest.json': '7026b9a232aa1ad5bf66144756e246956c296f215ffbd4bda28817b36c9ae905', sha256: 'b89565526a906aa15e46dd8dbe1f314f66bb645c51a9e86943d3c0091302bd89'}],
+    ['3.2', {pdf: 'bcab6755c4d604566031e5b8a63c82073011bbdd4d520c34bd1bf3fc93eb0584', 'manifest.json': 'd4401e24f03e05dac6e35bfe320be82502956411acc6ef27d5abb1912941d0e2', sha256: 'a84c6fbcbe0fc208a98d2829a08436e9a3bbf1c42ea40d725a147142920eacbc'}],
 ]);
 
 /**
@@ -102,6 +103,12 @@ export const frozenCopies = new Map([
             'scripts/standard-version.mjs'),
         directories: ['docs/figures/3.1/', 'docs/notation/3.1/', 'examples/simulation/3.1/'], count: 110,
         exceptions: Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 3.1 PDF keeps the released bytes']))}],
+    // The 3.2 book embeds the 3.0 migration guide, frozen with the 3.0, 3.1 and 3.2 editions.
+    ['3.2', {files: same('docs/SWAML-3.2-Reference.md', 'docs/RELEASE_3_2.md', 'docs/MIGRATION_3_0.md', 'scripts/build-spec-pdf-3.2.py', checker('3.2'),
+            'scripts/publication_3_2_sources.py', 'scripts/publication_archive.py', 'scripts/test-publication-3-2.py', 'scripts/ci-pdf-requirements.txt',
+            'scripts/standard-version.mjs'),
+        directories: ['docs/figures/3.2/', 'docs/notation/3.2/', 'examples/simulation/3.2/'], count: 110,
+        exceptions: Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 3.2 PDF keeps the released bytes']))}],
 ]);
 
 /** Manifest sources that must be frozen or a named exception. */

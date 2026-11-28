@@ -32,9 +32,9 @@ async function scratch(t, editions) {
 
 test('published editions and their frozen workspace copies are unchanged', async () => {
     const {pinned, copies, exceptions} = await checkFrozenPublications(repository);
-    assert.equal(pinned, 39);
-    assert.equal(copies, 461);
-    assert.equal(exceptions, 30);
+    assert.equal(pinned, 42);
+    assert.equal(copies, 571);
+    assert.equal(exceptions, 34);
 });
 
 test('a weakened archive checker or publication script fails', async t => {
