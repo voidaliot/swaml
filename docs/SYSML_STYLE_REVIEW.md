@@ -1,6 +1,6 @@
 # Graphical specification organization
 
-swa.ml 3.1.
+swa.ml 3.2.
 
 The catalog pairs each graphical concept with context, canonical drawing, syntax, constraints and source identities. The style is original monochrome swa.ml notation, not a claim of SysML notation conformance. Every grammar production/keyword has graphical coverage or an explicit text-only rationale in spec/notation.json.
 

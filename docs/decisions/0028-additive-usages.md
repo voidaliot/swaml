@@ -1,6 +1,6 @@
 # ADR 0028: Additive usages
 
-Status: accepted for standard 3.2, 28 November 2026; an unreleased candidate. Issue [#63](https://github.com/voidaliot/swaml/issues/63). An addition to 3.1; every valid 3.1 source keeps its meaning. The normative rules are chapter [1.2](../spec/01-structure-and-types.md#additive-usages-32) (ADD-G01, ADD-S01 to ADD-S03, ADD-S05 to ADD-S07, ADD-M02), [3.5](../spec/03-behavior.md#35-schedule) (ADD-S04, ADD-R02, ADD-R03), [4.4](../spec/04-systems-and-conformance.md) (diagnostics ADD-D01 to ADD-D04), [6.1](../spec/06-execution-contract.md) (ADD-R01) and [7.1](../spec/07-normalized-model.md) (provenance, ADD-M01).
+Status: accepted for standard 3.2, 28 November 2026; released with swa.ml 3.2 on the same day. Issue [#63](https://github.com/voidaliot/swaml/issues/63). An addition to 3.1; every valid 3.1 source keeps its meaning. The normative rules are chapter [1.2](../spec/01-structure-and-types.md#additive-usages-32) (ADD-G01, ADD-S01 to ADD-S03, ADD-S05 to ADD-S07, ADD-M02), [3.5](../spec/03-behavior.md#35-schedule) (ADD-S04, ADD-R02, ADD-R03), [4.4](../spec/04-systems-and-conformance.md) (diagnostics ADD-D01 to ADD-D04), [6.1](../spec/06-execution-contract.md) (ADD-R01) and [7.1](../spec/07-normalized-model.md) (provenance, ADD-M01).
 
 ## Context
 
@@ -38,7 +38,7 @@ A usage body replaced whatever it redefined. To add an operation to the `ioIn` p
 
 ## What changes for 3.1 sources
 
-No valid 3.1 source changes its meaning: an addition was an error in 3.1 and `redefines` before an entry did not parse. (The same candidate adds the warning SW2022 for statements after a state that is never left, chapter 3.6; a valid 3.1 source with such statements gets it, none in the repository does.) Measured: the 122 sources of the repository (examples, test fixtures and the complete swaml fences of the documentation) give the same diagnostics, 298 case results and 107 package runs (stores, traces, deployments and machines) on a 3.1 build and on this one, ignoring `profile`, `languageVersion` and source texts; the 2.2 and 3.0 compatibility gates are unchanged. For invalid 3.1 sources: a part written again without a type, or with the same type, without `redefines`, is now valid; with another type it is reported by ADD-D02 instead of `Inherited member {name} needs redefines.`; the 3.1 `needs redefines` diagnostics carry `data.inherited`.
+No valid 3.1 source changes its meaning: an addition was an error in 3.1 and `redefines` before an entry did not parse. (3.2 also adds the warning SW2022 for statements after a state that is never left, chapter 3.6; a valid 3.1 source with such statements gets it, none in the repository does.) Measured: the 122 sources of the repository (examples, test fixtures and the complete swaml fences of the documentation) give the same diagnostics, 298 case results and 107 package runs (stores, traces, deployments and machines) on a 3.1 build and on this one, ignoring `profile`, `languageVersion` and source texts; the 2.2 and 3.0 compatibility gates are unchanged. For invalid 3.1 sources: a part written again without a type, or with the same type, without `redefines`, is now valid; with another type it is reported by ADD-D02 instead of `Inherited member {name} needs redefines.`; the 3.1 `needs redefines` diagnostics carry `data.inherited`.
 
 ## Consequences
 

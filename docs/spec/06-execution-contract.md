@@ -1,6 +1,6 @@
 # 6. Reference execution contract
 
-Normative contract of [swa.ml 3.1](../LANGUAGE_SPECIFICATION.md), profile **swaml-reference/3.1**. Every run of a 3.0 source keeps its 3.0 result and trace apart from `profile` and `languageVersion`, and every run of a 2.2 source without a state machine its 2.2 result and trace ([E20, E22](08-conformance-obligations.md)). A run records parser/package identity, source bytes, run target, applied deployments, options, limits, fault assumptions and an ordinal logical trace. Host adapters load files and hash sources; the language core performs neither filesystem access nor hashing.
+Normative contract of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md), profile **swaml-reference/3.2**. Every run of a 3.0 or valid 3.1 source keeps its 3.0 or 3.1 result and trace apart from `profile` and `languageVersion`, and every run of a 2.2 source without a state machine its 2.2 result and trace ([E20, E22, E23](08-conformance-obligations.md)). A run records parser/package identity, source bytes, run target, applied deployments, options, limits, fault assumptions and an ordinal logical trace. Host adapters load files and hash sources; the language core performs neither filesystem access nor hashing.
 
 ## 6.1 Lifecycle and time
 

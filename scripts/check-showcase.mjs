@@ -61,4 +61,6 @@ assert.match(data.parallel.code, /^\s*parallel \{/mu, 'The front-page parallel e
 assert.equal(data.parallel.result, 'pass', 'The front-page parallel test must pass');
 for (const kind of ['fork', 'partEnd', 'join']) assert.ok(data.parallel.observations.some(o => o.kind === kind), `The parallel run shows no ${kind}`);
 assert.match(app, /<code>parallel<\/code>/u, 'The front page names parallel');
+// The hero says in a few words what the edition adds: adding to a part where it is used, and the two new warnings.
+assert.match(app, /New in 3\.2: add operations, ports and schedule entries to a part where it is used/u, 'The front page says what is new in the edition');
 console.log(`Front page: ${excerpts.length + 2} code excerpts from validated examples; edition ${data.edition} only.`);

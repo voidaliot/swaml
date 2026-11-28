@@ -30,10 +30,10 @@ test('current trace evidence has an edition path while the published 2.1 trace s
 });
 // Built at runtime so that this file never spells a checker name itself.
 const stem = ['check', 'spec', 'pdf'].join('-') + '-';
-test('publication checks are deliberate and run every published 2.x and 3.0 edition in archive mode', () => {
+test('publication checks are deliberate and run every published 2.x, 3.0 and 3.1 edition in archive mode', () => {
     assert.match(publication, /workflow_dispatch:/u);
     assert.doesNotMatch(publication, /pull_request:|push:/u);
-    for (const edition of ['2\\.0', '2\\.1', '2\\.2', '3\\.0'])
+    for (const edition of ['2\\.0', '2\\.1', '2\\.2', '3\\.0', '3\\.1'])
         assert.match(publication, new RegExp(`python scripts/${stem}${edition}\\.py --archive`, 'u'));
 });
 
@@ -43,7 +43,7 @@ test('publication checks are deliberate and run every published 2.x and 3.0 edit
 // This is a tripwire against accidental strict runs, not an obfuscation detector: a path
 // assembled from parts at run time (as this file does for its own samples) passes any
 // line scan, and review is the backstop for deliberate obfuscation.
-const strictChecker = new RegExp(stem + String.raw`(?:2\.[0-2](?:\.0)?|3\.0)\.py(?!["']?[ \t]+--archive(?![\w=-]))`, 'u');
+const strictChecker = new RegExp(stem + String.raw`(?:2\.[0-2](?:\.0)?|3\.[01])\.py(?!["']?[ \t]+--archive(?![\w=-]))`, 'u');
 const dynamicChecker = new RegExp(stem + String.raw`(?![\w.]*\.py\b)[\w.]*(?:[$%{}*?[\]'"` + '`' + String.raw`+(<]|$)`, 'u');
 const violates = line => strictChecker.test(line) || dynamicChecker.test(line);
 const repository = fileURLToPath(new URL('../../', import.meta.url));
@@ -51,12 +51,12 @@ const repository = fileURLToPath(new URL('../../', import.meta.url));
 // pinned by check-frozen-publications.mjs, so no runnable file is both unscanned and unfrozen.
 const dataFiles = new Set([
     // Published source manifests.
-    ...['2.0.0', '2.1', '2.2', '3.0'].map(edition => `output/pdf/SWAML-${edition}-Specification.manifest.json`),
-    // Embedded-source inventories of the 2.1, 2.2 and 3.0 publication builders and checkers.
+    ...['2.0.0', '2.1', '2.2', '3.0', '3.1'].map(edition => `output/pdf/SWAML-${edition}-Specification.manifest.json`),
+    // Embedded-source inventories of the 2.1, 2.2, 3.0 and 3.1 publication builders and checkers.
     'scripts/build-spec-pdf-2.1.py', `scripts/${stem}2.1.py`, `scripts/${stem}2.2.py`, 'scripts/publication_2_2_sources.py',
-    `scripts/${stem}3.0.py`, 'scripts/publication_3_0_sources.py',
-    // The published 3.0 book, whose fences print the strict commands of its release.
-    'docs/SWAML-3.0-Reference.md',
+    `scripts/${stem}3.0.py`, 'scripts/publication_3_0_sources.py', `scripts/${stem}3.1.py`, 'scripts/publication_3_1_sources.py',
+    // The published 3.0 and 3.1 books, whose fences print the strict commands of their release.
+    'docs/SWAML-3.0-Reference.md', 'docs/SWAML-3.1-Reference.md',
 ]);
 // Exact lines (SHA-256 of the line without CR) allowed in a scanned file that is not frozen:
 // the attachment list of the historical 2.0.0 builder, a named exception of the frozen check.
@@ -139,5 +139,5 @@ test('the patterns reject every invocation not directly followed by --archive an
         `name = "scripts/${stem}"`, `python scripts/${stem}`];
     for (const line of computed) assert.ok(violates(line), line);
     // Later editions and the 1.x archive checker are not published 2.x checkers.
-    for (const line of [`python scripts/${stem}3.1.py`, 'python scripts/check-spec-pdf.py']) assert.ok(!violates(line), line);
+    for (const line of [`python scripts/${stem}3.2.py`, 'python scripts/check-spec-pdf.py']) assert.ok(!violates(line), line);
 });

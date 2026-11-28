@@ -1,6 +1,6 @@
 # 4. Deployment, cases, views and conformance
 
-Normative chapter of [swa.ml 3.1](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md).
 
 ## 4.1 Deployment
 
