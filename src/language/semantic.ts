@@ -239,19 +239,35 @@ function ownFlowNodes(root: AstNode): AstNode[] {
 /** Whether n is an item of a statement list: of an operation body, a block (an if branch, a loop, an event line, a part) or a state's braces. */
 const isListItem = (n: AstNode): boolean => n.$containerProperty === 'statements' && !!n.$container && (a.isOperationBody(n.$container) || a.isBlock(n.$container) || a.isElseIf(n.$container) || a.isStateStep(n.$container));
 /**
- * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: a reachable `exit;` in its
+ * Whether s is a named step (SIF-R01, SIF-R11): a state with no inner state and no parallel whose levels (s and the
+ * parents it stands in, up to the list of the flow or of a part) hold nothing to look at, only `on entry` and `on exit`.
+ * The flow reaches it, runs its `on entry`, then its `on exit`, and leaves it at once, as by `exit;` written in it.
+ */
+export function isNamedStep(s: a.StateStep): boolean {
+    if (innerStates(s).length || stateParallel(s))
+        return false;
+    for (let x: AstNode | undefined = s; x && a.isStateStep(x); x = x.$container)
+        if (stateItems(x).some(i => !a.isStateAction(i)))
+            return false;
+    return true;
+}
+/**
+ * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: s or a reachable inner state
+ * from which exits cascade to s is a named step (isNamedStep), which is left as by `exit;`; a reachable `exit;` in its
  * braces that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last
  * inner state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively,
  * every parallel counts). A `to S;` leaves s for S, which counts as a reached target instead; `return` and a failure
  * end the operation. Without a reachability predicate every statement in s counts as reachable.
  */
 export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boolean = () => true): boolean {
-    for (const n of ownFlowNodes(s)) {
-        if (!(a.isParallel(n) || a.isExit(n)) || !reachable(n))
+    for (const n of [s, ...ownFlowNodes(s)]) {
+        // A reached leaf with nothing to look at is left at once, as by exit; written in it (SIF-R01, SIF-R09).
+        const step = a.isStateStep(n) && isNamedStep(n);
+        if (!(step || a.isParallel(n) || a.isExit(n)) || !reachable(n))
             continue;
         if (a.isParallel(n))
             return true;
-        let x = owner(n, a.isStateStep);
+        let x = step ? n as a.StateStep : owner(n, a.isStateStep);
         while (x && x !== s) {
             const parent = x.$container;
             if (!a.isStateStep(parent))
@@ -274,8 +290,8 @@ export type UnreachableRun = { state: a.StateStep; statements: AstNode[]; /** 't
  * (its body, blocks, state braces and parts of a parallel): the first item of a list is reached when its owner is; the
  * next item when the previous one is reached and is not a state that is never left (every other statement counts as
  * going on, conservatively); a state named by a `to` written in reached code is reached, with every state around it
- * (a jump enters the parents on the way). A state is never left when no reached `exit;` or parallel lets it fall
- * through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
+ * (a jump enters the parents on the way). A state is never left when no named step, reached `exit;` or parallel lets
+ * it fall through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
  * list up to the first reached one. Tools may grey the statements out; the validator reports one warning per run, at
  * its first statement (UNR-D01).
  */
