@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { unreachableStatements, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
+import { ignoredEntries, unreachableStatements, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -1350,7 +1350,7 @@ export class SwamlValidator {
     }
     private terminates(b: a.Block | a.ElseIf | a.OperationBody): boolean { return b.statements.some(s => a.isReturn(s) || a.isFail(s) || a.isIf(s) && !!s.otherwise && this.terminates(s.then) && this.terminates(s.otherwise) || a.isInterruptible(s) && this.terminates(s.body) && this.terminates(s.handler) || a.isUntil(s) && this.terminates(s.body) && (!s.limit||(constantNumber(s.limit)??0)>0) || a.isForEach(s) && /\[[1-9]\d*\]$/.test(expressionTypes.get(s.collection)??'') && this.terminates(s.body)); }
     private schedules(c: Structure, explained: ReadonlySet<a.ScheduleEntry>): void {
-        const entries = schedule(c), keys = new Set<string>();
+        const entries = schedule(c), keys = new Set<string>(), ignored = new Set(ignoredEntries(c).map(x => x.entry));
         for (const e of c.members.filter(a.isSchedule).flatMap(s => s.entries)) {
             // Computed periods and deadlines where they are written: typing, membership and the unit (WP4-S04, WP4-S05).
             for (const expression of [e.periodValue, e.deadlineValue])
@@ -1359,7 +1359,8 @@ export class SwamlValidator {
             // A release guard belongs to every, receive and after entries (WP7-S01, WP7-D01); reported once, where written.
             if (e.guard && (e.kind === 'start' || e.kind === 'call'))
                 this.report(e.guard, 'SW2007', 'A release guard is allowed only on every, receive and after entries.');
-            else
+            // An ignored entry (ADD-S04) replaces nothing and never releases, so it drops no guard; only ADD-D03 is reported for it.
+            else if (!ignored.has(e))
                 this.guardWarnings(e, c);
             // The guard is not part of entry identity (WP7-S03): entries that differ only in their guard are duplicates.
             const k = entryKey(e);
@@ -1756,9 +1757,18 @@ export class SwamlValidator {
                 end++;
             this.report(e, 'SW2007', `No inherited entry ${this.guardEntryText(e)} to redefine.`, false, { edits: word?.text === 'redefines' ? [{ range: { start: word.range.start, end: doc.positionAt(end) }, newText: '' }] : undefined });
         }
-        else if (!e.redefines && inherited && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
-            const declared = container(inherited);
-            this.report(e, 'SW2007', `Entry ${this.guardEntryText(e)} needs redefines: the part ${formatName(c.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; write redefines to replace it, or another trigger to add a release.`, false, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited) } });
+        else if (!e.redefines && inherited && inherited === find(base) && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
+            // ADD-D03 (owner decision): the entry is ignored, the inherited one stays; differences are named, never dropped silently.
+            const declared = container(inherited), text = (x?: a.Expression) => x ? displayText(x, MESSAGE_SPELLING) : '';
+            const deadline = (x: a.ScheduleEntry) => x.deadline ? `${x.deadline.value}${x.deadline.unit}` : text(x.deadlineValue);
+            const differs = [
+                e.args.length !== inherited.args.length || e.args.some((x, i) => text(x) !== text(inherited.args[i])) ? 'arguments' : '',
+                text(e.guard) !== text(inherited.guard) ? 'release guard' : '',
+                deadline(e) !== deadline(inherited) ? 'deadline' : '',
+                e.concurrent !== inherited.concurrent ? 'concurrent flag' : ''].filter(Boolean);
+            const list = differs.length > 1 ? `${differs.slice(0, -1).join(', ')} and ${differs.at(-1)}` : differs[0];
+            const doc = AstUtils.getDocument(e);
+            this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
         }
     }
     /** The usage a `redefines component` usage replaces: the member of that name in its owner's base, if any. */

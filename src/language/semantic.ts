@@ -149,8 +149,10 @@ export function entryKey(e: a.ScheduleEntry): string { return `${e.kind}:${trigg
 /**
  * The effective schedule of c: the effective schedule of its base, then the entries c writes, in source order. An entry
  * with the trigger identity of an inherited one replaces it in its place (a redefines entry, or in a specialization or
- * a usage of a definition the 3.1 implicit replacement, WP4-S07); any other entry is added after the inherited ones
- * (ADD-R02). Entries of a definition, of a part and of an instance therefore combine in the instance, base first.
+ * a usage of a definition the 3.1 implicit replacement, WP4-S07), except in an addition, where an entry with an
+ * inherited entry's identity written without redefines is ignored and the inherited entry stays (ADD-S04, ignoredEntries);
+ * any other entry is added after the inherited ones (ADD-R02). Entries of a definition, of a part and of an instance
+ * therefore combine in the instance, base first.
  */
 export function schedule(c: Structure, seen = new Set<Structure>()): a.ScheduleEntry[] {
     if (seen.has(c))
@@ -158,9 +160,22 @@ export function schedule(c: Structure, seen = new Set<Structure>()): a.ScheduleE
     seen.add(c);
     const base = structureBase(c);
     const out = new Map((base ? schedule(base, seen) : []).map(e => [entryKey(e), e]));
+    const inherited = new Map(out), adds = a.isComponentUsage(c) && !!additionTarget(c);
     for (const e of c.members.filter(a.isSchedule).flatMap(s => s.entries))
-        out.set(entryKey(e), e);
+        if (!(adds && !e.redefines && inherited.has(entryKey(e))))
+            out.set(entryKey(e), e);
     return [...out.values()];
+}
+/**
+ * The entries an addition writes that are ignored (ADD-S04): written without redefines with the trigger identity
+ * (WP4-S07: kind, member or period, and operation) of an entry the part already has, each with that inherited entry,
+ * which stays in the effective schedule and keeps its arguments, guard, deadline and concurrent flag.
+ */
+export function ignoredEntries(c: Structure): { entry: a.ScheduleEntry; inherited: a.ScheduleEntry }[] {
+    if (!a.isComponentUsage(c) || !additionTarget(c))
+        return [];
+    const base = structureBase(c), inherited = new Map((base ? schedule(base) : []).map(e => [entryKey(e), e]));
+    return c.members.filter(a.isSchedule).flatMap(s => s.entries).flatMap(e => !e.redefines && inherited.has(entryKey(e)) ? [{ entry: e, inherited: inherited.get(entryKey(e))! }] : []);
 }
 /** What kind of structure declares a member (ADD-M01): a definition, an instance (a top-level occurrence), a part, or an addition to an inherited part. */
 export type OriginRole = 'definition' | 'instance' | 'part' | 'addition';
@@ -193,12 +208,15 @@ export function memberOrigins(c: Structure): { member: a.ComponentMember; origin
     });
 }
 /** The effective schedule of c with the provenance of every entry (ADD-M01), in the order of schedule(c). */
-export function scheduleOrigins(c: Structure): { entry: a.ScheduleEntry; origin: MemberOrigin }[] {
-    return schedule(c).map(e => {
+export function scheduleOrigins(c: Structure): { entry: a.ScheduleEntry; origin: MemberOrigin; ignored?: a.ScheduleEntry }[] {
+    const effective: { entry: a.ScheduleEntry; origin: MemberOrigin; ignored?: a.ScheduleEntry }[] = schedule(c).map(e => {
         const declared = container(e) ?? c, base = structureBase(declared), key = entryKey(e);
         const replaces = base ? schedule(base).find(x => entryKey(x) === key) : undefined;
         return { entry: e, origin: origin(declared, !!replaces, replaces) };
     });
+    // Ignored entries of c and of the additions it inherits from come last, marked with the inherited entry that stays.
+    const ignored = [c, ...baseChain(c)].flatMap(s => ignoredEntries(s)).map(x => ({ entry: x.entry, origin: origin(container(x.entry) ?? c, false, undefined), ignored: x.inherited }));
+    return [...effective, ...ignored];
 }
 export function signature(op: Executable): a.Operation | undefined { return a.isOperation(op) ? op : op.definition.ref; }
 export function body(op: Executable): a.OperationBody | undefined { return op.body ?? signature(op)?.body; }

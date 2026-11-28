@@ -174,29 +174,47 @@ test('ADD-R02 a second entry for an operation that already has one adds a releas
     assert.equal(simulate([r.model], 'Door', { untilNs: 20_000_000 }).stores['dcu.ioIn'].glitches, 14);
 });
 
-test('ADD-D03 an added entry with the trigger and operation of an inherited one needs redefines; redefines replaces it in place', async () => {
+test('ADD-D03 an added entry with the trigger and operation of an inherited one is ignored with a warning; redefines replaces it in place', async () => {
     const r = await parse(door(`
     component ioIn {
       schedule { on every 5ms filterGlitch() deadline 1ms; }
     }`));
-    assert.equal(r.errors.length, 1);
-    const d = r.errors[0];
-    assert.equal(d.code, 'SW2007');
-    assert.equal(d.message, 'Entry on every 5ms filterGlitch needs redefines: the part ioIn already has it from Door::DoorControlUnit.ioIn; write redefines to replace it, or another trigger to add a release.');
-    const data = d.data as { suggestedEdits: { newText: string; range: { start: unknown; end: unknown } }[]; inherited: string };
+    assert.deepEqual(r.errors, []);
+    assert.equal(r.warnings.length, 1);
+    const d = r.warnings[0];
+    assert.equal(d.code, 'SW2023');
+    assert.equal(d.message, 'Entry on every 5ms filterGlitch is already inherited from Door::DoorControlUnit.ioIn; this one is ignored, and its different deadline is not used. Write redefines to replace it.');
+    const data = d.data as { suggestedEdits: { newText: string; range: { start: unknown; end: unknown } }[]; alternativeEdits: { newText: string; range: { start: unknown; end: unknown } }[]; inherited: string; differences: string[] };
     assert.equal(data.inherited, 'Door::DoorControlUnit.ioIn/schedule/0');
+    assert.deepEqual(data.differences, ['deadline']);
     assert.deepEqual(data.suggestedEdits.map(e => e.newText), ['redefines ']);
     assert.deepEqual(data.suggestedEdits[0].range.start, d.range.start);
+    assert.deepEqual(data.alternativeEdits.map(e => [e.newText, e.range]), [['', d.range]]);
+    // The ignored entry never releases and is not in the effective schedule; scheduleOrigins lists it last, marked.
+    const ioIn = find(r.model, 'dcu.ioIn');
+    assert.deepEqual(schedule(ioIn).map(e => `${e.operation}${e.deadline ? ' deadline' : ''}`), ['read', 'filterGlitch']);
+    const origins = scheduleOrigins(ioIn);
+    assert.equal(origins.length, 3);
+    assert.equal(origins[2].ignored?.$cstNode?.text, 'on every 5ms filterGlitch();');
+    assert.equal(simulate([r.model], 'Door', { untilNs: 20_000_000 }).stores['dcu.ioIn'].glitches, 4);
+    const same = await parse(door(`
+    component ioIn {
+      schedule { on every 5ms filterGlitch(); }
+    }`));
+    assert.deepEqual(same.warnings.map(w => w.message), ['Entry on every 5ms filterGlitch is already inherited from Door::DoorControlUnit.ioIn; this one is ignored. Write redefines to replace it.']);
+    const all = await parse(`package A { component def T { attribute n: uint = 0; operation f(k: uint) { n = n + k; } schedule { on every 5ms f(1) if (n < 100); } } component def D { component t: T; } component d: D { component t { schedule { on every 5ms f(2) deadline 1ms concurrent; } } } }`);
+    assert.ok(all.warnings.some(w => w.message === 'Entry on every 5ms f is already inherited from A::T; this one is ignored, and its different arguments, release guard, deadline and concurrent flag are not used. Write redefines to replace it.'), JSON.stringify(all.warnings.map(w => w.message)));
+    assert.equal(simulate([all.model], 'A', { untilNs: 10_000_000 }).stores['d.t'].n, 2);
     const fixed = await valid(door(`
     component ioIn {
       operation other() { }
       schedule { on every 1ms other(); redefines on every 5ms filterGlitch() deadline 1ms; }
     }`));
-    const ioIn = find(fixed.model, 'dcu.ioIn');
+    const fixedIn = find(fixed.model, 'dcu.ioIn');
     // The replaced entry keeps its place (before the added one); its deadline is the redefinition's.
-    assert.deepEqual(schedule(ioIn).map(e => `${e.operation}${e.deadline ? ' deadline' : ''}`), ['read', 'filterGlitch deadline', 'other']);
-    assert.equal(scheduleOrigins(ioIn)[1].origin.redefines, true);
-    assert.equal(scheduleOrigins(ioIn)[1].origin.replaces?.$cstNode?.text, 'on every 5ms filterGlitch();');
+    assert.deepEqual(schedule(fixedIn).map(e => `${e.operation}${e.deadline ? ' deadline' : ''}`), ['read', 'filterGlitch deadline', 'other']);
+    assert.equal(scheduleOrigins(fixedIn)[1].origin.redefines, true);
+    assert.equal(scheduleOrigins(fixedIn)[1].origin.replaces?.$cstNode?.text, 'on every 5ms filterGlitch();');
 });
 
 test('ADD-D04 redefines on an entry needs an inherited entry with the same trigger and operation, everywhere; the fix removes the word', async () => {
@@ -525,7 +543,9 @@ test('ADD-C01 a 3.1 part redefinition keeps its meaning: it replaces the part an
 
 test('review F1: ADD-D03 and ADD-D04 name an on start entry without failing the validation', async () => {
     const base = `package S { component def P { attribute n: uint = 0; operation f() { n = n + 1; } schedule { on start f(); } } component def A { component p: P; }`;
-    assert.deepEqual(await errors(`${base} component a: A { component p { schedule { on start f(); } } } }`), ['SW2007 Entry on start f needs redefines: the part p already has it from S::P; write redefines to replace it, or another trigger to add a release.']);
+    const ignored = await parse(`${base} component a: A { component p { schedule { on start f(); } } } }`);
+    assert.deepEqual(ignored.errors, []);
+    assert.deepEqual(ignored.warnings.map(w => `${w.code} ${w.message}`), ['SW2023 Entry on start f is already inherited from S::P; this one is ignored. Write redefines to replace it.']);
     assert.deepEqual(await errors(`package S { component def C { operation f() { } schedule { redefines on start f(); } } }`), ['SW2007 No inherited entry on start f to redefine.']);
     await valid(`${base} component a: A { component p { schedule { redefines on start f(); } } } }`);
 });
