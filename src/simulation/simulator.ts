@@ -265,7 +265,7 @@ class GroupEnd {
     constructor(public group: Group) { }
 }
 /** 3.1: one message presented at once to several flows of one activation (PAR-R07): taken once, settled when all looked. */
-type SharedInput = { input: Message; waiting: Set<Frame>; ran: boolean; worked: boolean; key: string; leaf: a.StateStep; deferred?: Group[]; holders?: Frame[] };
+type SharedInput = { input: Message; waiting: Set<Frame>; ran: boolean; worked: boolean; key: string; leaf: a.StateStep; deferred?: Group[]; holders?: Frame[]; receivers: Set<Frame> };
 /** The state levels of an operation with states: each entered state, outermost first (SIF-R01, SIF-R11). */
 type FlowLevel = {
     state: a.StateStep;
@@ -1110,6 +1110,7 @@ class Interpreter {
                 throw e;
             this.finish(f, undefined, e.code, e.message);
         }
+        this.applyFinalizing();
     }
     private finish(f: Frame, value?: Value, failure?: string, message?: string): void {
         // A flow that ends while parts it forked still run ends them where they are (a failure of the state that holds them;
@@ -1945,7 +1946,11 @@ class Interpreter {
                         // PAR-R07: a state that holds running parts and leaves while a message presented to it and to other
                         // flows is still looked at waits until they have all looked; then its leave goes on, unless a part's
                         // leave came first (that one is delivered as the end of the parts).
-                        const looking = left && levels.some(l => l.group && !l.group.done) ? this.shared.find(x => x.root === this.rootOf(f) && x.waiting.size) : undefined;
+                        // A deferred leave of a part came first: it is the leave taken (PAR-R07).
+                        const pending = left ? levels.find(l => l.group && !l.group.done && l.group.escape)?.group : undefined;
+                        if (pending)
+                            left = yield* this.groupEnded(pending, levels, f);
+                        const looking = left && !pending && levels.some(l => l.group && !l.group.done) ? this.shared.find(x => x.root === this.rootOf(f) && x.waiting.size && x.receivers.has(f)) : undefined;
                         if (looking) {
                             if (!levels.some(l => l.group?.escape)) {
                                 (looking.holders ??= []).push(f);
@@ -2070,7 +2075,8 @@ class Interpreter {
             group.escape = { part: p, reason, signal: p.escape, failure: p.failure, at: p.at };
             // PAR-R07: a leave or return while a presented message is being looked at takes effect when every flow it was
             // presented to has looked, so that each of them reacts; a failure ends every part at once.
-            const looking = reason !== 'failure' ? this.shared.find(x => x.root === this.rootOf(p) && x.waiting.size) : undefined;
+            // Only a leave taken in the part's look at the message waits; any other leave ends every part at once (PAR-R05).
+            const looking = reason !== 'failure' ? this.shared.find(x => x.root === this.rootOf(p) && x.waiting.size && x.receivers.has(p)) : undefined;
             if (looking) {
                 group.deferred = true;
                 (looking.deferred ??= []).push(group);
@@ -2275,16 +2281,24 @@ class Interpreter {
             shared.holders.forEach(h => this.resume(h));
         }
         else
-            for (const g of shared.deferred ?? [])
-                this.at(this.time, 3, () => {
-                    if (g.done)
-                        return;
-                    g.deferred = false;
-                    this.halt(g, false);
-                    this.deliver(g);
-                    this.unlock(g.owner);
-                    this.leaveCore(g.owner);
-                });
+            this.finalizing.push(...(shared.deferred ?? []));
+    }
+    /**
+     * Deferred leaves of parts (PAR-R07) take effect at the end of the step in which the last flow finished its look at
+     * the message, before any other flow runs; meanwhile a leave of the state that holds the parts takes the deferred one.
+     */
+    private finalizing: Group[] = [];
+    private applyFinalizing(): void {
+        while (this.finalizing.length) {
+            const g = this.finalizing.shift()!;
+            if (g.done)
+                continue;
+            g.deferred = false;
+            this.halt(g, false);
+            this.deliver(g);
+            this.unlock(g.owner);
+            this.leaveCore(g.owner);
+        }
     }
     private waitsInState(x: Frame): boolean {
         const w = x.waiting;
@@ -2312,7 +2326,7 @@ class Interpreter {
                 const receivers = waiting.filter(x => this.namedAt(x.flow!.levels).has(h.endpointName));
                 if (receivers.length) {
                     const input = this.take(h.queue, h.m, h.endpointName, root.c);
-                    this.shared.push({ root, input, waiting: new Set(receivers), ran: false, worked: false, key: this.label(root), leaf: receivers[0].flow!.levels.at(-1)!.state });
+                    this.shared.push({ root, input, waiting: new Set(receivers), receivers: new Set(receivers), ran: false, worked: false, key: this.label(root), leaf: receivers[0].flow!.levels.at(-1)!.state });
                     for (const x of receivers)
                         this.resume(x, { input });
                     return;

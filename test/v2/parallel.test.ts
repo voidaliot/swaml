@@ -492,3 +492,18 @@ test('review 5, 7, 8: a stay at a presented message is recorded; a nested parall
     assert.ok(r.trace.some(o => o.kind === 'state' && o.stay && o.state === 's'));
     assert.deepEqual(r.trace.filter(o => o.kind === 'join').map(o => o.reason), ['halted', 'left']);
 });
+
+test('review N1 N2: a leave of a part that was not presented the message ends every part at once; a deferred leave is not lost to a later one', async () => {
+    const control = `run() {
+  state h {
+    on receive p.k() { x = 1; wait 3ms; x = 2; }
+    after 3ms to t;
+    parallel { state a { after 1ms to u; } } { state b { after 2ms { y = 1; } after 20ms exit; } }
+  }
+  state u { on entry { z = 3; } on receive p.n() exit; }
+  state t { on entry { z = 4; } on receive p.n() exit; }
+}`;
+    const { store, trace } = await drive(machine(control), 'publish p.k(); wait 10ms;', 2e7);
+    assert.deepEqual([store.x, store.y, store.z], [1, 0, 3], 'a\'s timer leave at 1 ms ends b and the look of h at once');
+    assert.equal(of(trace, 'join')[0].timeNs, 1e6);
+});
