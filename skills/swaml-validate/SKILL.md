@@ -1,11 +1,11 @@
 ---
 name: swaml-validate
-description: Validate, diagnose and exercise swa.ml 3.0 source using machine-readable diagnostics and bounded reference traces. Use for .swaml correctness or simulation requests; do not treat finite runs as production scheduling or universal verification.
+description: Validate, diagnose and exercise swa.ml 3.1 source using machine-readable diagnostics and bounded reference traces. Use for .swaml correctness or simulation requests; do not treat finite runs as production scheduling or universal verification.
 ---
 
-# Validate and exercise swa.ml 3.0
+# Validate and exercise swa.ml 3.1
 
-Read [AI diagnostics guidance](https://github.com/voidaliot/swaml/blob/main/docs/AI_GUIDE.md), [execution semantics](https://github.com/voidaliot/swaml/blob/main/docs/spec/06-execution-contract.md) and [support status](https://github.com/voidaliot/swaml/blob/main/docs/IMPLEMENTATION_STATUS.md). The repository selects parser 3.0 and swaml-reference/3.0; pin the exact package revision for reproduction. Do not silently accept or convert 1.x or 2.0 source. A 2.2 state machine is SW2000 in 3.0: run swaml migrate on the files (a dry run by default; --write after review), which validates the result as a workspace and refuses with a reason and line:column, and revalidate.
+Read [AI diagnostics guidance](https://github.com/voidaliot/swaml/blob/main/docs/AI_GUIDE.md), [execution semantics](https://github.com/voidaliot/swaml/blob/main/docs/spec/06-execution-contract.md) and [support status](https://github.com/voidaliot/swaml/blob/main/docs/IMPLEMENTATION_STATUS.md). The repository selects parser 3.1 and swaml-reference/3.1; pin the exact package revision for reproduction. Do not silently accept or convert 1.x or 2.0 source. A 2.2 state machine is SW2000 from 3.0 on: run swaml migrate on the files (a dry run by default; --write after review), which validates the result as a workspace and refuses with a reason and line:column, and revalidate.
 
 Build the parser/core, then run node out/src/cli/main.js --json over every application dependency together. Inspect errorCount and the stable diagnostic code, range, declaration and resolved occurrence metadata. Syntax recovery does not supply a valid model. Preserve nominal records/enums, explicit port routes, private scopes, single input ownership and whole-member redefinition when repairing errors. Recheck ambiguous/negative name lookups after workspace changes.
 

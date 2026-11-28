@@ -27,12 +27,20 @@ export function hasTag(root, edition) {
     try { git(root, ['rev-parse', '--verify', '--quiet', `refs/tags/v${edition}^{tree}`], 'utf8'); return true; } catch { return false; }
 }
 
-/** Every file and directory of the edition tag; without the tag, the manifest's files and their directories. */
+const tree = (root, ref) => new Set(git(root, ['ls-tree', '-r', '-t', '--name-only', ref], 'utf8').split('\n').filter(Boolean));
+
+/**
+ * Every file and directory of the edition tag. Without the tag: for the edition that spec/standard.json selects, which is
+ * being released and whose tag is cut from this commit, the tree of HEAD; for an older edition, the manifest's files and
+ * their directories.
+ */
 export function editionTree(root, edition, manifest = readManifest(root, edition)) {
-    if (hasTag(root, edition)) return { fromTag: true, paths: new Set(git(root, ['ls-tree', '-r', '-t', '--name-only', `v${edition}`], 'utf8').split('\n').filter(Boolean)) };
+    if (hasTag(root, edition)) return { fromTag: true, label: `tag v${edition}`, paths: tree(root, `v${edition}`) };
+    const standard = JSON.parse(readFileSync(new URL('spec/standard.json', root), 'utf8')).version;
+    if (standard === edition) return { fromTag: false, label: `HEAD (tag v${edition} not yet present)`, paths: tree(root, 'HEAD') };
     const paths = new Set();
     for (const { path } of manifest.sources) { const parts = path.split('/'); for (let i = 1; i <= parts.length; i++) paths.add(parts.slice(0, i).join('/')); }
-    return { fromTag: false, paths };
+    return { fromTag: false, label: `the ${edition} manifest (fetch tag v${edition} to check other files)`, paths };
 }
 
 const canonical = (path, raw) => /\.(png|ttf)$/.test(path) ? raw : Buffer.from(raw.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');

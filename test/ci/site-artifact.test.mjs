@@ -20,7 +20,7 @@ async function fixture(t) {
     const root = await temporary(t, 'swaml-publication-');
     for (const directory of ['assets', 'downloads', 'spec']) await mkdir(join(root, directory));
     for (const name of ['index.html', 'swaml.svg', 'swaml-white.svg', 'assets/index-test.js', 'assets/index-test.css',
-        ...['controller.swaml', 'mixed-ports.svg', 'controller-options.json', 'controller-run.json', 'interior-light.swaml', 'interior-light-run.json'].map(name => `downloads/${name}`),
+        ...['controller.swaml', 'mixed-ports.svg', 'controller-options.json', 'controller-run.json', 'interior-light.swaml', 'interior-light-run.json', 'startup-checks.swaml', 'startup-checks-run.json'].map(name => `downloads/${name}`),
         'spec/site.css', 'spec/spec.js']) {
         await writeFile(join(root, name), 'public fixture');
     }
@@ -38,7 +38,7 @@ async function specPage(body = '<h1 id="top">Specification</h1><p><a href="#top"
 
 test('a complete production build is accepted; missing resources fail', async t => {
     const root = await fixture(t);
-    assert.equal(await checkSiteArtifact(root), 15);
+    assert.equal(await checkSiteArtifact(root), 17);
     await rm(join(root, 'downloads/controller.swaml'));
     await assert.rejects(checkSiteArtifact(root), /Missing publication file/);
 });
@@ -95,8 +95,36 @@ test('front-page specification links, repository links and link case are checked
     await writeFile(join(root, 'assets/index-test.js'), 'const m={spec:"./spec/"};');
     await writeFile(join(root, 'spec/index.html'), await specPage('<h1 id="top">x</h1><a href="https://github.com/voidaliot/swaml/blob/main/README.md">x</a>'));
     await assert.rejects(checkSiteArtifact(root), /outside the published edition/);
+    // A numbered issue that the book cites is a reference; any other issue or pull URL is outside the edition.
+    for (const url of ['https://github.com/voidaliot/swaml/issues', 'https://github.com/voidaliot/swaml/issues/72/x', 'https://github.com/voidaliot/swaml/pull/72']) {
+        await writeFile(join(root, 'spec/index.html'), await specPage(`<h1 id="top">x</h1><a href="${url}">x</a>`));
+        await assert.rejects(checkSiteArtifact(root), /outside the published edition/, url);
+    }
+    await writeFile(join(root, 'spec/index.html'), await specPage('<h1 id="top">x</h1><a href="https://github.com/voidaliot/swaml/issues/72">x</a>'));
+    await checkSiteArtifact(root);
     await writeFile(join(root, 'spec/index.html'), await specPage('<h1 id="top">x</h1><a href="./Site.css">x</a>'));
     await assert.rejects(checkSiteArtifact(root), /broken link/);
     await writeFile(join(root, 'spec/index.html'), await specPage('<h1 id="top">x</h1><iframe src="x"></iframe>'));
     await assert.rejects(checkSiteArtifact(root), /embeds a resource/);
+});
+
+test('without its tag, the edition being released checks links against HEAD; an older edition against its manifest', async t => {
+    const { execFileSync } = await import('node:child_process');
+    const { pathToFileURL } = await import('node:url');
+    const { editionTree } = await import('../../scripts/site-publication.mjs');
+    const root = await temporary(t, 'swaml-tree-');
+    await mkdir(join(root, 'spec')); await mkdir(join(root, 'docs'));
+    await writeFile(join(root, 'spec/standard.json'), '{"version":"9.9"}');
+    await writeFile(join(root, 'docs/BOOK.md'), 'book');
+    await writeFile(join(root, 'docs/OTHER.md'), 'other');
+    const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { stdio: 'ignore' });
+    git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'x');
+    const url = pathToFileURL(root + '/'), manifest = { sources: [{ path: 'docs/BOOK.md' }] };
+    const current = editionTree(url, '9.9', manifest);
+    assert.equal(current.fromTag, false);
+    assert.ok(current.paths.has('docs/OTHER.md') && current.label.startsWith('HEAD'));
+    const older = editionTree(url, '9.8', manifest);
+    assert.ok(older.paths.has('docs/BOOK.md') && !older.paths.has('docs/OTHER.md'));
+    git('tag', 'v9.8');
+    assert.equal(editionTree(url, '9.8', manifest).fromTag, true);
 });

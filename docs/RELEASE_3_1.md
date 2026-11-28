@@ -1,6 +1,8 @@
-# swa.ml 3.1 release notes
+# swa.ml 3.1 release
 
-Unreleased draft. swa.ml 3.1 is an additive edition after the [3.0 release](RELEASE_3_0.md): every 3.0 source is a valid 3.1 source with the same meaning, so there is no migration. Standard 3.1, parser and host semantics 3.1, profile `swaml-reference/3.1`, reference implementation 4.1.0. No 3.1 tag, PDF or publication exists yet.
+28 November 2026. Standard 3.1, parser and host semantics 3.1, reference profile `swaml-reference/3.1`, reference implementation package 4.1.0. The edition is published by the `v3.1` tag with its [complete reference](SWAML-3.1-Reference.md), [PDF](../output/pdf/SWAML-3.1-Specification.pdf), [source manifest](../output/pdf/SWAML-3.1-Specification.manifest.json) and [SHA-256 checksum](../output/pdf/SWAML-3.1-Specification.sha256) ([VERSIONING.md](VERSIONING.md)).
+
+swa.ml 3.1 is an additive edition after the [3.0 release](RELEASE_3_0.md): every 3.0 source is a valid 3.1 source with the same meaning, so there is no migration. A 2.2 source with a state machine is still rewritten by `swaml migrate` ([3.0 migration guide](MIGRATION_3_0.md)); its result is a 3.0 source and therefore a 3.1 source.
 
 ## Parallel
 
@@ -40,3 +42,13 @@ Examples: [58 startup checks](../examples/58-startup-checks.swaml) (fork and joi
 ## Compatibility
 
 `parallel` was a basic name in 3.0 and stays one: `parallel = 1;`, `parallel();` and states, operations and attributes named `parallel` keep their meaning. The 91 3.0 sources of the repository (examples and test fixtures) give the same diagnostics, case results and runs under 3.1 as under a 3.0 build, apart from `profile` and `languageVersion`; the 2.2 compatibility gates 1, 2 and B are unchanged. A host pinned to 3.1 refuses `--language-version 3.0` with the hint that every 3.0 source is valid 3.1.
+
+The published 3.0 and older references, PDFs, manifests, checksums, figures, notes and traces keep their bytes (`check-frozen-publications.mjs`). Behaviour remains bounded evidence of deterministic reference runs, not production scheduling or universal verification.
+
+## Open points
+
+- **What one step is.** The rule that decides how far an activation, and from 3.1 a part, runs before another one runs at the same instant is under revision ([issue #72](https://github.com/voidaliot/swaml/issues/72)). 3.1 keeps the 3.0 rule unchanged and applies it to parts; a later edition that changes it changes it for activations and parts together.
+
+## Publication
+
+Following [VERSIONING.md](VERSIONING.md) and [PDF_PUBLICATION.md](PDF_PUBLICATION.md): the complete `npm run check` and `node --test test/ci/*.test.mjs` on Node 26.12.0; the figure builders with `--check`; `python scripts/build-spec-pdf-3.1.py`, the strict current-source check `python scripts/check-spec-pdf-3.1.py` and `python scripts/test-publication-3-1.py`; every page rendered and inspected; the 3.1 PDF, manifest and checksum pinned in `check-frozen-publications.mjs`; the Publication and compatibility workflow on the release commit; then the `v3.1` tag and the GitHub release with the reference, PDF, manifest and checksum.

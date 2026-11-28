@@ -50,7 +50,7 @@ Complete reference of swa.ml 3.1, unreleased until its publication tag exists. I
 
 # swa.ml 3.1 language specification
 
-**Edition:** 3.1 · **Parser:** 3.1 · **Reference profile:** swaml-reference/3.1 · **Status:** unreleased draft of an additive edition after the 3.0 release edition (19 November 2026). swa.ml 3.1 adds one contextual word, `parallel`, a statement of two or more blocks that run at the same time as parts of the operation (chapter 3.6, [ADR 0027](decisions/0027-parallel.md), [3.1 release notes](RELEASE_3_1.md)); every 3.0 source keeps its meaning. swa.ml 3.0 was a breaking edition: states are steps of an operation's flow (chapter 3.6), which replace the state machines of 2.2, and `when`, `initial` and `final` are no longer words of the language; [`swaml migrate`](TOOLING.md#migrating-22-state-machines) rewrites 2.2 machines. 3.0 also adds places and selector reads, the conditional expression, contextual words and association lists, the library packages Swaml::Numeric, Swaml::Text and Swaml::Time, computed durations, sampled reads and member policies, release guards and Swaml::Os deployment ([3.0 release notes](RELEASE_3_0.md)). The published 2.2 edition (10 November 2026), its [reference](SWAML-2.2-Reference.md) and the published 2.1 edition and their artifacts are unchanged. [2.2 release notes](RELEASE_2_2.md) describe syntax-preserving associated-component test access and normal primary-subject calls from both case kinds. [Release notes](RELEASE_2_1.md) describe the changes and the migration from 2.0; the published 2.0 edition remains under its legacy v2.0.0 tag.
+**Edition:** 3.1 · **Parser:** 3.1 · **Reference profile:** swaml-reference/3.1 · **Status:** release edition, 28 November 2026, an additive edition after the 3.0 edition (19 November 2026). swa.ml 3.1 adds one contextual word, `parallel`, a statement of two or more blocks that run at the same time as parts of the operation (chapter 3.6, [ADR 0027](decisions/0027-parallel.md), [3.1 release notes](RELEASE_3_1.md)); every 3.0 source keeps its meaning. swa.ml 3.0 was a breaking edition: states are steps of an operation's flow (chapter 3.6), which replace the state machines of 2.2, and `when`, `initial` and `final` are no longer words of the language; [`swaml migrate`](TOOLING.md#migrating-22-state-machines) rewrites 2.2 machines. 3.0 also adds places and selector reads, the conditional expression, contextual words and association lists, the library packages Swaml::Numeric, Swaml::Text and Swaml::Time, computed durations, sampled reads and member policies, release guards and Swaml::Os deployment ([3.0 release notes](RELEASE_3_0.md)). The published 3.0 edition, its [reference](SWAML-3.0-Reference.md), the published 2.2 edition (10 November 2026), its [reference](SWAML-2.2-Reference.md) and the published 2.1 edition and their artifacts are unchanged. [2.2 release notes](RELEASE_2_2.md) describe syntax-preserving associated-component test access and normal primary-subject calls from both case kinds. [Release notes](RELEASE_2_1.md) describe the changes and the migration from 2.0; the published 2.0 edition remains under its legacy v2.0.0 tag.
 
 swa.ml is the Software Architecture Modeling Language: a textual language for explicit software structure, communication and executable behavior. [ADR 0016](decisions/0016-swaml-2-0.md) accepts the clean restart; [ADR 0019](decisions/0019-package-context.md) adds the package context and executable cases of 2.1. The language has one component concept and one operation concept. It does not accept 1.x source. Published books and PDFs retain their original bytes.
 
@@ -72,7 +72,7 @@ The [concrete grammar](../src/language/swaml.langium) defines tokens and parse s
 
 ## 2. Precedence and scope
 
-MUST and MUST NOT state requirements; SHOULD requires a documented reason for deviation; MAY grants permission. Grammar acceptance is insufficient when prose constraints fail. Unknown syntax and unsupported editions MUST be rejected. The host selects parser 3.0 and pins its package revision; files are headerless. Formatting never changes validity.
+MUST and MUST NOT state requirements; SHOULD requires a documented reason for deviation; MAY grants permission. Grammar acceptance is insufficient when prose constraints fail. Unknown syntax and unsupported editions MUST be rejected. The host selects parser 3.1 and pins its package revision; files are headerless. Formatting never changes validity.
 
 The language is closed. No generic UML/SysML constructs, host code, dynamic topology, generics, overloading, multiple inheritance, recursion or global mutable values are implicit. Platform Nodes model placement identities rather than hardware execution. A simulator run does not prove schedulability, absence of races, universal verification, KerML conformance or graphical editability.
 
@@ -191,7 +191,7 @@ package CourtesyLamp {
 
 A state runs `on entry` once and then looks at its lines each time something happens to it; `exit;` goes on with what is written next, and `on exit` runs on the way out. A message the waiting state does not name, such as `closed` while `dark`, is dropped. Run the test with node out/src/cli/main.js test lamp.swaml; the [usage guide](USER_GUIDE.md#model-behaviour-over-time-with-states) explains states, parents and periodic machines.
 
-Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples), [AI guide](AI_GUIDE.md) and [support matrix](IMPLEMENTATION_STATUS.md). swa.ml 3.0 replaces the state machines of 2.2 by states in the flow; [swaml migrate](TOOLING.md#migrating-22-state-machines) rewrites a 2.2 source. See the [3.0 release notes](RELEASE_3_0.md). Published references, including 2.2 and 2.1, remain unchanged; the [2.1 release notes](RELEASE_2_1.md) describe the migration from 2.0.
+Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples), [AI guide](AI_GUIDE.md) and [support matrix](IMPLEMENTATION_STATUS.md). swa.ml 3.0 replaces the state machines of 2.2 by states in the flow; [swaml migrate](TOOLING.md#migrating-22-state-machines) rewrites a 2.2 source. See the [3.1 release notes](RELEASE_3_1.md), which add `parallel`, and the [3.0 release notes](RELEASE_3_0.md). Published references, including 2.2 and 2.1, remain unchanged; the [2.1 release notes](RELEASE_2_1.md) describe the migration from 2.0.
 
 
 ---
@@ -202,7 +202,7 @@ Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples)
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.0 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.1 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
 
 ## A first model
 
@@ -697,11 +697,11 @@ For tests, resolve each inspection root to the subject or an explicit same-packa
 
 # 1. Structure, names and types
 
-Normative chapter of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md).
 
 ## 1.1 Names and documentation
 
-Files contain packages without a version header. Package names may contain several :: segments; packages do not nest. import P; exposes P's top-level declarations and requires that package in the loaded workspace. Qualified references are unambiguous; ambiguous short imports are errors independent of load order. Names are unique in their scope; a package's elements and named package connections share one namespace. No overloads or implicit imports exist. The contextual words associate, by, case, in, kind, name, out, path, reversed, state, test, times, to, use and view and the duration units ns, us, ms and s remain legal names outside their syntactic positions. Other literal words in the grammar are reserved.
+Files contain packages without a version header. Package names may contain several :: segments; packages do not nest. import P; exposes P's top-level declarations and requires that package in the loaded workspace. Qualified references are unambiguous; ambiguous short imports are errors independent of load order. Names are unique in their scope; a package's elements and named package connections share one namespace. No overloads or implicit imports exist. The contextual words associate, by, case, in, kind, name, out, parallel, path, reversed, state, test, times, to, use and view and the duration units ns, us, ms and s remain legal names outside their syntactic positions. Other literal words in the grammar are reserved.
 
 A package is a closed context. It owns definitions, top-level component occurrences, package connections between those occurrences, use cases, tests and the associate, satisfy and verify links that record intent about them. Definitions, requirements and other declarations may be imported; occurrences are never connected, made a case subject or associated across packages.
 
@@ -710,7 +710,7 @@ A name is written as a basic name, an ASCII letter or underscore followed by ASC
 | ID | Rule |
 | --- | --- |
 | WP2-S01 | **Contextual words.** From 3.0, `view`, `state`, `in` and `out` are contextual: they keep their keyword roles (views, states, parameter directions, `for … in`) and are legal names in every name position: attribute, local, parameter, operation, state, component, port, port member and endpoint, view, enum literal, field, package segment, and both positions of `for (x: T in values)`. `when`, `initial` and `final`, reserved in 2.2, are no words of 3.0 and are basic names in every position (`RETIRED_IN_3_0`); `defer` is a basic name in every edition (WP5-S01). |
-| WP2-M01 | **Edition-aware spelling.** Name services (`formatName`, `formatQualifiedName` and `formatPath` in `src/language/names.ts`) take the workspace edition. For a 3.0 workspace they write a contextual word, and `when`, `initial` and `final`, as a basic name; for a 2.2 or earlier workspace they keep quoting `view`, `state`, `in`, `out`, `when`, `initial` and `final`, which are reserved there. A quoted spelling such as 'state' remains valid and denotes the same name. |
+| WP2-M01 | **Edition-aware spelling.** Name services (`formatName`, `formatQualifiedName` and `formatPath` in `src/language/names.ts`) take the workspace edition. For a 3.0 or later workspace they write a contextual word, and `when`, `initial` and `final`, as a basic name; for a 2.2 or earlier workspace they keep quoting `view`, `state`, `in`, `out`, `when`, `initial` and `final`, which are reserved there. A quoted spelling such as 'state' remains valid and denotes the same name. |
 | WP5-S01 | *Rejected.* `defer` is not a word of the language; it is a basic name in every position, as in 2.2. Input that must be kept while a state cannot act on it is remembered in a variable (chapter 3.6). |
 
 The words keep their keyword roles next to their name uses:
@@ -890,7 +890,7 @@ package LibraryUse {
 }
 ```
 
-The before-and-after examples are [square root](../examples/38-square-root.swaml), [logical clock](../examples/39-logical-clock.swaml) and [number text](../examples/40-number-text.swaml). Trigonometry and enum conversions are not part of 3.0.
+The before-and-after examples are [square root](../examples/38-square-root.swaml), [logical clock](../examples/39-logical-clock.swaml) and [number text](../examples/40-number-text.swaml). Trigonometry and enum conversions are not part of 3.1.
 
 
 ---
@@ -899,7 +899,7 @@ The before-and-after examples are [square root](../examples/38-square-root.swaml
 
 # 2. Ports and communication
 
-Normative chapter of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md).
 
 ## 2.1 Directed port members
 
@@ -912,7 +912,7 @@ Every provided attribute/event MUST have syntactic operation emission provenance
 | ID | Rule |
 | --- | --- |
 | WP6-S02 | **Initial value.** An attribute member may declare an initial value, `provides attribute ajar: bool = false;` (grammar WP6-G01). The expression is pure (SW2006) and assignable to the member type (SW2002), with the attribute-initializer messages (WP6-D04); it is checked once where the member is declared. Event and operation members have none (grammar). |
-| WP6-S03 | **Mandatory when sampled.** A member is sampled only when its declaration in the sampling port's definition, the one the port has in the executing occurrence after redefinition, has an initial value (WP6-S01), so a read of a member without one keeps its 2.2 diagnostics. A port redefinition (`redefines port`, in a specialization or a usage) that removes the initial value of a member that inherited behaviour samples is SW2004 `Sampled attribute {member} of {portDefinition} needs an initial value: inherited {operation} samples {port}.{member}.` at the redefinition, and one that changes its type (which a forwarding-compatible redefinition may widen) is SW2004 `… must keep type {type}: …` (WP6-D02), because the inherited read was typed with the base's member; a redefinition may change the value, and the cell then starts with the value of the port the occurrence has. The provider side's initial value, if any, has no runtime meaning in 3.0. |
+| WP6-S03 | **Mandatory when sampled.** A member is sampled only when its declaration in the sampling port's definition, the one the port has in the executing occurrence after redefinition, has an initial value (WP6-S01), so a read of a member without one keeps its 2.2 diagnostics. A port redefinition (`redefines port`, in a specialization or a usage) that removes the initial value of a member that inherited behaviour samples is SW2004 `Sampled attribute {member} of {portDefinition} needs an initial value: inherited {operation} samples {port}.{member}.` at the redefinition, and one that changes its type (which a forwarding-compatible redefinition may widen) is SW2004 `… must keep type {type}: …` (WP6-D02), because the inherited read was typed with the base's member; a redefinition may change the value, and the cell then starts with the value of the port the occurrence has. The provider side's initial value, if any, has no runtime meaning in 3.1. |
 | WP6-S04 | **Ownership.** A sampled required attribute has zero or one consuming owner; sampling is not ownership. Two owners keep the SW2005 message `{port}.{member} needs exactly one input owner.`; a sampled member with no owner is not reported (WP6-D03). A member is sampled by a component when one of its executables or schedule-entry arguments contains a sampled read of it (`sampledMembers`). |
 
 All input stimuli, including operator/test drivers, are ordinary typed emissions from validated source operations or case scripts through routes; a case script emits only at the ports of its associated interface-only occurrences. Hidden harness releases and destination injection are forbidden. An unconnected optional request fails unavailable. An optional unconnected event/attribute emission has no recipient and remains observable.
@@ -993,7 +993,7 @@ B21 (service discovery) is rejected. A team models each binding as a static, opt
 
 # 3. Operations, schedules and states
 
-Normative chapter of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md).
 
 ## 3.1 Operations and effects
 
@@ -1003,7 +1003,7 @@ Calls are expressions. A void call is a statement; a non-void result cannot be s
 
 | ID | Rule |
 | --- | --- |
-| WP1-S04 | **Out arguments.** Out arguments remain bare names; a place is not an out argument in 3.0 (SW2006, WP1-D03). |
+| WP1-S04 | **Out arguments.** Out arguments remain bare names; a place is not an out argument in 3.1 (SW2006, WP1-D03). |
 
 Effects are inferred transitively through the acyclic call graph: pure, reads state, writes state, communicates, suspends. The implementation MUST also retain a writes flag when a higher effect dominates, so communicating/suspending callees cannot conceal a write. Passing an attribute as out is a write. A place assignment has the write effect of its root, and an attribute root is an attribute write. Attribute initializers are pure. Release guards and state timer durations may only be pure or read state. Concurrent schedule entries cannot write state through any reachable callee or out argument.
 
@@ -1148,7 +1148,7 @@ An explicit deadline is positive. An every entry's deadline cannot exceed its pe
 | ID | Rule |
 | --- | --- |
 | WP4-S04 | **Computed periods and deadlines.** `on every (e)` and `deadline (e)` take an expression of the constant sublanguage (WP4-S05), evaluated once per expanded occurrence. Its value is integral (SW2002, WP4-D02); in this sublanguage `/` on integral operands is integral. |
-| WP4-S05 | **Constant sublanguage.** Allowed: integer, duration and boolean literals; const attributes of the owning occurrence with their effective value after redefinition, whose effective initializers are themselves in the sublanguage (and acyclic; an attribute initializer cannot read another attribute in 3.0, so chains and cycles of const attributes cannot occur yet and the evaluator only guards against them); unary `-` and `not`; `+ - * / %`; comparisons; `and`, `or`; the conditional; parentheses. `/` on two integral operands is exact integral division and must divide exactly in every occurrence: a non-exact quotient or a zero divisor (of `/` or `%`) is SW2013 `{expression} divides {a} by {b} in {occurrence}, which is not an exact integral division.` (WP4-D07). Rejected with SW2007 `{expression} is not a constant duration: {kind} are not allowed.` (WP4-D03), where the kind is `calls` (calls and `try`), `mutable state` (non-const attributes, locals, parameters and receive bindings), `now()` (a call for which `isClockRead` is true, WP3-S01) or `values other than integers, durations and booleans` (enum literals, record or array values and fields of const attributes); sampled reads join with WP6. Literals of other types are left to the type rules (SW2002). |
+| WP4-S05 | **Constant sublanguage.** Allowed: integer, duration and boolean literals; const attributes of the owning occurrence with their effective value after redefinition, whose effective initializers are themselves in the sublanguage (and acyclic; an attribute initializer cannot read another attribute in 3.1, so chains and cycles of const attributes cannot occur yet and the evaluator only guards against them); unary `-` and `not`; `+ - * / %`; comparisons; `and`, `or`; the conditional; parentheses. `/` on two integral operands is exact integral division and must divide exactly in every occurrence: a non-exact quotient or a zero divisor (of `/` or `%`) is SW2013 `{expression} divides {a} by {b} in {occurrence}, which is not an exact integral division.` (WP4-D07). Rejected with SW2007 `{expression} is not a constant duration: {kind} are not allowed.` (WP4-D03), where the kind is `calls` (calls and `try`), `mutable state` (non-const attributes, locals, parameters and receive bindings), `now()` (a call for which `isClockRead` is true, WP3-S01) or `values other than integers, durations and booleans` (enum literals, record or array values and fields of const attributes); sampled reads join with WP6. Literals of other types are left to the type rules (SW2002). |
 | WP4-S06 | **Per-occurrence values.** For every expanded occurrence of every top-level occurrence of a package, each computed period and deadline is a positive, safe integer number of nanoseconds (SW2013 `{period \| deadline} of {entry} is {value} ns in {occurrence}; it must be a positive representable duration.`, WP4-D04) and an `every` entry's deadline does not exceed its period (SW2007 `Periodic deadline cannot exceed its period in {occurrence}.`, WP4-D05; two literals keep the 2.2 message without the occurrence). Each finding of an expression is reported once, for the first occurrence where it fails. The deadline is read with one precedence everywhere (`entryDeadline`): an explicit deadline, literal or computed, then the period, literal or computed. A definition that is never instantiated is checked for sublanguage membership and typing only, because its default const values need not be meaningful. |
 | WP4-S07 | **Trigger identity.** The trigger of an `every` entry is identified by `triggerIdentity` (`semantic.ts`). A literal period (`every 20ms`) and a single literal in parentheses (`every (20ms)`) are their value in nanoseconds, exactly as 2.2 keyed literal periods, so `every 20ms`, `every 20000us` and `every (20ms)` are one trigger. Any other expression is its canonical text (`expressionText`, which is `displayText` for it): comments and layout removed, integers in decimal, names in canonical spelling, one space between tokens except none after `(` `[` `.` `::`, none before `)` `]` `,` `.` `::`, none before the index `[` of a value or the argument list `(` of a call or `try`, and none inside a duration literal; a parenthesized subexpression and an array literal are spaced like operands (`a * (b + c)`, `arr[0] * 1ms`). Tokens stay separated otherwise, so an operator sequence never equals a name. `every (2 * 10ms)` is therefore another trigger than `every 20ms`, even where both are 20 ms; the warning SW2019 (WP4-D08) reports such a pair in one occurrence. This identity drives inheritance replacement, duplicate detection (SW2007 `Duplicate (trigger, operation) entry.`) and `entryKey`; a release guard (WP7) is not part of it. |
 | WP4-M02 | **One evaluator.** `constantValue(expression, occurrence)` in `semantic.ts` evaluates the sublanguage exactly (bigint) and reports the first membership or value problem. The validator, `projection.ts`, the simulator and consuming tools use it; consumers read an occurrence's period and deadline in nanoseconds with `entryPeriod(entry, occurrence)` and `entryDeadline(entry, occurrence)` and the trigger identity with `triggerIdentity(entry)`; `displayText(expression)` is the text shown in messages and projections. `constantNumber` stays the literal-only fold of the 2.2 type and index rules, so those keep their diagnostics. |
@@ -1430,7 +1430,7 @@ SW2010 reports a script without of, an actor that is not associated or not inter
 
 # 4. Deployment, cases, views and conformance
 
-Normative chapter of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md).
 
 ## 4.1 Deployment
 
@@ -1600,7 +1600,7 @@ Diagnostics added by 3.0 and 3.1 (PAR-D01 to PAR-D07). Message shapes are templa
 | PAR-D04 | SW2008 | A parallel in an operation with states released `on every` (PAR-S04) | `{op} contains states and is released on every; a periodic machine contains no parallel, so release it on start (PAR-S04).` |
 | PAR-D05 | SW2008 | An interrupt region in a part (PAR-S05) | `An interrupt region does not stand in a part of a parallel; cancel the work with a state and an event line instead (PAR-S05).` |
 | PAR-D06 | SW2008, SW2006 | A part assigns a local, parameter or binding declared outside the parallel (PAR-S06) | `Cannot assign {name} in a part of a parallel: it is declared outside the parallel, and parts share only the component's attributes; write an attribute or declare the local in the part (PAR-S06).` (SW2008); as the root of a place `Cannot assign to {place}: {root} is declared outside the parallel, and parts share only the component's attributes (PAR-S06).` (SW2006, WP1-D01). A local of another part is the existing unknown-local message (SW2002); an outer local as an out argument or as a `for` update keeps the existing messages (SW2006). |
-| PAR-D07 | SW2008 | A leave in a part's plain flow, or a jump into a part (PAR-S07) | `{exit | to S} stands in the flow of a part, outside its states; a part ends when its flow ends, and {exit | to S} stands only inside a state's braces (PAR-S07).` / `to {S}: state {S} stands in another part of this parallel; parts run at the same time, so a part never goes to a state of another part (PAR-S07).` / `to {S}: state {S} stands in a part of a parallel; a jump never enters a part from outside it (PAR-S07).` |
+| PAR-D07 | SW2008 | A leave in a part's plain flow, or a jump into a part (PAR-S07) | `{exit \| to S} stands in the flow of a part, outside its states; a part ends when its flow ends, and {exit \| to S} stands only inside a state's braces (PAR-S07).` / `to {S}: state {S} stands in another part of this parallel; parts run at the same time, so a part never goes to a state of another part (PAR-S07).` / `to {S}: state {S} stands in a part of a parallel; a jump never enters a part from outside it (PAR-S07).` |
 | WP6-D01 | SW2005 | Sampling a forwarded boundary (WP6-S08) | `{port}.{member} cannot be sampled: {port} is a forwarded boundary.` |
 | WP6-D02 | SW2004 | Port redefinition that removes the initial value, or changes the type, of a member that inherited behaviour samples (WP6-S03), at the redefinition, once per member | `Sampled attribute {member} of {portDefinition} needs an initial value: inherited {operation} samples {port}.{member}.` / `Sampled attribute {member} of {portDefinition} must keep type {type}: inherited {operation} samples {port}.{member}.` (`an inherited schedule entry` for a read in a schedule-entry argument) |
 | WP6-D03 | SW2005 | Ownership of sampled and unsampled members (WP6-S04) | The existing owner messages; a sampled member with no owner is not reported. |
@@ -1644,7 +1644,7 @@ S is syntax, V is static validity, E is reference execution behavior, A is an ex
 
 # 5. Proposed KerML semantic mapping
 
-Normative mapping contract of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md), conditional on a backend claiming K conformance. No exporter or validated KerML semantic library is supplied by the current reference implementation. Langium AST generation and exhaustive inventory coverage do not establish KerML conformance.
+Normative mapping contract of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md), conditional on a backend claiming K conformance. No exporter or validated KerML semantic library is supplied by the current reference implementation. Langium AST generation and exhaustive inventory coverage do not establish KerML conformance.
 
 ## 5.1 Representation
 
@@ -1830,7 +1830,7 @@ The run stops with status stopped when the script completes or fails, otherwise 
 
 # 7. Normalized model contract
 
-Normative information-preservation contract of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
+Normative information-preservation contract of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
 
 ## 7.1 Identity and provenance
 
@@ -1975,7 +1975,7 @@ Conformance reports identify edition, exact implementation revision, groups chec
 
 # 9. Formal semantics
 
-Normative schemas of [swa.ml 3.0](LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
+Normative schemas of [swa.ml 3.1](LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
 
 ## 9.1 Domains
 
@@ -2075,7 +2075,7 @@ A conforming reference trace records enough identity and order to reconstruct ob
 
 <a id="chapter-14"></a>
 
-# swa.ml 3.0 graphical notation
+# swa.ml 3.1 graphical notation
 
 Original monochrome swa.ml notation uses thin rules, explicit labels and owned compartments. It does not claim OMG notation conformance. [The canonical catalog](GRAPHICAL_CATALOG.md) pairs every concept with context, source subject, drawing and constraints. [Worked diagrams](GRAPHICAL_EXAMPLES.md) retain source-backed model subjects. spec/notation.json covers every grammar/type family and every keyword, including a text-only rationale for lexical spelling.
 
@@ -2410,7 +2410,7 @@ Source: [Timing::Demo.sample](../examples/17-function-timing.swaml).
 
 <a id="chapter-17"></a>
 
-# swa.ml 3.0 reference simulation
+# swa.ml 3.1 reference simulation
 
 The portable interpreter selects **swaml-reference/3.1** (a 3.0 model runs with its 3.0 results and trace, a 2.2 model without a state machine with its 2.2 results and trace) and requires linked, validated source. All activation comes from ordinary source schedules/ports/routes, including authored test drivers. [Execution semantics](spec/06-execution-contract.md) is normative; this guide covers the reference host.
 
@@ -2440,7 +2440,7 @@ Trace events carry source, the statementIdentity of the statement or schedule en
 
 A statement identity is the identity of its executable, a slash and a statement path, for example Hello::Sender.emit/0 or Banking::ATM.serve/2/then/0. The executable identity is the declaring operation, or a case, with decoded names; an operation usage that inherits its body names the definition. The path walks the abstract syntax from the executable's body: a statement contributes its index in the enclosing statement list and every other step its slot name, followed by an index for list slots: then, otherwise, body, branches/N, timeoutBody, handler, initializer and update. The if of an else if (3.0) has the identity of the if in the 2.2 form else { if … }, as in Banking::ATM.serve/2/otherwise/0/then/0 for both spellings, so a trace source does not change when one spelling is rewritten as the other. A state is a statement, so it has the index of its statement list; its items (on entry, on exit, event lines, statements, inner states and leaves) are its statement list, and the block of an action or event line is body, as in LockController::Lock.control/1/1/body/0 for the exit; of the second item of the state that is statement 1. A body written without braces (after 250ms exit;) has the identities of its braced form. A migrated 2.2 machine maps its new identities to the 2.2 ones through the identity map of the migration. A schedule entry is the component identity followed by /schedule/N. resolveStatement maps an identity back to its node, trying the longest declared owner first because a quoted name may contain a slash. Legal names can therefore make it ambiguous: an operation 'run/0/then' with statement 0 and an operation run with statement path 0/then/0 both yield Pkg::Def.run/0/then/0, and resolveStatement selects the longer owner. Avoid such names when trace sources must be unambiguous. Identities follow source structure, so reordering statements changes them. Preserve available subject and activation fields; these often distinguish occurrences but cannot distinguish every borrowed-call failure or repeated invocation. Do not copy a shared declaration's facts to every instance, or claim that an individual read, short-circuited subexpression or return was observed when the trace provides no such observation.
 
-The examples' expected final stores and placements are checked independently, every use case and test of the examples runs with its expected result (examples/simulation/cases.json), and deterministic reruns check reproducibility. The current [3.0 hello trace](../examples/simulation/3.0/hello-trace.json) uses the selected 3.0 profile; the [2.2 hello trace](../examples/simulation/2.2/hello-trace.json) and the [published 2.1 trace](../examples/simulation/hello-trace.json) stays frozen. Tests cover package and isolated component runs, adversarial requests, interruptions, failure effects and resource limits. Physical CPU/WCET, production transport/retry protocols, target scheduling and universal analysis remain outside this logical interpreter. Exporting a trace does not establish those claims.
+The examples' expected final stores and placements are checked independently, every use case and test of the examples runs with its expected result (examples/simulation/cases.json), and deterministic reruns check reproducibility. The current [3.1 hello trace](../examples/simulation/3.1/hello-trace.json) uses the selected 3.1 profile; the published [3.0 hello trace](../examples/simulation/3.0/hello-trace.json), the [2.2 hello trace](../examples/simulation/2.2/hello-trace.json) and the [published 2.1 trace](../examples/simulation/hello-trace.json) stay frozen. Tests cover package and isolated component runs, adversarial requests, interruptions, failure effects and resource limits. Physical CPU/WCET, production transport/retry protocols, target scheduling and universal analysis remain outside this logical interpreter. Exporting a trace does not establish those claims.
 
 Outcome failure-observed includes caught expression failures as well as failed activations; status separately records whether execution reached quiescence, a horizon or a resource/contract stop. The CLI returns 1 when a failure was observed, including a successfully handled fallback, so automation must inspect the trace and final stores when exercising expected failure scenarios.
 
@@ -2465,7 +2465,7 @@ The core exports runCase(models, 'Package::Case', options), runTests(models, opt
 
 # Architecture patterns
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 Start each pattern from owned component state and explicit typed boundary members. Components may be leaves or composites and both may own operations. A composite forwards a port to an immediate child with same-direction connect; peer connections use opposite-compatible directions and own queues.
 
@@ -2486,7 +2486,7 @@ Classic, Adaptive, web and cloud example filenames illustrate these software pat
 
 # Requirements, documentation and intent
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 A requirement owns immutable typed attributes and at most one formal doc. Use `/** ... */` first in a body or immediately before the semicolon of a leaf declaration. Ordinary `//` and `/* ... */` comments remain separate lexical annotations. Formal documentation is owned source, not an executable statement or proof.
 
@@ -2503,7 +2503,7 @@ Subjects, associations and design paths must resolve in the package. Cases do no
 
 # Ontology and views
 
-swa.ml 3.0.
+swa.ml 3.1.
 
 The semantic families are package, nominal values/types, component definition/usage, attribute/local/parameter, port/member, operation definition/declaration/usage, schedule/entry, connection/forwarding, state and leave, deployment, requirement, case and view. A nested operation has no closure capture; an operation body has no independent executable identity. An indexed occurrence is distinct from its shared definition.
 
@@ -3229,7 +3229,7 @@ Colon means typed by; returns names results. Dot is containment/member access; :
 
 # swa.ml 3.1 implementation status
 
-**Standard:** 3.1 (unreleased draft; 3.0 released 19 November 2026) · **Implementation package:** 4.1.0 · **Selected host semantics:** 3.1 · **Reference profile:** swaml-reference/3.1. The reference implementation accepts the swa.ml 3.1 language: the 3.0 language and `parallel` (ADR 0027): parts forked and joined in the flow, the parts of a state forked once per arrival, step-by-step interleaving of parts in block order under the activation's lock, a leave, return or failure ending every part, one message presented to every waiting part that names it, `fork`, `partEnd` and `join` observations and `machines.parts`. Known limits of 3.1: the stale-read warning (SW2011) does not analyse the interleaving of parts with each other; a periodic machine, an interrupt region and a case script contain no parallel (PAR-D01, PAR-D04, PAR-D05); the adjacent editor's diagrams do not draw parallels yet. The 3.0 language: Values: assignment to places such as `statuses[i].confirmed = true;` (indexes, then the right side, then one read-modify-write of the root; `Bounds` leaves the root unchanged; `write` observations gain `place`), member access after an index such as `recent[i].vehicleId` and literal component indexes in test inspection paths such as `backend.twins[0].link` (WP1); the whole-expression conditional `if (c) a else b` (never a statement, only the selected branch evaluated), `view`, `state`, `in` and `out` as contextual words (edition-aware name services write them unquoted for a 3.0 workspace and quoted for 2.2) and association lists `associate a, b to 'X', 'Y';` (WP2). Libraries: `Swaml::Numeric` (`minInt`, `maxInt`, `clampInt`, `clamp`, the correctly rounded `sqrt`), `Swaml::Text` (`intText`, `realText`, `boolText`) and `Swaml::Time` (`now()`, the live logical time in nanoseconds) in the separate built-in document `libraries/swaml-3.0.swaml`; a workspace that declares its own package of one of these names uses it (WP3). Time: a duration literal is a `uint` value in nanoseconds; `wait (e);`, `or after (e)`, state timers `after (e)`, `on every (e)` and `deadline (e)` take computed durations, periods and deadlines use the constant sublanguage evaluated per expanded occurrence by `constantValue`, a value that is not a positive representable duration is the catchable runtime failure `DurationRange`, and SW2016 warns on a computed duration without a unit (WP4). Communication: sampled reads of required attributes that declare initial values and per-member connection policies (WP6). Schedules: release guards `if (g)` on `every`, `receive` and `after` entries; a false guard is a `skip` that cancels the deadline and counts as a completion for `after` successors (WP7). Deployment: deploy paths that end at released operations, the library package `Swaml::Os` (`Core`, `Task`, `TaskKind`), task rules T1 to T7 and WP8-D11 (SW2009), priority and in-task ordering keys in the reference run, and the `swaml-binding/1` schema with `swaml binding check` (WP8). Flow: `else if`, and states as steps of the flow, which replace the state machines of 2.2 (chapters 3.6 and 6.5); `swaml migrate` rewrites 2.2 machines ([tooling](TOOLING.md#migrating-22-state-machines)). The [compatibility gates](design/3.0-release-plan.md#compatibility-gates) compare every 2.2 corpus source without a state machine (AST, references, diagnostics, types, projections, runs, cases and traces) with fixtures recorded from implementation 3.1.0, and every recorded run of a 2.2 source with a machine after its migration. The published [2.2 reference](SWAML-2.2-Reference.md) and [PDF](../output/pdf/SWAML-2.2-Specification.pdf) record the 2.2 release sources. The published 2.1 [reference book](SWAML-2.1-Reference.md) and [complete PDF](../output/pdf/SWAML-2.1-Specification.pdf), manifest and checksum remain frozen. The strict current-source [publication gate](PDF_PUBLICATION.md) checks the new edition independently of historical publications. The General view does not yet draw operation placements; the binding check is static resolution, not schedulability evidence.
+**Standard:** 3.1 (released 28 November 2026; 3.0 released 19 November 2026) · **Implementation package:** 4.1.0 · **Selected host semantics:** 3.1 · **Reference profile:** swaml-reference/3.1. The reference implementation accepts the swa.ml 3.1 language: the 3.0 language and `parallel` (ADR 0027): parts forked and joined in the flow, the parts of a state forked once per arrival, step-by-step interleaving of parts in block order under the activation's lock, a leave, return or failure ending every part, one message presented to every waiting part that names it, `fork`, `partEnd` and `join` observations and `machines.parts`. Known limits of 3.1: the stale-read warning (SW2011) does not analyse the interleaving of parts with each other; a periodic machine, an interrupt region and a case script contain no parallel (PAR-D01, PAR-D04, PAR-D05); the adjacent editor's diagrams do not draw parallels yet. The 3.0 language: Values: assignment to places such as `statuses[i].confirmed = true;` (indexes, then the right side, then one read-modify-write of the root; `Bounds` leaves the root unchanged; `write` observations gain `place`), member access after an index such as `recent[i].vehicleId` and literal component indexes in test inspection paths such as `backend.twins[0].link` (WP1); the whole-expression conditional `if (c) a else b` (never a statement, only the selected branch evaluated), `view`, `state`, `in` and `out` as contextual words (edition-aware name services write them unquoted for a 3.0 or later workspace and quoted for 2.2) and association lists `associate a, b to 'X', 'Y';` (WP2). Libraries: `Swaml::Numeric` (`minInt`, `maxInt`, `clampInt`, `clamp`, the correctly rounded `sqrt`), `Swaml::Text` (`intText`, `realText`, `boolText`) and `Swaml::Time` (`now()`, the live logical time in nanoseconds) in the separate built-in document `libraries/swaml-3.0.swaml`; a workspace that declares its own package of one of these names uses it (WP3). Time: a duration literal is a `uint` value in nanoseconds; `wait (e);`, `or after (e)`, state timers `after (e)`, `on every (e)` and `deadline (e)` take computed durations, periods and deadlines use the constant sublanguage evaluated per expanded occurrence by `constantValue`, a value that is not a positive representable duration is the catchable runtime failure `DurationRange`, and SW2016 warns on a computed duration without a unit (WP4). Communication: sampled reads of required attributes that declare initial values and per-member connection policies (WP6). Schedules: release guards `if (g)` on `every`, `receive` and `after` entries; a false guard is a `skip` that cancels the deadline and counts as a completion for `after` successors (WP7). Deployment: deploy paths that end at released operations, the library package `Swaml::Os` (`Core`, `Task`, `TaskKind`), task rules T1 to T7 and WP8-D11 (SW2009), priority and in-task ordering keys in the reference run, and the `swaml-binding/1` schema with `swaml binding check` (WP8). Flow: `else if`, and states as steps of the flow, which replace the state machines of 2.2 (chapters 3.6 and 6.5); `swaml migrate` rewrites 2.2 machines ([tooling](TOOLING.md#migrating-22-state-machines)). The [compatibility gates](design/3.0-release-plan.md#compatibility-gates) compare every 2.2 corpus source without a state machine (AST, references, diagnostics, types, projections, runs, cases and traces) with fixtures recorded from implementation 3.1.0, and every recorded run of a 2.2 source with a machine after its migration. The published [2.2 reference](SWAML-2.2-Reference.md) and [PDF](../output/pdf/SWAML-2.2-Specification.pdf) record the 2.2 release sources. The published 2.1 [reference book](SWAML-2.1-Reference.md) and [complete PDF](../output/pdf/SWAML-2.1-Specification.pdf), manifest and checksum remain frozen. The strict current-source [publication gate](PDF_PUBLICATION.md) checks the new edition independently of historical publications. The General view does not yet draw operation placements; the binding check is static resolution, not schedulability evidence.
 
 The 2.0 core replaced the 1.x grammar, AST, resolver, validator and interpreter; 2.1 adds the package context, executable use cases and tests, package links, run targets and statement identities of [ADR 0019](decisions/0019-package-context.md). It does not accept 1.x or 2.0 source; the [release notes](RELEASE_2_1.md) describe the migration. Published 1.x and 2.0.0 books, PDFs, manifests/checksums and historical figure files remain unchanged. [ADR 0016](decisions/0016-swaml-2-0.md) defines the restart; [conformance obligations](spec/08-conformance-obligations.md) separate syntax, validation, execution, analysis, kernel and graphical claims.
 
@@ -3787,9 +3787,11 @@ Review a migrated machine whose behaviour depends on the order of messages from 
 
 <a id="chapter-29"></a>
 
-# swa.ml 3.1 release notes
+# swa.ml 3.1 release
 
-Unreleased draft. swa.ml 3.1 is an additive edition after the [3.0 release](RELEASE_3_0.md): every 3.0 source is a valid 3.1 source with the same meaning, so there is no migration. Standard 3.1, parser and host semantics 3.1, profile `swaml-reference/3.1`, reference implementation 4.1.0. No 3.1 tag, PDF or publication exists yet.
+28 November 2026. Standard 3.1, parser and host semantics 3.1, reference profile `swaml-reference/3.1`, reference implementation package 4.1.0. The edition is published by the `v3.1` tag with its [complete reference](SWAML-3.1-Reference.md), [PDF](../output/pdf/SWAML-3.1-Specification.pdf), [source manifest](../output/pdf/SWAML-3.1-Specification.manifest.json) and [SHA-256 checksum](../output/pdf/SWAML-3.1-Specification.sha256) ([VERSIONING.md](VERSIONING.md)).
+
+swa.ml 3.1 is an additive edition after the [3.0 release](RELEASE_3_0.md): every 3.0 source is a valid 3.1 source with the same meaning, so there is no migration. A 2.2 source with a state machine is still rewritten by `swaml migrate` ([3.0 migration guide](MIGRATION_3_0.md)); its result is a 3.0 source and therefore a 3.1 source.
 
 ## Parallel
 
@@ -3830,6 +3832,16 @@ Examples: [58 startup checks](../examples/58-startup-checks.swaml) (fork and joi
 
 `parallel` was a basic name in 3.0 and stays one: `parallel = 1;`, `parallel();` and states, operations and attributes named `parallel` keep their meaning. The 91 3.0 sources of the repository (examples and test fixtures) give the same diagnostics, case results and runs under 3.1 as under a 3.0 build, apart from `profile` and `languageVersion`; the 2.2 compatibility gates 1, 2 and B are unchanged. A host pinned to 3.1 refuses `--language-version 3.0` with the hint that every 3.0 source is valid 3.1.
 
+The published 3.0 and older references, PDFs, manifests, checksums, figures, notes and traces keep their bytes (`check-frozen-publications.mjs`). Behaviour remains bounded evidence of deterministic reference runs, not production scheduling or universal verification.
+
+## Open points
+
+- **What one step is.** The rule that decides how far an activation, and from 3.1 a part, runs before another one runs at the same instant is under revision ([issue #72](https://github.com/voidaliot/swaml/issues/72)). 3.1 keeps the 3.0 rule unchanged and applies it to parts; a later edition that changes it changes it for activations and parts together.
+
+## Publication
+
+Following [VERSIONING.md](VERSIONING.md) and [PDF_PUBLICATION.md](PDF_PUBLICATION.md): the complete `npm run check` and `node --test test/ci/*.test.mjs` on Node 26.12.0; the figure builders with `--check`; `python scripts/build-spec-pdf-3.1.py`, the strict current-source check `python scripts/check-spec-pdf-3.1.py` and `python scripts/test-publication-3-1.py`; every page rendered and inspected; the 3.1 PDF, manifest and checksum pinned in `check-frozen-publications.mjs`; the Publication and compatibility workflow on the release commit; then the `v3.1` tag and the GitHub release with the reference, PDF, manifest and checksum.
+
 
 ---
 
@@ -3837,9 +3849,9 @@ Examples: [58 startup checks](../examples/58-startup-checks.swaml) (fork and joi
 
 # Tool integration
 
-swa.ml 3.0.
+swa.ml 3.1.
 
-The language core is portable TypeScript over Langium 4.4.0 and the normative grammar. Node CLI/server adapters own file access and source hashing. Build with npm run build; validate with node out/src/cli/main.js --json and explicitly load all application dependencies. The host selects parser 3.0; unsupported edition flags are errors.
+The language core is portable TypeScript over Langium 4.4.0 and the normative grammar. Node CLI/server adapters own file access and source hashing. Build with npm run build; validate with node out/src/cli/main.js --json and explicitly load all application dependencies. The host selects parser 3.1; unsupported edition flags are errors.
 
 JSON diagnostics expose stable SW2xxx codes, range, URI and identity metadata. --format applies canonical token-preserving whitespace, printing places and selectors without spaces inside the path, as in statuses[i].confirmed = true; (WP1-M03), conditionals with every parenthesis of the source, as in x = 1 + (if (c) 2 else 3) + 4;, and association lists on one line when they fit in 100 characters, otherwise with one occurrence or case per continuation line; a list that contains a comment is not wrapped (WP2-M05); --check-format checks it without writing. It prints computed durations in parentheses, as in wait (n * 1ms); and on every (periodMs * 1ms) poll() deadline (periodMs * 1ms / 2);, and literal durations without them, as in wait 5ms; (WP4-M08). It prints one state item per line in source order and keeps a body written without braces short, as in after 250ms exit; and if (wanted) exit;, and a braced body braced. It prints a release guard between the operation call and `deadline`, as in on every 20ms slot() if (mode.current != PowerMode.sleep) deadline 2ms; (WP7-M03). It keeps else if on one line, with any comment between else and if, as in } else if (b) { (SIF-G01). The LSP exposes full-document formatting. Source repairs must be validated against the complete workspace before application.
 
@@ -3861,7 +3873,7 @@ swaml migrate [--write] file.swaml|directory [more files or directories...]
 - **Dry run by default.** For each file that changes, it prints the machines it rewrites (`line:column Package::Component.operation: N state(s)`), what it removed or changed (transitions and timers that 2.2 never took, renamed bindings, exit actions copied into leaving blocks, notes) and the changed lines, old (`-`) then new (`+`). Nothing is written. `--write` writes the files.
 - **Directories.** A directory is walked recursively for `.swaml` files in name order; `node_modules`, `out` and hidden directories are skipped. A file named twice, in any spelling (its real path), is migrated once.
 - **Release guards.** A release guard written `when (g)` after the operation call of a schedule entry, as in drafts of 3.0, is rewritten to `if (g)`.
-- **Validation.** Every migrated text is validated with the 3.0 language as one workspace together with the other files given, unchanged ones included, so give every file a model needs. Nothing is written for any file unless every file migrates or has nothing to migrate and every migrated file validates, and nothing is written when a file cannot be written: every target is checked first, the new texts are written beside the targets and replace them only when all were written, and a failure puts back what was replaced. Line ends (LF or CRLF) and a byte order mark are kept.
+- **Validation.** Every migrated text is validated with the current language (3.1, which accepts every 3.0 source) as one workspace together with the other files given, unchanged ones included, so give every file a model needs. Nothing is written for any file unless every file migrates or has nothing to migrate and every migrated file validates, and nothing is written when a file cannot be written: every target is checked first, the new texts are written beside the targets and replace them only when all were written, and a failure puts back what was replaced. Line ends (LF or CRLF) and a byte order mark are kept.
 - **The rewrite** (the recipe in the [migration guide](MIGRATION_3_0.md#swaml-migrate)): the initial state comes first and final states last; each 2.2 timer becomes a line `after D { … }` and the transitions on one member one line `on receive p.m(x) { … }` whose block is an `if`/`else if` chain in their 2.2 order; a leave to the state written next is `exit;`, any other `to T;`, and a body that is only the leave is written short; a final state becomes a state at the end of the flow, so the operation completes when it is reached. No parents are introduced. Unhandled input needs nothing: 2.2 dropped it while a machine waited, and so does 3.0. The migrated text gives the 2.2 results apart from two accepted differences: queued input is looked at in delivery order, and an `if` test in a migrated block is no scheduling step (compatibility gates B and C of the [release notes](design/3.0-release-plan.md#compatibility-gates)).
 
 A dry run over a directory with the 2.2 [state example](../examples/04-stateful-function.swaml) prints:
@@ -3885,7 +3897,7 @@ Dry run: 1 file(s) would change, 0 file(s) have nothing to migrate; nothing writ
 
 A file that cannot be migrated is reported as `file:line:column refused: reason` (or, after validation, `file: the migrated text does not validate, nothing written` with the errors), and nothing is written:
 
-- a file that parses neither as 3.0 nor as 2.2, such as one that mixes 3.0 syntax with a 2.2 machine, refused at its first syntax error (the 2.2 grammar's when the file holds 2.2 machine syntax, else the 3.0 grammar's, with location and whole message); a file that parses only as 2.2 but has no machine to migrate;
+- a file that parses neither with the current grammar nor as 2.2, such as one that mixes 3.0 syntax with a 2.2 machine, refused at its first syntax error (the 2.2 grammar's when the file holds 2.2 machine syntax, else the current grammar's, with location and whole message); a file that parses only as 2.2 but has no machine to migrate;
 - the forms of the unreleased 3.0 drafts (completion transitions, internal transitions, guarded timers and `defer`), each refused with how to write it by hand;
 - a machine the recipe cannot rewrite: a state that is not final and has no transitions, a final initial state, a binding rename that would capture a name, a binding written before `.` (a port or field named like it), or an end of the flow that would not match the reachability of a final state;
 - a migrated text that does not validate. The known case is about 2% of generated 2.2 machines (8 of 387 in the verification review): removing a transition that 2.2 never took deletes the only `publish` of a member, which then has no emitting operation. Rewrite such a machine by hand.
@@ -4709,7 +4721,7 @@ Gate B migrates every recorded 2.2 run and case with a machine, runs it and comp
 
 # ADR 0027: Parallel
 
-Status: accepted for standard 3.1 (unreleased), 28 November 2026. An addition to [ADR 0026](decisions/0026-states-in-the-flow.md); every 3.0 source keeps its meaning. The normative rules are chapter [3.6](spec/03-behavior.md#parallel-31) (text and static rules, PAR-G01 and PAR-S01 to PAR-S07), [4.4](spec/04-systems-and-conformance.md) (diagnostics PAR-D01 to PAR-D07) and [6.5](spec/06-execution-contract.md) (execution PAR-R01 to PAR-R08, observations PAR-T01 to PAR-T04).
+Status: accepted for standard 3.1, 28 November 2026; released with swa.ml 3.1 on the same day. An addition to [ADR 0026](decisions/0026-states-in-the-flow.md); every 3.0 source keeps its meaning. The normative rules are chapter [3.6](spec/03-behavior.md#parallel-31) (text and static rules, PAR-G01 and PAR-S01 to PAR-S07), [4.4](spec/04-systems-and-conformance.md) (diagnostics PAR-D01 to PAR-D07) and [6.5](spec/06-execution-contract.md) (execution PAR-R01 to PAR-R08, observations PAR-T01 to PAR-T04).
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 4. Deployment, cases, views and conformance
 
-Normative chapter of [swa.ml 3.0](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 3.1](../LANGUAGE_SPECIFICATION.md).
 
 ## 4.1 Deployment
 
@@ -170,7 +170,7 @@ Diagnostics added by 3.0 and 3.1 (PAR-D01 to PAR-D07). Message shapes are templa
 | PAR-D04 | SW2008 | A parallel in an operation with states released `on every` (PAR-S04) | `{op} contains states and is released on every; a periodic machine contains no parallel, so release it on start (PAR-S04).` |
 | PAR-D05 | SW2008 | An interrupt region in a part (PAR-S05) | `An interrupt region does not stand in a part of a parallel; cancel the work with a state and an event line instead (PAR-S05).` |
 | PAR-D06 | SW2008, SW2006 | A part assigns a local, parameter or binding declared outside the parallel (PAR-S06) | `Cannot assign {name} in a part of a parallel: it is declared outside the parallel, and parts share only the component's attributes; write an attribute or declare the local in the part (PAR-S06).` (SW2008); as the root of a place `Cannot assign to {place}: {root} is declared outside the parallel, and parts share only the component's attributes (PAR-S06).` (SW2006, WP1-D01). A local of another part is the existing unknown-local message (SW2002); an outer local as an out argument or as a `for` update keeps the existing messages (SW2006). |
-| PAR-D07 | SW2008 | A leave in a part's plain flow, or a jump into a part (PAR-S07) | `{exit | to S} stands in the flow of a part, outside its states; a part ends when its flow ends, and {exit | to S} stands only inside a state's braces (PAR-S07).` / `to {S}: state {S} stands in another part of this parallel; parts run at the same time, so a part never goes to a state of another part (PAR-S07).` / `to {S}: state {S} stands in a part of a parallel; a jump never enters a part from outside it (PAR-S07).` |
+| PAR-D07 | SW2008 | A leave in a part's plain flow, or a jump into a part (PAR-S07) | `{exit \| to S} stands in the flow of a part, outside its states; a part ends when its flow ends, and {exit \| to S} stands only inside a state's braces (PAR-S07).` / `to {S}: state {S} stands in another part of this parallel; parts run at the same time, so a part never goes to a state of another part (PAR-S07).` / `to {S}: state {S} stands in a part of a parallel; a jump never enters a part from outside it (PAR-S07).` |
 | WP6-D01 | SW2005 | Sampling a forwarded boundary (WP6-S08) | `{port}.{member} cannot be sampled: {port} is a forwarded boundary.` |
 | WP6-D02 | SW2004 | Port redefinition that removes the initial value, or changes the type, of a member that inherited behaviour samples (WP6-S03), at the redefinition, once per member | `Sampled attribute {member} of {portDefinition} needs an initial value: inherited {operation} samples {port}.{member}.` / `Sampled attribute {member} of {portDefinition} must keep type {type}: inherited {operation} samples {port}.{member}.` (`an inherited schedule entry` for a read in a schedule-entry argument) |
 | WP6-D03 | SW2005 | Ownership of sampled and unsampled members (WP6-S04) | The existing owner messages; a sampled member with no owner is not reported. |

@@ -63,7 +63,7 @@ export async function checkSiteSpec(site, repoRoot = repo) {
         shown.push(...meta[1].split(' ').filter(Boolean));
     }
     assert.deepEqual([...shown].sort(), [...sources].sort(), 'The specification pages must show exactly the sources of the published book');
-    assert.ok(sources.every(s => tree.paths.has(s)), `A source of the book is missing from ${tree.fromTag ? 'tag v' + edition : 'the manifest'}`);
+    assert.ok(sources.every(s => tree.paths.has(s)), `A source of the book is missing from ${tree.label}`);
 
     const ids = new Map();
     for (const [page, html] of pages) {
@@ -93,11 +93,13 @@ export async function checkSiteSpec(site, repoRoot = repo) {
         assert.doesNotMatch(html, /<(?:iframe|frame|object|embed|base|video|audio|source)\b|\ssrcset=|\sstyle="[^"]*url\(/i, `${page} embeds a resource outside the reviewed page shell`);
         for (const url of [...attributes(html, 'href'), ...attributes(html, 'src')]) {
             if (/^https?:\/\//.test(url)) {
-                // Repository links open the published edition: its tag, its release asset or the repository itself.
+                // Repository links open the published edition: its tag, its release asset or the repository itself; a numbered
+                // issue that the book cites (such as issue #72 on what one step is) is a reference, not edition content.
                 const repoUrl = 'https://github.com/voidaliot/swaml', tagged = `${repoUrl}/blob/v${edition}/`;
+                if (new RegExp(`^${repoUrl.replaceAll('.', '\\.')}/issues/[1-9][0-9]*$`).test(url)) continue;
                 if (url.startsWith(tagged)) {
                     const path = decodeURIComponent(url.slice(tagged.length).split('#')[0]).replace(/\/$/, '');
-                    assert.ok(tree.paths.has(path), `${page} links to ${path}, which is not in ${tree.fromTag ? 'tag v' + edition : 'the ' + edition + ' manifest (fetch tag v' + edition + ' to check other files)'}`);
+                    assert.ok(tree.paths.has(path), `${page} links to ${path}, which is not in ${tree.label}`);
                 } else if (url === repoUrl || url.startsWith(repoUrl + '/') || url.startsWith(repoUrl + '#')) {
                     assert.ok(url === repoUrl || url.startsWith(`${repoUrl}/releases/download/v${edition}/`), `${page} links to the repository outside the published edition: ${url}`);
                 }
@@ -137,11 +139,11 @@ export async function checkSiteSpec(site, repoRoot = repo) {
         assert.ok(pages.has(page) && ids.get(page).has(fragment), `Search entry points to a missing section: ${entry.u}`);
         assert.ok(typeof entry.t === 'string' && typeof entry.x === 'string' && typeof entry.c === 'string', `Malformed search entry ${entry.u}`);
     }
-    return { edition, files, dirs, pages: pages.size, links, frontLinks, fromTag: tree.fromTag, search: search.length, sources: sources.length };
+    return { edition, files, dirs, pages: pages.size, links, frontLinks, fromTag: tree.fromTag, treeLabel: tree.label, search: search.length, sources: sources.length };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const site = process.argv[2] ?? fileURLToPath(new URL('../showcase/dist', import.meta.url));
     const result = await checkSiteSpec(site);
-    console.log(`Checked ${result.pages} specification pages of ${result.edition} (repository links against ${result.fromTag ? 'the tag' : 'the manifest'}): ${result.sources} book sources, ${result.links} internal links and anchors, ${result.frontLinks} front-page links, ${result.search} search entries.`);
+    console.log(`Checked ${result.pages} specification pages of ${result.edition} (repository links against ${result.treeLabel}): ${result.sources} book sources, ${result.links} internal links and anchors, ${result.frontLinks} front-page links, ${result.search} search entries.`);
 }

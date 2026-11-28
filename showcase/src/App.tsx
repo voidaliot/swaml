@@ -168,7 +168,38 @@ function Execution() {
       </div>
     </div>
     <States/>
+    <Parallel/>
   </section>;
+}
+
+// Parallel parts of one activation, forked and joined in the flow, from a validated example and its test run.
+function Parallel() {
+  const s = model.parallel, ms = (ns: number) => `${ns / 1000000} ms`;
+  const join = s.observations.find(o => o.kind === 'join');
+  return <div className="execution-grid states-grid">
+    <div className="execution-description">
+      <h3>Parts that run at the same time</h3>
+      <p><code>parallel</code> runs two or more blocks as parts of the same activation, each a flow of its own that may wait or hold states. The flow goes on after the parallel when every part has ended; a leave, a return or a failure ends every part, and a message reaches every part that waits for it. Parts interleave as activations at one instant do.</p>
+      <p>The station checks its cable and its grid at the same time{join && <>, so it is ready at {ms(join.timeNs)}, when the slower check ends</>}.</p>
+      <figure className="source-preview">
+        <figcaption className="panel-heading"><span>{s.model.split('/').at(-1)}</span><span>{s.component}.{s.operation}()</span></figcaption>
+        <Code text={s.code} numbers/>
+      </figure>
+    </div>
+    <div className="trace-panel">
+      <div className="panel-heading"><span>TEST RUN / FORK, PARTS AND JOIN</span><span>{s.result}</span></div>
+      <div className="trace-scroll"><table className="trace-table">
+        <caption>Fork, part ends, join and attribute writes of the test “{s.test}”</caption>
+        <thead><tr><th>Time</th><th>Observation</th><th>Value</th></tr></thead>
+        <tbody>{s.observations.map(o => <tr key={o.ordinal}>
+          <td>{ms(o.timeNs)}</td>
+          <td><span className="trace-kind">{o.kind}</span><code>{o.subject}</code></td>
+          <td><code>{o.value === null ? '' : typeof o.value === 'string' ? o.value : JSON.stringify(o.value)}</code></td>
+        </tr>)}</tbody>
+      </table></div>
+      <div className="trace-footer"><code>{s.profile}</code><a href="./downloads/startup-checks.swaml" download>Model <Icon name="arrow" size={14}/></a><a href="./downloads/startup-checks-run.json" download>Run JSON <Icon name="arrow" size={14}/></a></div>
+    </div>
+  </div>;
 }
 
 // States as steps of the flow, in the same source and trace presentation, from a validated example and its test run.
@@ -227,7 +258,7 @@ export default function App() {
         <div className="hero-intro">
           <span className="eyebrow">SOFTWARE ARCHITECTURE MODELING LANGUAGE</span>
           <h1 id="hero-title">Model software architecture<br/>with executable behavior.</h1>
-          <p className="hero-description">swa.ml is a textual modeling language for software architects. Define component boundaries, typed communication and the operations that implement software behavior, with states as steps of their flow, in one reviewable model.</p>
+          <p className="hero-description">swa.ml is a textual modeling language for software architects. Define component boundaries, typed communication and the operations that implement software behavior, with states as steps of their flow and parts that run in parallel, in one reviewable model.</p>
           <p className="hero-detail">Validate the architecture, execute it in the reference interpreter, and inspect its state changes and message trace before implementing it on a target platform.</p>
           <div className="hero-actions"><a className="button primary" href="#explore">Inspect the example <Icon name="arrow"/></a><a className="text-link" href="#execution">Execution semantics <Icon name="arrow" size={16}/></a><a className="text-link" href="./spec/">Read the specification <Icon name="arrow" size={16}/></a></div>
           <div className="hero-footnote"><span>{released ? `${model.edition} standard` : `${model.edition} unreleased candidate`}</span><span>Open source · MIT</span></div>
@@ -261,7 +292,7 @@ export default function App() {
           <article><span className="concern-index">03 / EXECUTE</span><h3>Inspect a bounded run</h3><p>Run the same run target to a 29 ms horizon using the supplied options. Review the trace and final stores.</p><Command text={'node out/src/cli/simulate.js Control::Demo showcase/public/downloads/controller-options.json examples/02-realtime-controller.swaml'} label="Copy execution command"/></article>
         </div>
         <div className="resource-grid">
-          <article><h3>Language and reference tools</h3><p>The {model.edition} specification, guides and release notes describe the syntax, modeling workflow and current implementation limits. <code>swaml migrate</code> rewrites state machines written for the previous edition.</p><div className="resource-links"><a href="./spec/">Browse the specification <Icon name="arrow" size={15}/></a>{model.specLinks.releaseNotes && <a href={model.specLinks.releaseNotes}>Release notes <Icon name="arrow" size={15}/></a>}{model.specLinks.migration && <a href={model.specLinks.migration}>Migration guide <Icon name="arrow" size={15}/></a>}<a href="./spec/user-guide/">Usage guide <Icon name="arrow" size={15}/></a><a href="./spec/implementation-status/">Implementation status <Icon name="arrow" size={15}/></a><a href="./downloads/controller.swaml" download>Example source <Icon name="arrow" size={15}/></a><a href={`${github}/releases/download/v${model.publishedEdition}/SWAML-${model.publishedEdition}-Specification.pdf`} target="_blank" rel="noreferrer">{released ? 'Specification PDF' : `${model.publishedEdition} specification PDF`} <Icon name="external" size={14}/></a><a href={github} target="_blank" rel="noreferrer">Source repository <Icon name="external" size={14}/></a></div></article>
+          <article><h3>Language and reference tools</h3><p>The {model.edition} specification, guides and release notes describe the syntax, modeling workflow and current implementation limits. <code>swaml migrate</code> rewrites state machines written in the older state-machine syntax.</p><div className="resource-links"><a href="./spec/">Browse the specification <Icon name="arrow" size={15}/></a>{model.specLinks.releaseNotes && <a href={model.specLinks.releaseNotes}>Release notes <Icon name="arrow" size={15}/></a>}{model.specLinks.migration && <a href={model.specLinks.migration}>Migration guide <Icon name="arrow" size={15}/></a>}<a href="./spec/user-guide/">Usage guide <Icon name="arrow" size={15}/></a><a href="./spec/implementation-status/">Implementation status <Icon name="arrow" size={15}/></a><a href="./downloads/controller.swaml" download>Example source <Icon name="arrow" size={15}/></a><a href={`${github}/releases/download/v${model.publishedEdition}/SWAML-${model.publishedEdition}-Specification.pdf`} target="_blank" rel="noreferrer">{released ? 'Specification PDF' : `${model.publishedEdition} specification PDF`} <Icon name="external" size={14}/></a><a href={github} target="_blank" rel="noreferrer">Source repository <Icon name="external" size={14}/></a></div></article>
           <article><h3>Agent-assisted authoring</h3><p>Use the authoring guide and portable skills to generate source, inspect diagnostics and revalidate the complete model after each change.</p><div className="resource-links"><a href="./spec/ai-guide/">AI authoring guide <Icon name="arrow" size={15}/></a><a href={`${github}/blob/v${model.publishedEdition}/skills/swaml-author/SKILL.md`} target="_blank" rel="noreferrer">Authoring skill <Icon name="external" size={14}/></a><a href={`${github}/blob/v${model.publishedEdition}/skills/swaml-validate/SKILL.md`} target="_blank" rel="noreferrer">Validation skill <Icon name="external" size={14}/></a></div></article>
         </div>
         <p className="scope-note"><strong>Implementation scope.</strong> {released ? `swa.ml ${model.edition} is the current standard.` : `swa.ml ${model.publishedEdition} is the current published standard; ${model.edition} is an unreleased candidate and is not published.`} The reference interpreter executes software models under recorded assumptions; it does not generate a deployable application or establish target schedulability. Requirement links record intent. A bounded run supplies evidence for that run, not a general verification proof.</p>
