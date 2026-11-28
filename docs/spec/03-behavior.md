@@ -314,6 +314,22 @@ package LockController {
 
 One variable remembers the latest request; every state of `powered` sets it through the parent's line, and the resting states ask it. More examples: a state as a step followed by a decision in the flow ([interior light](../../examples/54-interior-light.swaml)), a parent whose stop line, `on exit` and timer apply to both of its inner states ([window auto-up](../../examples/55-window-auto-up.swaml)), a condition on a sampled value checked again at each delivery ([cooling fan](../../examples/56-cooling-fan.swaml)), a periodic machine with timers counted across releases ([turn signal flasher](../../examples/57-turn-signal-flasher.swaml)), a parent line that leaves from every inner state ([uplink session](../../examples/44-uplink-session.swaml)), the latest request kept in a variable ([lock latest request](../../examples/45-lock-latest-request.swaml)), lines that stay ([circuit breaker](../../examples/46-circuit-breaker.swaml)) and a computed timer whose line checks a value once ([sensor warm-up](../../examples/47-sensor-warmup.swaml)).
 
+**Unreachable after a state (3.2).** A state that is never left keeps the flow in it, so what is written after it in the same list does not run.
+
+```text
+operation run() {
+  state Heating { after 10s { stop(); } }
+  if (temp > 90) { operate(); }
+  state idle { }
+}
+```
+
+`Heating` has no `exit;` and no `to S;`, so the `if` and `idle` are never reached: a warning (SW2022, UNR-D01) says `Nothing after state Heating is reached: Heating is never left.` at the `if`.
+
+| ID | Rule |
+| --- | --- |
+| UNR-S01 | **Unreachable statements.** Reachability is computed forwards over the statement lists of an operation's own flow (its body, blocks, a state's braces and the parts of a parallel; nested operations on their own): the first item of a list is reached when its owner is reached, the next item when the previous one is reached and is not a state that is never left (any other statement counts as going on), and a state named by a `to S;` written in reached code is reached, with every state around it, since a jump enters the parents on the way. A state is never left when no reached `exit;` in its braces leaves it (one at its own level, or in an inner state from which exits cascade to it, as the last inner state of each parent on the way) and its braces hold no reached `parallel` (whose parts may end, counted conservatively). A `to S;` out of the state reaches S, not what follows the state; `return` and a failure end the operation. For a reached state that is never left, the statements after it in its list up to the first reached one are unreachable. The rule is the same for waiting and periodic machines. It is a warning only (UNR-D01): every valid 3.1 source stays valid, and no source of the repository gets it. The reference implementation exposes the statements as `unreachableStatements(op)` of `@swaml/language/semantic` (runs of `{ state, statements }`), and `stateFallsThrough(s)`, so tools can grey them out. |
+
 ### Parallel (3.1)
 
 `parallel { … } { … }` is a statement of two or more blocks; each block is a part that runs at the same time as the others, a flow of its own, which may contain states ([ADR 0027](../decisions/0027-parallel.md)). In the flow it forks: the flow waits at the parallel until every part has ended and then goes on with the next statement. Written last in a state's braces it holds the state's parts, its inner content as inner states are a parent's: the state forks them once, when its arrival look does not leave, and never again while it stays entered, because a parallel is not an item of a look; while they run the state waits as their parent, its lines, timers and statements apply, and when every part has ended the state is left as by `exit;`. A leave out of a part, a leaving line of a state around the parts, `return` and a failure end every part at once (chapter 6.5). A message is presented once to every part, and to every state around them, that waits with a line for it, and each of them reacts. `parallel` is a contextual word: a 3.0 name `parallel` keeps its meaning.

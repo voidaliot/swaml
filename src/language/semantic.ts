@@ -74,14 +74,13 @@ const additionsInProgress = new Set<a.ComponentUsage>();
 export function additionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
     if (u.redefines || !u.name || additionsInProgress.has(u))
         return undefined;
-    // Memoized for one validation pass (useEffectCache), else for one outermost call, so that nested additions in deep
-    // specialization chains are resolved once each instead of once per path (review F2).
-    const model = AstUtils.getDocument(u).parseResult.value as a.Model;
-    const pass = effectCache && workspaceModels.get(model) === effectCache.models ? effectCache.additions : undefined;
-    const memo = pass ?? (additionMemo ??= new Map());
+    // Memoized for one outermost call, so that nested additions in deep specialization chains are resolved once each
+    // instead of once per path (review F2). Nothing is kept between calls, so an edit of another document can never
+    // leave a stale target (re-review NEW-1).
+    const memo = additionMemo ??= new Map();
     if (memo.has(u))
         return memo.get(u);
-    const outermost = !pass && additionDepth === 0;
+    const outermost = additionDepth === 0;
     additionDepth++;
     try {
         const target = computeAdditionTarget(u);
@@ -203,6 +202,112 @@ export function scheduleOrigins(c: Structure): { entry: a.ScheduleEntry; origin:
 }
 export function signature(op: Executable): a.Operation | undefined { return a.isOperation(op) ? op : op.definition.ref; }
 export function body(op: Executable): a.OperationBody | undefined { return op.body ?? signature(op)?.body; }
+/** The nodes of root in its own flow: every descendant except those inside a nested operation. */
+function ownFlowNodes(root: AstNode): AstNode[] {
+    const out: AstNode[] = [];
+    const visit = (n: AstNode) => {
+        for (const x of AstUtils.streamContents(n)) {
+            if (isExecutable(x))
+                continue;
+            out.push(x);
+            visit(x);
+        }
+    };
+    visit(root);
+    return out;
+}
+/** Whether n is an item of a statement list: of an operation body, a block (an if branch, a loop, an event line, a part) or a state's braces. */
+const isListItem = (n: AstNode): boolean => n.$containerProperty === 'statements' && !!n.$container && (a.isOperationBody(n.$container) || a.isBlock(n.$container) || a.isElseIf(n.$container) || a.isStateStep(n.$container));
+/**
+ * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: a reachable `exit;` in its
+ * braces that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last
+ * inner state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively,
+ * every parallel counts). A `to S;` leaves s for S, which counts as a reached target instead; `return` and a failure
+ * end the operation. Without a reachability predicate every statement in s counts as reachable.
+ */
+export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boolean = () => true): boolean {
+    for (const n of ownFlowNodes(s)) {
+        if (!(a.isParallel(n) || a.isExit(n)) || !reachable(n))
+            continue;
+        if (a.isParallel(n))
+            return true;
+        let x = owner(n, a.isStateStep);
+        while (x && x !== s) {
+            const parent = x.$container;
+            if (!a.isStateStep(parent))
+                return true;
+            const list = parent.statements;
+            if (list[list.indexOf(x) + 1])
+                break;
+            x = parent;
+        }
+        if (x === s)
+            return true;
+    }
+    return false;
+}
+/** What UNR-S01 reports: a reachable state that is never left and the statements after it in its list that no flow reaches. */
+export type UnreachableRun = { state: a.StateStep; statements: AstNode[] };
+/**
+ * The statements of an operation's own flow that are never reached because a state before them in the same list is
+ * never left (3.2, UNR-S01). Reachability is computed forwards to a fixpoint over the statement lists of the operation
+ * (its body, blocks, state braces and parts of a parallel): the first item of a list is reached when its owner is; the
+ * next item when the previous one is reached and is not a state that is never left (every other statement counts as
+ * going on, conservatively); a state named by a `to` written in reached code is reached, with every state around it
+ * (a jump enters the parents on the way). A state is never left when no reached `exit;` or parallel lets it fall
+ * through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
+ * list up to the first reached one. Tools may grey the statements out; the validator reports one warning per run, at
+ * its first statement (UNR-D01).
+ */
+export function unreachableStatements(op: Executable): UnreachableRun[] {
+    const b = body(op);
+    if (!b)
+        return [];
+    const flow = ownFlowNodes(b), states = flow.filter(a.isStateStep);
+    if (!states.length)
+        return [];
+    const lists = [b, ...flow].filter((n): n is a.OperationBody | a.Block | a.ElseIf | a.StateStep => a.isOperationBody(n) || a.isBlock(n) || a.isElseIf(n) || a.isStateStep(n));
+    const jumps = flow.filter(a.isJump), byName = new Map(states.map(s => [s.name, s] as const));
+    const reached = new Set<AstNode>();
+    const reachable = (n: AstNode): boolean => { for (let p: AstNode | undefined = n; p && p !== b; p = p.$container) if (isListItem(p) && !reached.has(p)) return false; return true; };
+    const never = new Map<a.StateStep, boolean>();
+    const neverLeft = (s: a.StateStep) => never.get(s) ?? never.set(s, !stateFallsThrough(s, reachable)).get(s)!;
+    for (let changed = true; changed;) {
+        changed = false;
+        never.clear();
+        const add = (n: AstNode) => { if (!reached.has(n)) { reached.add(n); changed = true; } };
+        for (const list of lists) {
+            if (!reachable(list))
+                continue;
+            const items = list.statements as AstNode[];
+            for (let k = 0; k < items.length; k++)
+                if (k === 0 || reached.has(items[k - 1]) && !(a.isStateStep(items[k - 1]) && neverLeft(items[k - 1] as a.StateStep)))
+                    add(items[k]);
+        }
+        for (const j of jumps) {
+            const target = j.target !== undefined ? byName.get(j.target) : undefined;
+            if (target && reachable(j))
+                for (let p: AstNode | undefined = target; p && p !== b; p = p.$container)
+                    if (isListItem(p))
+                        add(p);
+        }
+    }
+    never.clear();
+    const runs: UnreachableRun[] = [];
+    for (const s of states) {
+        if (!reachable(s) || !neverLeft(s))
+            continue;
+        const list = (s.$container as { statements: AstNode[] }).statements, after: AstNode[] = [];
+        for (const n of list.slice(list.indexOf(s) + 1)) {
+            if (reached.has(n))
+                break;
+            after.push(n);
+        }
+        if (after.length)
+            runs.push({ state: s, statements: after });
+    }
+    return runs;
+}
 /** The states of an operation's own body (not of nested operations), parents before their inner states, in source order (SIF-G01). */
 export function flowStates(op: Executable): a.StateStep[] {
     const b = body(op);
@@ -840,10 +945,10 @@ export type Effect = {
     suspends: boolean;
 };
 /** Effects computed during one validation pass of one workspace snapshot (see useEffectCache). */
-let effectCache: { models: a.Model[], byStructure: Map<Structure | undefined, Map<Executable, Effect>>, attributeNames: Map<Structure, Set<string>>, ports: Map<Structure, Map<string, a.PortUsage>>, reads: Map<Structure, SampledRead[]>, additions: Map<a.ComponentUsage, a.ComponentUsage | undefined> } | undefined;
+let effectCache: { models: a.Model[], byStructure: Map<Structure | undefined, Map<Executable, Effect>>, attributeNames: Map<Structure, Set<string>>, ports: Map<Structure, Map<string, a.PortUsage>>, reads: Map<Structure, SampledRead[]> } | undefined;
 /** Caches effects for the models of one validation pass; a later pass or another workspace snapshot replaces it. */
 export function useEffectCache(models: a.Model[]): void {
-    effectCache = { models, byStructure: new Map(), attributeNames: new Map(), ports: new Map(), reads: new Map(), additions: new Map() };
+    effectCache = { models, byStructure: new Map(), attributeNames: new Map(), ports: new Map(), reads: new Map() };
 }
 export function effects(op: Executable, c?: Structure, seen = new Set<Executable>(), memo?: Map<Executable, Effect>, attributeNames?: Map<Structure, Set<string>>): Effect {
     // Package definitions have no caller-owned state, including when a parameter

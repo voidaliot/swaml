@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
+import { unreachableStatements, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -380,6 +380,12 @@ export class SwamlValidator {
             this.report(op, 'SW2006', 'Operation calls must be acyclic; recursion is forbidden.');
         if (flowStates(op).length)
             this.flowOperation(op, b);
+        // UNR-D01 (3.2, warning): statements after a state that is never left, once per such state, where the body is written.
+        if (a.isOperation(op) || op.body)
+            for (const run of unreachableStatements(op)) {
+                const name = formatName(run.state.name, MESSAGE_SPELLING);
+                this.report(run.statements[0], 'SW2022', `Nothing after state ${name} is reached: ${name} is never left.`, true, { related: [run.state] });
+            }
         this.block(b, env, c, op);
         // Host intrinsics have documentation-only bodies (WP3-M01).
         if (typeKey(sig.result) !== 'void' && !this.terminates(b) && !identity(sig).startsWith('Swaml::Math::') && !declaredIntrinsic(op))

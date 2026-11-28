@@ -575,3 +575,29 @@ test('review F2: additions nested deeply in a long specialization chain validate
     assert.equal(leaf.path, 'x' + '.c'.repeat(d));
     assert.equal(members(leaf.structure).filter(a.isAttribute).length, n + 1);
 });
+
+test('re-review NEW-1: an edit of the definition document is seen by an addition in another document before and without revalidation', async () => {
+    const { EmptyFileSystemProvider, DocumentState } = await import('langium');
+    const { createSwamlServices } = await import('../../src/language/swaml-module.js');
+    const defs = URI.parse('file:///defs.swaml'), inst = URI.parse('file:///inst.swaml');
+    const text = 'package Lib { component def P { attribute x: uint = 0; } component def Q { attribute y: uint = 0; } component def A { component p: P; } }';
+    const files = new Map([[defs.toString(), text], [inst.toString(), 'package App { import Lib; component a: A { component p { attribute z: uint = 0; } } }']]);
+    const provider = new EmptyFileSystemProvider();
+    Object.assign(provider, { readFile: async (uri: URI) => files.get(uri.toString())! });
+    const { shared } = createSwamlServices({ fileSystemProvider: () => provider });
+    const docs = await Promise.all([defs, inst].map(u => shared.workspace.LangiumDocuments.getOrCreateDocument(u)));
+    await shared.workspace.DocumentBuilder.build(docs, { validation: true });
+    const instDoc = shared.workspace.LangiumDocuments.getDocument(inst)!;
+    const probe = () => { const p = (instDoc.parseResult.value as a.Model).packages[0].elements.filter(a.isComponentUsage)[0].members[0] as a.ComponentUsage; return [partDefinition(p)?.name, members(p).map(m => (m as { name: string }).name).join(',')]; };
+    assert.deepEqual(probe(), ['P', 'x,z']);
+    const seen: unknown[] = [];
+    shared.workspace.DocumentBuilder.onBuildPhase(DocumentState.IndexedReferences, () => { seen.push(probe()); });
+    files.set(defs.toString(), text.replace('component p: P;', 'component p: Q;'));
+    await shared.workspace.DocumentBuilder.update([defs], []);
+    assert.deepEqual(seen.at(-1), ['Q', 'y,z']);
+    assert.deepEqual(probe(), ['Q', 'y,z']);
+    shared.workspace.DocumentBuilder.updateBuildOptions = { validation: false };
+    files.set(defs.toString(), text);
+    await shared.workspace.DocumentBuilder.update([defs], []);
+    assert.deepEqual(probe(), ['P', 'x,z']);
+});
