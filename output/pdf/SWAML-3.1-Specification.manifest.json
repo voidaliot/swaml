@@ -11,32 +11,32 @@
     {
       "path": "docs/LANGUAGE_SPECIFICATION.md",
       "attachmentName": "docs__LANGUAGE_SPECIFICATION.md",
-      "sha256": "55b633fd85029819eb22c6d7308107544285e01ee5caf9b37c18343163f266c2"
+      "sha256": "6d24f1ed026021bfd92bad35cf89382f47fa4140b80b76a35ed223860fe77e79"
     },
     {
       "path": "docs/spec/01-structure-and-types.md",
       "attachmentName": "docs__spec__01-structure-and-types.md",
-      "sha256": "e091f27d6a0ee3afb31182ad742e1b133cf9404989045fd904aff854236cb4d8"
+      "sha256": "60274fce76c10553fd568e401e0a1443f4b8b3ecbc6c2d91d72b32636dadbf0f"
     },
     {
       "path": "docs/spec/02-communication.md",
       "attachmentName": "docs__spec__02-communication.md",
-      "sha256": "997fa6cd526ed2e969aa9fc6f8653a3e0ed737b95c5787938f90c53741b0b45e"
+      "sha256": "fa410582ed799021f9b2729b89d6f1aa482b94e10502bd246214f41d34506969"
     },
     {
       "path": "docs/spec/03-behavior.md",
       "attachmentName": "docs__spec__03-behavior.md",
-      "sha256": "5086c9e42e0ab4abd690455888b176cbcddd9b9d5ce21800fe762cfec54f5ad9"
+      "sha256": "33be1ccadb798fdfd84cf18c964de3faee738e2459cbf0f50a80ef1647c19272"
     },
     {
       "path": "docs/spec/04-systems-and-conformance.md",
       "attachmentName": "docs__spec__04-systems-and-conformance.md",
-      "sha256": "ca8d98b938b4efef59b721db9c6a37a86b7ee2eed08ed9d37df303dae93dacb4"
+      "sha256": "6a8a05223faa96bdf20be80fb5299e3af6e2db6eaedc88d361cc491fe4338ffa"
     },
     {
       "path": "docs/spec/05-kerml-mapping.md",
       "attachmentName": "docs__spec__05-kerml-mapping.md",
-      "sha256": "2c59d8b2028eb916df128567a335f0283058a85b3d118288eb25944c89e34917"
+      "sha256": "fb005e9c4dae13fa8d983a3440282f83e16f586802e959bd49758528ec858df3"
     },
     {
       "path": "docs/spec/06-execution-contract.md",
@@ -46,7 +46,7 @@
     {
       "path": "docs/spec/07-normalized-model.md",
       "attachmentName": "docs__spec__07-normalized-model.md",
-      "sha256": "022a4a07836573bd9b744b418f9fb39aae1431d0a6175d9d332bf6dfc5a42aaf"
+      "sha256": "4ba96f70c948e9e9aaece5b1690b2b043bc7fabc631acab456113d206d596183"
     },
     {
       "path": "docs/spec/08-conformance-obligations.md",
@@ -56,7 +56,7 @@
     {
       "path": "docs/spec/09-formal-semantics.md",
       "attachmentName": "docs__spec__09-formal-semantics.md",
-      "sha256": "fda5060574e4348936d8061821dc3e73731d9e9614f203b120192db094f54640"
+      "sha256": "0cacdd9095b2a84586bc03817ae858f088179924908b3bb2304bad0bc8e4b5db"
     },
     {
       "path": "docs/GRAPHICAL_NOTATION.md",
@@ -81,7 +81,7 @@
     {
       "path": "docs/QUICK_START.md",
       "attachmentName": "docs__QUICK_START.md",
-      "sha256": "09618b780f4fd223228c4a9206c59d0c35fe922f8dcea44004413f4e37592200"
+      "sha256": "0f12f36b20bf2c8b337907b4044a82ef45b893622d505bf8b655751fc147be77"
     },
     {
       "path": "docs/USER_GUIDE.md",
@@ -126,12 +126,12 @@
     {
       "path": "docs/IMPLEMENTATION_STATUS.md",
       "attachmentName": "docs__IMPLEMENTATION_STATUS.md",
-      "sha256": "ccb8126be91accde71a6055d854308279ea44a9c13aa8afc2c9713ce5e9e4cf0"
+      "sha256": "2fda90712878316a1a5b6a09f50660215300780f8db37ea600ddf0dcaede4449"
     },
     {
       "path": "docs/TOOLING.md",
       "attachmentName": "docs__TOOLING.md",
-      "sha256": "d34368af3c63a6ab83dcbeae31c880753c89487ada9335cd2bd5572b38fb4264"
+      "sha256": "c8301584e9c2dfd8654188d84c0a1c76e83f9d421e97a3e4320ffb83b4ff0212"
     },
     {
       "path": "docs/VERSIONING.md",
@@ -521,7 +521,7 @@
     {
       "path": "docs/SWAML-3.1-Reference.md",
       "attachmentName": "docs__SWAML-3.1-Reference.md",
-      "sha256": "74e87c28794eda8d0e40bb4158299045092d076eb67da462e0edce41fd9ba582"
+      "sha256": "84dd601577f2e523ad2bf373b890e62cfbcefe3004bbffe09fbd74d331294491"
     },
     {
       "path": "spec/standard.json",
@@ -1314,8 +1314,8 @@
       "sha256": "78a333fa3e0968847ae770f206d7f5f5bd36a0dc8201ef4d657e1b6d3884c371"
     }
   ],
-  "sourceBaseCommit": "5d93b559ee5a67da45906deb6e675eb64e597537",
-  "sourceBundleSha256": "daffb8e2b8ea399616988cb754c9ddba739f671fb9810cf11d1cd3af2fdf9ce6",
+  "sourceBaseCommit": "f9d9b6125625515a67d97b890b94a0d5d3f60fee",
+  "sourceBundleSha256": "91dc2507578e170beff19e09f3ce2b9f7ad916f1bdddb5390c0205bdbe6ad90f",
   "dependencies": {
     "reportlab": "4.4.9",
     "mistune": "3.4.0",
@@ -1324,5 +1324,5 @@
     "Pillow": "13.0.0"
   },
   "python": "3.14.4",
-  "pdfSha256": "3304f85738948a66736c0e22e2a23018cfd8f33731a4f773a7c4503bb81b6fb5"
+  "pdfSha256": "e1bd3b3b7f26f6e97aa874c3c57168cf2570e390459862af53045fd201af7d9b"
 }

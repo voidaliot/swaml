@@ -117,7 +117,7 @@ test('without its tag, the edition being released checks links against HEAD; an 
     await writeFile(join(root, 'spec/standard.json'), '{"version":"9.9"}');
     await writeFile(join(root, 'docs/BOOK.md'), 'book');
     await writeFile(join(root, 'docs/OTHER.md'), 'other');
-    const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' });
+    const git = (...args) => execFileSync('git', ['-C', root, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=', ...args], { stdio: 'ignore' });
     git('init', '-q'); git('add', '-A'); git('commit', '-q', '-m', 'x');
     const url = pathToFileURL(root + '/'), manifest = { sources: [{ path: 'docs/BOOK.md' }] };
     const current = editionTree(url, '9.9', manifest);
