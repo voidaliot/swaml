@@ -93,8 +93,10 @@ export async function checkSiteSpec(site, repoRoot = repo) {
         assert.doesNotMatch(html, /<(?:iframe|frame|object|embed|base|video|audio|source)\b|\ssrcset=|\sstyle="[^"]*url\(/i, `${page} embeds a resource outside the reviewed page shell`);
         for (const url of [...attributes(html, 'href'), ...attributes(html, 'src')]) {
             if (/^https?:\/\//.test(url)) {
-                // Repository links open the published edition: its tag, its release asset or the repository itself.
+                // Repository links open the published edition: its tag, its release asset or the repository itself; a numbered
+                // issue that the book cites (such as issue #72 on what one step is) is a reference, not edition content.
                 const repoUrl = 'https://github.com/voidaliot/swaml', tagged = `${repoUrl}/blob/v${edition}/`;
+                if (new RegExp(`^${repoUrl.replaceAll('.', '\\.')}/issues/[1-9][0-9]*$`).test(url)) continue;
                 if (url.startsWith(tagged)) {
                     const path = decodeURIComponent(url.slice(tagged.length).split('#')[0]).replace(/\/$/, '');
                     assert.ok(tree.paths.has(path), `${page} links to ${path}, which is not in ${tree.fromTag ? 'tag v' + edition : 'the ' + edition + ' manifest (fetch tag v' + edition + ' to check other files)'}`);

@@ -11,6 +11,7 @@ const required = new Set([
     'downloads/controller.swaml', 'downloads/mixed-ports.svg',
     'downloads/controller-options.json', 'downloads/controller-run.json',
     'downloads/interior-light.swaml', 'downloads/interior-light-run.json',
+    'downloads/startup-checks.swaml', 'downloads/startup-checks-run.json',
 ]);
 const bundle = /^assets\/[A-Za-z0-9_-]+\.(?:js|css)$/;
 

@@ -91,7 +91,8 @@ if (!check) {
     source: {path: statesModel, sha256: states.sha256},
   }, null, 2) + '\n');
   await writeFile(new URL('startup-checks-run.json', downloads), JSON.stringify({
-    case: parallelCase.case, result: parallelCase.result, ...parallelRun,
+    // The built-in library documents the example reads (Swaml::Time) are named by their URI; their text is part of the implementation.
+    case: parallelCase.case, result: parallelCase.result, ...parallelRun, sources: parallelRun.sources.map(s => s.uri.startsWith('builtin:') ? {uri: s.uri} : s),
     source: {path: parallelModel, sha256: parallel.sha256},
   }, null, 2) + '\n');
 }
