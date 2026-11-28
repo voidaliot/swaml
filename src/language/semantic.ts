@@ -74,6 +74,28 @@ const additionsInProgress = new Set<a.ComponentUsage>();
 export function additionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
     if (u.redefines || !u.name || additionsInProgress.has(u))
         return undefined;
+    // Memoized for one validation pass (useEffectCache), else for one outermost call, so that nested additions in deep
+    // specialization chains are resolved once each instead of once per path (review F2).
+    const model = AstUtils.getDocument(u).parseResult.value as a.Model;
+    const pass = effectCache && workspaceModels.get(model) === effectCache.models ? effectCache.additions : undefined;
+    const memo = pass ?? (additionMemo ??= new Map());
+    if (memo.has(u))
+        return memo.get(u);
+    const outermost = !pass && additionDepth === 0;
+    additionDepth++;
+    try {
+        const target = computeAdditionTarget(u);
+        memo.set(u, target);
+        return target;
+    }
+    finally {
+        additionDepth--;
+        if (outermost)
+            additionMemo = undefined;
+    }
+}
+let additionMemo: Map<a.ComponentUsage, a.ComponentUsage | undefined> | undefined, additionDepth = 0;
+function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
     const holder = u.$container;
     if (!a.isComponentDef(holder) && !a.isComponentUsage(holder))
         return undefined;
@@ -818,10 +840,10 @@ export type Effect = {
     suspends: boolean;
 };
 /** Effects computed during one validation pass of one workspace snapshot (see useEffectCache). */
-let effectCache: { models: a.Model[], byStructure: Map<Structure | undefined, Map<Executable, Effect>>, attributeNames: Map<Structure, Set<string>>, ports: Map<Structure, Map<string, a.PortUsage>>, reads: Map<Structure, SampledRead[]> } | undefined;
+let effectCache: { models: a.Model[], byStructure: Map<Structure | undefined, Map<Executable, Effect>>, attributeNames: Map<Structure, Set<string>>, ports: Map<Structure, Map<string, a.PortUsage>>, reads: Map<Structure, SampledRead[]>, additions: Map<a.ComponentUsage, a.ComponentUsage | undefined> } | undefined;
 /** Caches effects for the models of one validation pass; a later pass or another workspace snapshot replaces it. */
 export function useEffectCache(models: a.Model[]): void {
-    effectCache = { models, byStructure: new Map(), attributeNames: new Map(), ports: new Map(), reads: new Map() };
+    effectCache = { models, byStructure: new Map(), attributeNames: new Map(), ports: new Map(), reads: new Map(), additions: new Map() };
 }
 export function effects(op: Executable, c?: Structure, seen = new Set<Executable>(), memo?: Map<Executable, Effect>, attributeNames?: Map<Structure, Set<string>>): Effect {
     // Package definitions have no caller-owned state, including when a parameter

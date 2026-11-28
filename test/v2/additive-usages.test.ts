@@ -58,7 +58,8 @@ test('ADD-S01 the door example: dcu.ioIn keeps filterGlitch and its 5 ms entry a
 
 test('ADD-S02 the same definition may be repeated; another definition or multiplicity is ADD-D02 with the redefines fix', async () => {
     await valid(door(ADD.replace('component ioIn {', 'component ioIn: IoHwAbInput {')));
-    const r = await parse(door(`component ioIn: DoorControlUnit { }`));
+    const r = await parse(door(`component ioIn: Special { }`, `
+  component def Special specializes IoHwAbInput { }`));
     const d = r.errors.find(e => String(e.message).startsWith('Part ioIn adds to'))!;
     assert.equal(d.code, 'SW2003');
     assert.equal(d.message, 'Part ioIn adds to the inherited part ioIn: IoHwAbInput, so it names no definition or that one; write redefines to replace it.');
@@ -518,4 +519,59 @@ test('ADD-C01 a 3.1 part redefinition keeps its meaning: it replaces the part an
     redefines component ioIn: IoHwAbInput {
       operation selfTest() { filterGlitch(); }
     }`))).some(m => m.startsWith('SW2006')));
+});
+
+// ---------------------------------------------------------------- review findings
+
+test('review F1: ADD-D03 and ADD-D04 name an on start entry without failing the validation', async () => {
+    const base = `package S { component def P { attribute n: uint = 0; operation f() { n = n + 1; } schedule { on start f(); } } component def A { component p: P; }`;
+    assert.deepEqual(await errors(`${base} component a: A { component p { schedule { on start f(); } } } }`), ['SW2007 Entry on start f needs redefines: the part p already has it from S::P; write redefines to replace it, or another trigger to add a release.']);
+    assert.deepEqual(await errors(`package S { component def C { operation f() { } schedule { redefines on start f(); } } }`), ['SW2007 No inherited entry on start f to redefine.']);
+    await valid(`${base} component a: A { component p { schedule { redefines on start f(); } } } }`);
+});
+
+test('review F3: a part redefinition may write redefines for an entry of the part it redefines, which WP7-D04 treats as replaced', async () => {
+    const r = await parse(`package R {
+  component def P { attribute on1: bool = true; operation g() { } }
+  component def A { component p: P { schedule { on every 5ms g() if (on1); } } }
+  component def B specializes A { redefines component p: P { schedule { redefines on every 5ms g(); } } }
+}`);
+    assert.deepEqual(r.errors.map(e => e.message), []);
+    assert.ok(r.warnings.some(w => String(w.message).startsWith('Replacing entry on every 5ms g drops')));
+});
+
+test('review F5: the redefines fix is offered only when the redefinition it writes is valid', async () => {
+    const family = await parse(`package F { component def T { } component def D { component q: T[2]; } component x: D { component q: T { } } }`);
+    const d = family.errors.find(e => String(e.message).startsWith('Part q adds to'))!;
+    assert.equal((d.data as { suggestedEdits?: unknown }).suggestedEdits, undefined);
+    const kind = await parse(door(`
+    component ioIn {
+      operation glitches() { }
+    }`));
+    const k = kind.errors.find(e => String(e.message).startsWith('Inherited member glitches needs redefines'))!;
+    assert.equal((k.data as { suggestedEdits?: unknown }).suggestedEdits, undefined);
+});
+
+test('review F6: the ADD-D04 fix removes redefines and its blanks but keeps a comment after it', async () => {
+    const r = await parse(`package P { component def C { operation f() { } schedule { redefines  /* keep */ on every 5ms f(); } } }`);
+    const edit = (r.errors[0].data as { suggestedEdits: { range: { start: never; end: never } }[] }).suggestedEdits[0];
+    const text = r.doc.textDocument.getText();
+    assert.equal(text.slice(r.doc.textDocument.offsetAt(edit.range.start), r.doc.textDocument.offsetAt(edit.range.end)), 'redefines  ');
+});
+
+test('review F2: additions nested deeply in a long specialization chain validate in linear time', async () => {
+    const n = 15, d = 8, nest = (inner: string) => 'component c { '.repeat(d) + inner + ' }'.repeat(d);
+    let s = 'package G {\n';
+    for (let i = 0; i < d; i++)
+        s += `  component def L${i} { attribute a${i}: uint = 0; ${i + 1 < d ? `component c: L${i + 1};` : ''} }\n`;
+    s += '  component def S0 { component c: L0; }\n';
+    for (let i = 1; i < n; i++)
+        s += `  component def S${i} specializes S${i - 1} { ${nest(`attribute y${i}: uint = 0;`)} }\n`;
+    s += `  component x: S${n - 1} { ${nest('attribute z: uint = 0;')} }\n}\n`;
+    const start = performance.now();
+    const r = await valid(s);
+    assert.ok(performance.now() - start < 5000, `took ${performance.now() - start} ms`);
+    const leaf = occurrences(find(r.model, 'x')).at(-1)!;
+    assert.equal(leaf.path, 'x' + '.c'.repeat(d));
+    assert.equal(members(leaf.structure).filter(a.isAttribute).length, n + 1);
 });

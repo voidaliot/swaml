@@ -47,12 +47,12 @@ export class SwamlValidator {
     private staleLimitReported = false;
     /** Errors reported so far, so that a rule can tell whether a node it checks already has one (WP5-D08). */
     private errorCount = 0;
-    private report(n: AstNode, code: string, message: string, warning = false, extra: { range?: Range; edits?: { range: Range; newText: string }[]; declaration?: AstNode; related?: AstNode[]; data?: Record<string, unknown> } = {}): void { if (!warning) this.errorCount++; const declarationDoc=AstUtils.getDocument(n),currentDoc=AstUtils.getDocument(this.currentModel),foreign=declarationDoc!==currentDoc;
+    private report(n: AstNode, code: string, message: string, warning = false, extra: { range?: Range; edits?: { range: Range; newText: string }[]; declaration?: AstNode; related?: AstNode[]; data?: Record<string, unknown>; noFix?: boolean } = {}): void { if (!warning) this.errorCount++; const declarationDoc=AstUtils.getDocument(n),currentDoc=AstUtils.getDocument(this.currentModel),foreign=declarationDoc!==currentDoc;
         // Inherited members are checked for their definition and every usage; report each finding once.
         const reportKey=[code,message,declarationDoc.uri.toString(),JSON.stringify(extra.range??n.$cstNode?.range)].join('|');if(this.reported.has(reportKey))return;this.reported.add(reportKey);
         const declarationOwner=owner(n,(x):x is Structure=>a.isComponentDef(x)||a.isComponentUsage(x));
         const primary=foreign?this.currentModel.packages.flatMap(p=>p.elements.filter(a.isComponentUsage)).find(root=>occurrenceCount(root)<=OCCURRENCE_LIMIT&&occurrences(root).some(o=>o.structure===declarationOwner||o.definition===declarationOwner))??this.currentModel.packages[0]??this.currentModel:n;
-        this.accept(warning ? 'warning' : 'error', message, { node: primary, ...(extra.range&&!foreign?{range:extra.range}:{}), code, relatedInformation:foreign?[{location:{uri:declarationDoc.uri.toString(),range:n.$cstNode!.range},message:'Declaration '+identity(n)}]:extra.related?extra.related.filter(x=>x.$cstNode).map(x=>({location:{uri:AstUtils.getDocument(x).uri.toString(),range:x.$cstNode!.range},message:'Declaration '+formatQualifiedName(identity(x),MESSAGE_SPELLING)})):extra.declaration?[{location:{uri:AstUtils.getDocument(extra.declaration).uri.toString(),range:extra.declaration.$cstNode!.range},message:'Declaration '+identity(extra.declaration)}]:undefined, data: { declaration: identity(extra.declaration ?? n), occurrencePaths: this.models.flatMap(m => m.packages.flatMap(p => p.elements.filter(a.isComponentUsage))).filter(root => occurrenceCount(root) <= OCCURRENCE_LIMIT).flatMap(root => occurrences(root).filter(o => o.structure === n || o.structure === owner(n, (x): x is Structure => a.isComponentDef(x) || a.isComponentUsage(x)) || o.definition === owner(n, a.isComponentDef)).map(o => identity(root) + o.path.slice(root.name.length))), ...extra.data, ...(!foreign && code === 'SW2003' && message.includes('needs redefines') && n.$cstNode ? { suggestedEdits: [{ uri: AstUtils.getDocument(n).uri.toString(), range: { start: n.$cstNode.range.start, end: n.$cstNode.range.start }, newText: 'redefines ' }] } : !foreign && extra.edits ? { suggestedEdits: extra.edits.map(edit => ({ uri: declarationDoc.uri.toString(), ...edit })) } : {}) } }); }
+        this.accept(warning ? 'warning' : 'error', message, { node: primary, ...(extra.range&&!foreign?{range:extra.range}:{}), code, relatedInformation:foreign?[{location:{uri:declarationDoc.uri.toString(),range:n.$cstNode!.range},message:'Declaration '+identity(n)}]:extra.related?extra.related.filter(x=>x.$cstNode).map(x=>({location:{uri:AstUtils.getDocument(x).uri.toString(),range:x.$cstNode!.range},message:'Declaration '+formatQualifiedName(identity(x),MESSAGE_SPELLING)})):extra.declaration?[{location:{uri:AstUtils.getDocument(extra.declaration).uri.toString(),range:extra.declaration.$cstNode!.range},message:'Declaration '+identity(extra.declaration)}]:undefined, data: { declaration: identity(extra.declaration ?? n), occurrencePaths: this.models.flatMap(m => m.packages.flatMap(p => p.elements.filter(a.isComponentUsage))).filter(root => occurrenceCount(root) <= OCCURRENCE_LIMIT).flatMap(root => occurrences(root).filter(o => o.structure === n || o.structure === owner(n, (x): x is Structure => a.isComponentDef(x) || a.isComponentUsage(x)) || o.definition === owner(n, a.isComponentDef)).map(o => identity(root) + o.path.slice(root.name.length))), ...extra.data, ...(!foreign && !extra.noFix && code === 'SW2003' && message.includes('needs redefines') && n.$cstNode ? { suggestedEdits: [{ uri: AstUtils.getDocument(n).uri.toString(), range: { start: n.$cstNode.range.start, end: n.$cstNode.range.start }, newText: 'redefines ' }] } : !foreign && extra.edits ? { suggestedEdits: extra.edits.map(edit => ({ uri: declarationDoc.uri.toString(), ...edit })) } : {}) } }); }
     checkModel = (model: a.Model, accept: ValidationAcceptor): void => {
         this.accept = accept;
         this.currentModel=model;
@@ -181,13 +181,14 @@ export class SwamlValidator {
      */
     private redefinesNeeded(m: Node, old: Node, adds: a.ComponentUsage | undefined): void {
         const name = formatName(m.name, MESSAGE_SPELLING), declared = container(old), data = { inherited: identity(old) };
-        const fix = m.$cstNode ? [{ range: { start: m.$cstNode.range.start, end: m.$cstNode.range.start }, newText: 'redefines ' }] : undefined;
+        // The fix is offered only when the redefinition it writes is valid (review F5); otherwise the redefinition error says why.
+        const fix = m.$cstNode && this.replacement(old, m) ? [{ range: { start: m.$cstNode.range.start, end: m.$cstNode.range.start }, newText: 'redefines ' }] : undefined;
         if (a.isComponentUsage(m) && a.isComponentUsage(old)) {
             const definition = partDefinition(old), size = partSize(old);
             this.report(m, 'SW2003', `Part ${name} adds to the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''}, so it names no definition or that one; write redefines to replace it.`, false, { edits: fix, related: [old], data });
         }
         else if (adds)
-            this.report(m, 'SW2003', `Inherited member ${name} needs redefines: the part ${formatName(adds.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}.`, false, { related: [old], data });
+            this.report(m, 'SW2003', `Inherited member ${name} needs redefines: the part ${formatName(adds.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}.`, false, { related: [old], data, noFix: !fix });
         else
             this.report(m, 'SW2003', `Inherited member ${m.name} needs redefines.`, false, { data });
     }
@@ -1737,10 +1738,18 @@ export class SwamlValidator {
      * replacement, so redefines is optional there.
      */
     private entryRedefinition(e: a.ScheduleEntry, c: Structure, key: string): void {
-        const base = structureBase(c), inherited = base && !this.baseCycle(base, new Set()) ? schedule(base).find(x => entryKey(x) === key) : undefined;
-        const leaves = e.$cstNode ? CstUtils.flattenCst(e.$cstNode).filter(l => !l.hidden).toArray() : [];
-        if (e.redefines && !inherited)
-            this.report(e, 'SW2007', `No inherited entry ${this.guardEntryText(e)} to redefine.`, false, { edits: leaves.length > 1 ? [{ range: { start: leaves[0].range.start, end: leaves[1].range.start }, newText: '' }] : undefined });
+        // The inherited entries: those of c's base and, for a part redefinition, those of the usage it redefines, which
+        // WP7-D04 also treats as replaced (review F3).
+        const base = structureBase(c), find = (s: Structure | undefined) => s && !this.baseCycle(s, new Set()) ? schedule(s).find(x => entryKey(x) === key) : undefined;
+        const inherited = find(base) ?? find(this.redefinedUsage(c));
+        if (e.redefines && !inherited) {
+            // The fix removes the word and the blanks after it, never a comment (review F6).
+            const word = e.$cstNode ? CstUtils.flattenCst(e.$cstNode).find(l => !l.hidden) : undefined, doc = AstUtils.getDocument(e).textDocument;
+            let end = word ? word.end : 0;
+            while (word && (doc.getText().charAt(end) === ' ' || doc.getText().charAt(end) === '\t'))
+                end++;
+            this.report(e, 'SW2007', `No inherited entry ${this.guardEntryText(e)} to redefine.`, false, { edits: word?.text === 'redefines' ? [{ range: { start: word.range.start, end: doc.positionAt(end) }, newText: '' }] : undefined });
+        }
         else if (!e.redefines && inherited && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
             const declared = container(inherited);
             this.report(e, 'SW2007', `Entry ${this.guardEntryText(e)} needs redefines: the part ${formatName(c.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; write redefines to replace it, or another trigger to add a release.`, false, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited) } });
@@ -1759,7 +1768,7 @@ export class SwamlValidator {
     /** An entry's trigger and operation for a message, with names spelled as in 2.2 (on every 10ms slot, after a b). */
     private guardEntryText(e: a.ScheduleEntry): string {
         const name = (x: string) => formatName(x, MESSAGE_SPELLING);
-        const trigger = e.kind === 'every' ? `on every ${e.periodValue ? `(${displayText(e.periodValue, MESSAGE_SPELLING)})` : e.period ? `${e.period.value}${e.period.unit}` : ''}` : e.kind === 'after' ? `after ${name(e.predecessor!)}` : `on ${e.kind} ${formatPath(e.endpoint!, MESSAGE_SPELLING)}`;
+        const trigger = e.kind === 'every' ? `on every ${e.periodValue ? `(${displayText(e.periodValue, MESSAGE_SPELLING)})` : e.period ? `${e.period.value}${e.period.unit}` : ''}` : e.kind === 'after' ? `after ${name(e.predecessor!)}` : e.kind === 'start' || !e.endpoint ? `on ${e.kind}` : `on ${e.kind} ${formatPath(e.endpoint, MESSAGE_SPELLING)}`;
         return `${trigger} ${name(e.operation)}`;
     }
     /**

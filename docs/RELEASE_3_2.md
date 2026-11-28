@@ -44,4 +44,5 @@ The published 3.1 and older references, PDFs, manifests, checksums, figures, not
 ## Open points
 
 - An addition cannot address one element of a family, and a deeper part is reached only by nesting, not by a dotted path.
+- A second input owner added by an addition is reported, as in 3.1, at the inherited port, which may be in the definition.
 - No warning compares an added unguarded entry with an inherited guarded entry of the same operation; both are shown by the provenance.
