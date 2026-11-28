@@ -1,0 +1,32 @@
+package StartupChecks {
+  /** A charging station checks its cable lock and its grid connection at the same time when it starts (swa.ml 3.1). Each check is one part of a parallel, a flow of its own; the flow goes on after the parallel when both parts have ended, so the station is ready at 5 ms, when the slower grid check ends, not at 8 ms as if the checks ran one after the other. A local declared in one part is not seen by the other; both write the station's attributes. */
+  component def Station {
+    attribute cableChecked: bool = false;
+    attribute gridChecked: bool = false;
+    attribute ready: bool = false;
+    attribute readyAtNs: uint = 0;
+    operation startUp() {
+      parallel {
+        var settleMs: uint = 3;
+        wait (settleMs * 1ms);
+        cableChecked = true;
+      } {
+        wait 5ms;
+        gridChecked = true;
+      }
+      ready = true;
+      readyAtNs = Swaml::Time::now();
+    }
+    schedule {
+      on start startUp();
+    }
+  }
+  component station: Station;
+  test 'Ready when both checks have ended' of station {
+    /** At 4 ms the cable check has ended and the grid check has not, so the flow still waits at the parallel. */
+    wait 4ms;
+    assert station.cableChecked and not station.gridChecked and not station.ready;
+    wait 2ms;
+    assert station.gridChecked and station.ready and station.readyAtNs == 5000000;
+  }
+}

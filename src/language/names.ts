@@ -1,8 +1,8 @@
 /** Portable name spelling shared by the language core and hosts. No host I/O. */
 import { SWAML_LANGUAGE_VERSION } from './edition.js';
 export const BASIC_NAME = /^[_a-zA-Z]\w*$/;
-/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01). */
-export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'path', 'reversed', 's', 'state', 'test', 'times', 'to', 'us', 'use', 'view']);
+/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01). */
+export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'times', 'to', 'us', 'use', 'view']);
 /** Reserved words need a quoted name, for example 'operation'. Checked against the grammar by the test suite. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set(['after', 'and', 'assert', 'attribute', 'bool', 'byte', 'call', 'component', 'concurrent', 'connect', 'const', 'datatype', 'deadline', 'def', 'deploy', 'deployment', 'else', 'entry', 'enum', 'event', 'every', 'exit', 'fail', 'false', 'for', 'idempotent', 'if', 'import', 'include', 'int', 'interruptible', 'not', 'of', 'on', 'operation', 'optional', 'or', 'package', 'port', 'provides', 'publish', 'qos', 'real', 'receive', 'record', 'recursive', 'redefines', 'requirement', 'requires', 'return', 'returns', 'satisfy', 'schedule', 'send', 'specializes', 'start', 'string', 'true', 'try', 'uint', 'until', 'var', 'verify', 'void', 'wait', 'where', 'while']);
 /** The words that were reserved in 2.2 and are contextual from 3.0 (WP2-S01). */
@@ -12,6 +12,8 @@ export const CONTEXTUAL_FROM_3_0: ReadonlySet<string> = new Set(['in', 'out', 's
  * states in the flow: WP5's defer never shipped (WP5-S01 rejected), so defer is a basic name in every edition.
  */
 export const KEYWORDS_FROM_3_0: ReadonlySet<string> = new Set();
+/** The grammar words new in 3.1, ordinary names before it and contextual from 3.1 (PAR-G01): a 3.0 name parallel stays a basic name. */
+export const KEYWORDS_FROM_3_1: ReadonlySet<string> = new Set(['parallel']);
 /**
  * The words that were reserved in 2.2 and are no words of 3.0 at all (states in the flow, proposal 4.7): a 2.2 workspace
  * still quotes them, a 3.0 workspace writes them as basic names.
@@ -20,7 +22,7 @@ export const RETIRED_IN_3_0: ReadonlySet<string> = new Set(['final', 'initial', 
 /** The reserved words of a 2.2 (or earlier 2.x) workspace, which still quote view, state, in and out (WP2-M01). Checked against the kept 2.2 grammar by the test suite. */
 export const RESERVED_WORDS_2_2: ReadonlySet<string> = new Set([...RESERVED_WORDS, ...CONTEXTUAL_FROM_3_0, ...RETIRED_IN_3_0]);
 /** The contextual words of a 2.2 workspace. */
-export const CONTEXTUAL_KEYWORDS_2_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS].filter(word => !CONTEXTUAL_FROM_3_0.has(word) && !KEYWORDS_FROM_3_0.has(word)));
+export const CONTEXTUAL_KEYWORDS_2_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS].filter(word => !CONTEXTUAL_FROM_3_0.has(word) && !KEYWORDS_FROM_3_0.has(word) && !KEYWORDS_FROM_3_1.has(word)));
 /**
  * The swa.ml edition a name is spelled for, as MAJOR.MINOR. Name services are edition-aware (WP2-M01): a 3.0
  * workspace writes the contextual words as basic names, an earlier one keeps quoting the words reserved there.

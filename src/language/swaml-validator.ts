@@ -12,13 +12,15 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { flowStates, innerStates, stateItems, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
+import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
 import { coreText, deploymentPlan, durationText, entryLabel, pathText, predecessors, statementText, suspendSite, type DeploymentPlan, type EntryPlacement, type OsTask } from './placement.js';
 type Env = Map<string, {
     type: string;
     mutable: boolean;
+    /** A local or parameter declared outside the parallel whose part is being typed: readable, never assigned (PAR-S06). */
+    outside?: boolean;
 }>;
 export class SwamlValidator {
     private models: a.Model[] = [];
@@ -1063,10 +1065,15 @@ export class SwamlValidator {
                 this.place(s, env, c, op);
             else if (a.isAssign(s)) {
                 const cell = env.get(s.target);
-                if (!cell?.mutable)
+                if (cell?.outside)
+                    this.report(s, 'SW2008', `Cannot assign ${formatName(s.target, MESSAGE_SPELLING)} in a part of a parallel: it is declared outside the parallel, and parts share only the component's attributes; write an attribute or declare the local in the part (PAR-S06).`);
+                else if (!cell?.mutable)
                     this.report(s, 'SW2006', this.script ? `Cannot assign ${s.target}; a case script assigns only its own locals and the out bindings of on call, and a test never assigns its subject.` : `Cannot assign ${s.target}; inputs and const attributes are immutable.`);
                 this.value(s.value, cell?.type ?? '?', env, c, op, true);
             }
+            else if (a.isExpressionStatement(s) && s.expression.$cstNode?.text === 'parallel')
+                // A half-typed parallel: say what is missing, and nothing about a value named parallel.
+                this.report(s, 'SW2008', 'parallel needs its parts, two or more blocks, as in parallel { a(); } { b(); } (parallel alone reads a value named parallel).');
             else if (a.isExpressionStatement(s) && s.expression.$cstNode?.text === 'to' && owner(s, a.isStateStep))
                 // A half-typed jump, to; in a state's braces: say what is missing, and nothing about a value named to.
                 this.report(s, 'SW2008', 'to needs the state it goes to, as in to S; (to alone reads a value named to).');
@@ -1178,11 +1185,15 @@ export class SwamlValidator {
                 this.report(s, 'SW2006', 'Case scripts have no interrupt regions; wait with on receive or after D instead.');
             else if (a.isStateStep(s))
                 this.stateStep(s, env, c, op);
+            else if (a.isParallel(s))
+                this.parallel(s, env, c, op);
             else if (a.isExit(s) || a.isJump(s))
                 this.leaveRule(s, op);
             else if (a.isInterruptible(s)) {
                 if (op && flowStates(op).length)
                     this.report(s, 'SW2008', 'An operation with states contains no interrupt region; write a state with an event line instead (SIF-S01).');
+                else if (enclosingParts(s).length)
+                    this.report(s, 'SW2008', 'An interrupt region does not stand in a part of a parallel; cancel the work with a state and an event line instead (PAR-S05).');
                 this.block(s.body, env, c, op);
                 this.block(s.handler, this.inputEnv(s, env, c), c, op);
                 this.report(s, 'SW2012', `Input ${s.endpoint} is discarded while this region is inactive.`, true);
@@ -1208,6 +1219,8 @@ export class SwamlValidator {
             const member = c && (members(c) as Node[]).find(m => m.name === root), p = this.script && owner(this.script.scenario, a.isPackage);
             problem = a.isPortUsage(member) ? 'a port' : a.isComponentUsage(member) ? 'a child component' : p && packageOccurrences(p).some(o => o.name === root) ? 'a component occurrence; a case script assigns only its own locals and on call out bindings' : 'not a local, out parameter or attribute';
         }
+        else if (cell.outside)
+            problem = "declared outside the parallel, and parts share only the component's attributes (PAR-S06)";
         else if (!cell.mutable) {
             const parameter = op && signature(op)?.parameters.find(x => x.name === root), attribute = c && members(c).filter(a.isAttribute).find(x => x.name === root);
             problem = parameter ? 'an in parameter' : attribute?.constant ? 'a const attribute' : 'an immutable binding';
@@ -1454,6 +1467,9 @@ export class SwamlValidator {
         }
         // SIF-S04: a state stands in the flow, in a block of the flow, or directly in a parent's braces.
         for (let p: AstNode | undefined = s.$container; p && !isExecutable(p); p = p.$container) {
+            // A part of a parallel is a flow of its own (PAR-S01); where the parallel stands is its own rule.
+            if (a.isParallel(p))
+                break;
             if (a.isStateAction(p) || a.isEventLine(p) || a.isInterruptible(p) || a.isReceiveBranch(p) || a.isStateStep(p) && p !== s.$container) {
                 this.report(s, 'SW2008', `State ${name} stands in the flow or directly in a parent's braces, never in on entry, on exit, an event line, an interrupt region or a statement of a state (SIF-S04).`, false, this.at(s, 'name'));
                 break;
@@ -1467,6 +1483,10 @@ export class SwamlValidator {
         const first = s.statements.findIndex(a.isStateStep);
         if (first >= 0 && s.statements.slice(first).some(x => !a.isStateStep(x)))
             this.report(s, 'SW2008', `${name} has inner states; only states may follow the first one (SIF-S03).`, false, this.at(s, 'name'));
+        // PAR-S03: a parallel in a state's braces is its inner content, like inner states: last, alone, after the items.
+        const parallels = s.statements.filter(a.isParallel);
+        if (parallels.length && (parallels.length > 1 || innerStates(s).length || s.statements.indexOf(parallels[0]) < s.statements.length - 1))
+            this.report(parallels.at(-1)!, 'SW2008', `${name} holds a parallel, its inner content: the parallel stands last in its braces, after its items, and the state has no inner states and no other parallel (PAR-S03).`, false, this.keyword(parallels.at(-1)!, 'parallel'));
         // A local declared in the braces is a local of the look: later items and the items of inner states see it (SIF-R10);
         // on entry and on exit, of this state and of inner states, see the flow's scope only.
         const look = new Map(lookEnv);
@@ -1477,6 +1497,9 @@ export class SwamlValidator {
                 this.eventLine(item, look, c, op);
             else if (a.isStateStep(item))
                 this.stateStep(item, env, c, op, look);
+            // The parts see the flow's scope, not the locals of the look (PAR-S06).
+            else if (a.isParallel(item))
+                this.parallel(item, env, c, op);
             else {
                 this.block({ statements: [item] } as unknown as a.Block, look, c, op, look);
                 if (a.isIf(item) && !(c && schedule(c).some(e => e.operation === op.name && e.kind === 'every')))
@@ -1506,6 +1529,41 @@ export class SwamlValidator {
                 this.report(x, 'SW2006', `if (${x.condition.$cstNode?.text ?? '…'}) in ${formatName(s.name, MESSAGE_SPELLING)} reads now(); a waiting state tests it only when something wakes it and time passing wakes nothing, so write after D instead (SIF-D04).`, false, this.at(x, 'condition'));
                 return;
             }
+    }
+    /** The range of a keyword of a node, for a diagnostic at the word itself. */
+    private keyword(n: AstNode, word: string): { range?: Range } { return { range: GrammarUtils.findNodeForKeyword(n.$cstNode, word)?.range }; }
+    /**
+     * A parallel (3.1, PAR-S01 to PAR-S07; PAR-D01 to PAR-D05): two or more parts, each typed as a block of its own in
+     * the scope around the parallel, so a local declared in one part is not visible in another. A part reads the locals
+     * and parameters visible at the parallel but never assigns them: parts share only the component's attributes.
+     */
+    private parallel(s: a.Parallel, env: Env, c: Structure | undefined, op: Executable | undefined): void {
+        const at = this.keyword(s, 'parallel');
+        if (!op || this.script) {
+            this.report(s, 'SW2008', 'Case scripts contain no parallel; a case drives its subject one step after the other (PAR-S01).', false, at);
+            return;
+        }
+        if (s.blocks.length < 2)
+            this.report(s, 'SW2008', `parallel needs two or more blocks, one for each part that runs at the same time; it has ${s.blocks.length} (PAR-S02).`, false, at);
+        // PAR-S01: in the flow (a statement list of the body, of a block of the flow or of a part) or directly in a state's
+        // braces (PAR-S03 says where there); never in on entry, on exit, an event line, a receive, an interrupt region or a
+        // statement standing in a state.
+        if (!a.isStateStep(s.$container))
+            for (let p: AstNode | undefined = s.$container; p && !isExecutable(p); p = p.$container) {
+                if (a.isParallel(p))
+                    break;
+                if (a.isStateAction(p) || a.isEventLine(p) || a.isReceiveBranch(p) || a.isReceive(p) || a.isInterruptible(p) || a.isStateStep(p)) {
+                    this.report(s, 'SW2008', 'parallel stands in the flow or directly in a state\'s braces, never in on entry, on exit, an event line, a receive, an interrupt region or a statement of a state (PAR-S01).', false, at);
+                    break;
+                }
+            }
+        // PAR-S04: an operation with states and a parallel is a waiting machine.
+        if (c && isStateful(op) && schedule(c).some(e => e.operation === op.name && e.kind === 'every'))
+            this.report(s, 'SW2008', `${formatName(op.name, MESSAGE_SPELLING)} contains states and is released on every; a periodic machine contains no parallel, so release it on start (PAR-S04).`, false, at);
+        const attributes = new Set(c ? members(c).filter(a.isAttribute).map(x => x.name) : []);
+        const parts: Env = new Map([...env].map(([name, cell]) => [name, cell.mutable && !attributes.has(name) ? { ...cell, mutable: false, outside: true } : cell]));
+        for (const b of s.blocks)
+            this.block(b, parts, c, op);
     }
     /** An event line (SIF-S07): its input (events and attributes only), its timer, and its block with the bindings. */
     private eventLine(line: a.EventLine, env: Env, c: Structure | undefined, op: Executable): void {
@@ -1539,6 +1597,10 @@ export class SwamlValidator {
                 this.report(n, 'SW2008', `${word} cannot stand in on entry, on exit, a loop body or an interrupt region; it stands in a state's braces, their if blocks or an event line's block (SIF-S04).`);
                 return;
             }
+            if (a.isParallel(p)) {
+                this.report(n, 'SW2008', `${word} stands in the flow of a part, outside its states; a part ends when its flow ends, and ${word} stands only inside a state's braces (PAR-S07).`);
+                return;
+            }
             if (a.isStateStep(p)) {
                 state = p;
                 break;
@@ -1561,6 +1623,15 @@ export class SwamlValidator {
                 }
             }
         if (!found) {
+            // PAR-S07: a state inside a part is reached only from within that part.
+            const inPart = op ? flowStates(op).find(x => x.name === target && enclosingParts(x).length) : undefined;
+            if (inPart) {
+                const own = new Set(enclosingParts(n).map(x => x.part)), shared = enclosingParts(inPart).find(x => enclosingParts(n).some(y => y.parallel === x.parallel));
+                this.report(n, 'SW2008', shared && !own.has(shared.part)
+                    ? `${word}: state ${formatName(target, MESSAGE_SPELLING)} stands in another part of this parallel; parts run at the same time, so a part never goes to a state of another part (PAR-S07).`
+                    : `${word}: state ${formatName(target, MESSAGE_SPELLING)} stands in a part of a parallel; a jump never enters a part from outside it (PAR-S07).`, false, this.at(n, 'target'));
+                return;
+            }
             this.report(n, 'SW2008', `${word}: no state ${formatName(target, MESSAGE_SPELLING)} in this list, an enclosing one, or inside a parent standing in one; a jump never enters an if branch or a loop (SIF-S06).`, false, this.at(n, 'target'));
             return;
         }

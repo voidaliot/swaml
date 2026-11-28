@@ -536,7 +536,8 @@
         "ShortBody",
         "Leave",
         "Exit",
-        "Jump"
+        "Jump",
+        "Parallel"
       ],
       "keywords": [
         "state",
@@ -544,7 +545,8 @@
         "exit",
         "to",
         "after",
-        "on"
+        "on",
+        "parallel"
       ],
       "drawing": "docs/notation/3.0/states.svg",
       "scene": "docs/notation/3.0/states.scene.json",
@@ -1098,6 +1100,13 @@
       },
       {
         "production": "Jump",
+        "concepts": [
+          "states"
+        ],
+        "rationale": "Owned semantic projection preserves this production."
+      },
+      {
+        "production": "Parallel",
         "concepts": [
           "states"
         ],
@@ -1930,6 +1939,13 @@
           "package"
         ],
         "rationale": "Shown in the source caption/compartment for packages and imports."
+      },
+      {
+        "term": "parallel",
+        "concepts": [
+          "states"
+        ],
+        "rationale": "Shown in the source caption/compartment for states as steps of the flow."
       },
       {
         "term": "path",

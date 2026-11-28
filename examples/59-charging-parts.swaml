@@ -1,0 +1,130 @@
+package ChargingParts {
+  /** A charger whose charging state holds two parts that run at the same time (swa.ml 3.1): one ramps the current up for 2 ms and then counts the energy, the other watches the temperature. The parallel stands last in charging's braces, after its own line; it is forked once, when charging is reached, and charging's line for plug.removed applies while both parts run. Charging is left when the plug is removed, when the battery is full or when the watcher sees an overheat; each of these leaves ends both parts. */
+  port def Plug {
+    provides event inserted();
+    provides event removed();
+  }
+  port def Meter {
+    provides event tick();
+    provides event full();
+  }
+  port def Sensor {
+    provides event temperature(celsius: int);
+  }
+  component def Charger {
+    reversed port plug: Plug;
+    reversed port meter: Meter;
+    reversed port sensor: Sensor;
+    attribute ramped: bool = false;
+    attribute energy: uint = 0;
+    attribute temp: int = 20;
+    attribute sessions: uint = 0;
+    attribute faults: uint = 0;
+    attribute charged: bool = false;
+    operation addEnergy() {
+      energy = energy + 1;
+    }
+    operation control() {
+      while (true) {
+        state ready {
+          on receive plug.inserted() exit;
+        }
+        state charging {
+          on entry {
+            sessions = sessions + 1;
+            ramped = false;
+          }
+          on receive plug.removed() to ready;
+          parallel {
+            state ramping {
+              after 2ms exit;
+            }
+            state full {
+              on entry {
+                ramped = true;
+              }
+              on receive meter.tick() {
+                addEnergy();
+              }
+              on receive meter.full() to done;
+            }
+          } {
+            state watching {
+              on receive sensor.temperature(celsius) {
+                temp = celsius;
+                if (temp > 80) {
+                  to fault;
+                }
+              }
+            }
+          }
+        }
+        state fault {
+          on entry {
+            faults = faults + 1;
+          }
+          on receive plug.removed() to ready;
+        }
+        state done {
+          on entry {
+            charged = true;
+          }
+          on receive plug.removed() to ready;
+        }
+      }
+    }
+    schedule {
+      on start control();
+    }
+  }
+  component def Car {
+    /** Interface-only actor: the vehicle side of the plug, its meter and its battery temperature. */
+    port plug: Plug;
+    port meter: Meter;
+    port sensor: Sensor;
+  }
+  component charger: Charger;
+  component car: Car;
+  connect (car.plug, charger.plug);
+  connect (car.meter, charger.meter);
+  connect (car.sensor, charger.sensor);
+  associate car
+    to 'Counts energy after the ramp',
+    'Full battery ends both parts',
+    'Unplugging ends both parts';
+  test 'Counts energy after the ramp' of charger {
+    /** A tick at 1 ms comes while the first part ramps and no state names it, so it is dropped; the ticks after the ramp are counted. The watcher reads the temperature at the same time. */
+    publish car.plug.inserted();
+    wait 1ms;
+    publish car.meter.tick();
+    publish car.sensor.temperature(40);
+    wait 2ms;
+    publish car.meter.tick();
+    publish car.meter.tick();
+    wait 1ms;
+    assert charger.ramped and charger.energy == 2 and charger.temp == 40;
+  }
+  test 'Full battery ends both parts' of charger {
+    /** After the full battery the watcher has ended too: a later temperature is not read and causes no fault. */
+    publish car.plug.inserted();
+    wait 3ms;
+    publish car.meter.full();
+    wait 1ms;
+    assert charger.charged and charger.faults == 0;
+    publish car.sensor.temperature(90);
+    wait 1ms;
+    assert charger.temp == 20 and charger.faults == 0;
+  }
+  test 'Unplugging ends both parts' of charger {
+    /** charging's own line leaves it while both parts run; the next session forks the parts again and ramps again. */
+    publish car.plug.inserted();
+    wait 3ms;
+    publish car.plug.removed();
+    wait 1ms;
+    publish car.plug.inserted();
+    wait 1ms;
+    assert charger.sessions == 2 and not charger.ramped;
+    wait 2ms;
+    assert charger.ramped;
+  }
+}

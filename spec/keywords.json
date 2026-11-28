@@ -562,6 +562,18 @@
       ]
     },
     {
+      "keyword": "parallel",
+      "meaning": "Starts a parallel (3.1): two or more blocks, each a part that runs at the same time as its own flow; in the flow it ends when every part has ended, in a state's braces it holds the state's parts (chapter 3.6).",
+      "concern": "States as steps of the flow",
+      "normative": "docs/spec/03-behavior.md",
+      "example": "'parallel' blocks+=Block+;",
+      "contextual": true,
+      "productions": [
+        "Parallel",
+        "Name"
+      ]
+    },
+    {
       "keyword": "path",
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",

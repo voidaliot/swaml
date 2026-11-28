@@ -1,0 +1,76 @@
+package SharedMessage {
+  /** One message, two parts (swa.ml 3.1). A body controller runs its interior light and its door locks as two parts of one parallel. Both wait with a line for vehicle.off(): the message is delivered once and both parts react to it, the light goes off and the doors lock. The state that holds the parts names it too and counts it. vehicle.doorOpened() is named by the light part only, so only the light reacts to it. */
+  port def Vehicle {
+    provides event off();
+    provides event doorOpened();
+    provides event wake();
+  }
+  component def Body {
+    reversed port vehicle: Vehicle;
+    attribute lightOn: bool = false;
+    attribute locked: bool = false;
+    attribute offs: uint = 0;
+    operation control() {
+      while (true) {
+        state asleep {
+          on receive vehicle.wake() exit;
+        }
+        state awake {
+          on receive vehicle.off() {
+            offs = offs + 1;
+          }
+          parallel {
+            state light {
+              on receive vehicle.doorOpened() {
+                lightOn = true;
+              }
+              on receive vehicle.off() {
+                lightOn = false;
+                exit;
+              }
+            }
+          } {
+            state doors {
+              on entry {
+                locked = false;
+              }
+              on receive vehicle.off() {
+                locked = true;
+                exit;
+              }
+            }
+          }
+        }
+      }
+    }
+    schedule {
+      on start control();
+    }
+  }
+  component def Car {
+    /** Interface-only actor: the vehicle's power and door signals. */
+    port vehicle: Vehicle;
+  }
+  component body: Body;
+  component car: Car;
+  connect (car.vehicle, body.vehicle);
+  associate car to 'Both parts get off', 'Only the light sees the door';
+  test 'Both parts get off' of body {
+    /** One off() at 2 ms: the state that holds the parts counts it once, the light part and the door part both react, and since both parts then end, awake is left as by exit and asleep is reached again. */
+    publish car.vehicle.wake();
+    wait 1ms;
+    publish car.vehicle.doorOpened();
+    wait 1ms;
+    assert body.lightOn and not body.locked;
+    publish car.vehicle.off();
+    wait 1ms;
+    assert not body.lightOn and body.locked and body.offs == 1;
+  }
+  test 'Only the light sees the door' of body {
+    publish car.vehicle.wake();
+    wait 1ms;
+    publish car.vehicle.doorOpened();
+    wait 1ms;
+    assert body.lightOn and not body.locked and body.offs == 0;
+  }
+}
