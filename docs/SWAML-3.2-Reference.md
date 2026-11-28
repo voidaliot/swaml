@@ -9514,7 +9514,7 @@ package TurnSignalFlasher {
 
 ```swaml
 package StartupChecks {
-  /** A charging station checks its cable lock and its grid connection at the same time when it starts (swa.ml 3.1). Each check is one part of a parallel, a flow of its own; the flow goes on after the parallel when both parts have ended, so the station is ready at 5 ms, when the slower grid check ends, not at 8 ms as if the checks ran one after the other. A local declared in one part is not seen by the other; both write the station's attributes. */
+  /** A charging station checks its cable lock and its grid connection at the same time when it starts (parallel, new in 3.1). Each check is one part of a parallel, a flow of its own; the flow goes on after the parallel when both parts have ended, so the station is ready at 5 ms, when the slower grid check ends, not at 8 ms as if the checks ran one after the other. A local declared in one part is not seen by the other; both write the station's attributes. */
   component def Station {
     attribute cableChecked: bool = false;
     attribute gridChecked: bool = false;
