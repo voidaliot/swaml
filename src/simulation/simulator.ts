@@ -228,8 +228,11 @@ type Frame = {
     skipNote?: Record<string, unknown>;
     /** 3.1: the part of a parallel this frame runs (PAR-R01); the activation is the one of the frame that forked it. */
     part?: { group: Group; index: number };
-    /** 3.1: the parts this frame waits for while its parallel runs, in the flow or in the state that holds it (PAR-R01, PAR-R02). */
-    group?: Group;
+    /**
+     * 3.1: the groups of parts this frame forked that have not been closed: the parts of the state it waits in (PAR-R02) and
+     * those of a parallel in its flow, also one in an operation it calls from a look (PAR-R01).
+     */
+    groups?: Group[];
     /** 3.1: the return or the jump that ended this part's flow; it ends every part of its parallel (PAR-R04, PAR-R05). */
     escape?: ReturnValue | JumpSignal;
     /** 3.1: the parts this frame forked so far, so that every part of the activation has its own id (PAR-T01). */
@@ -252,13 +255,17 @@ type Group = {
     escape?: { part: Frame; reason: 'leave' | 'return' | 'failure'; signal?: ReturnValue | JumpSignal; failure?: { code: string; message: string }; at?: AstNode };
     /** The on exit actions of the states the ended parts were in, in the order they run (PAR-R05). */
     exits: { frame: Frame; action: a.StateAction; local: Environment }[];
+    /** A leave of a part that waits until every flow a presented message was given to has looked (PAR-R07). */
+    deferred?: boolean;
+    /** The state that holds the parts left first while a presented message was looked at: a later leave of a part is dropped. */
+    closing?: boolean;
 };
 /** Thrown into an owner when its parts have ended: all of them (a join), or by a leave, return or failure (an escape). */
 class GroupEnd {
     constructor(public group: Group) { }
 }
 /** 3.1: one message presented at once to several flows of one activation (PAR-R07): taken once, settled when all looked. */
-type SharedInput = { input: Message; waiting: Set<Frame>; ran: boolean; worked: boolean; key: string; leaf: a.StateStep };
+type SharedInput = { input: Message; waiting: Set<Frame>; ran: boolean; worked: boolean; key: string; leaf: a.StateStep; deferred?: Group[]; holders?: Frame[] };
 /** The state levels of an operation with states: each entered state, outermost first (SIF-R01, SIF-R11). */
 type FlowLevel = {
     state: a.StateStep;
@@ -981,7 +988,7 @@ class Interpreter {
     /** WP8-R02: the Core of an activation on a Task is free again when that activation waits or ends. */
     private leaveCore(f: Frame): void {
         const root = this.rootOf(f);
-        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.group || this.idle(root)))
+        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root)))
             this.running.delete(f.key.core);
     }
     private pump(): void {
@@ -1023,7 +1030,7 @@ class Interpreter {
     private concurrent(c: Component): number { let n = 0; for (const x of this.frames)
         if (x.c === c && x.entry.concurrent && x.started && !x.part)
             n++; return n; }
-    private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.group || this.idle(root))) {
+    private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.groups?.length || this.idle(root))) {
         f.c.lock = undefined;
         this.log('unlock', f.c.path, { activation: root.id });
     } }
@@ -1032,9 +1039,10 @@ class Interpreter {
     /** The flows of an activation in tree order: a frame, then the parts it waits for in block order, each with its own. */
     private tree(f: Frame, out: Frame[] = []): Frame[] {
         out.push(f);
-        for (const p of f.group && !f.group.done ? f.group.parts : [])
-            if (!p.done)
-                this.tree(p, out);
+        for (const g of f.groups ?? [])
+            for (const p of g.done ? [] : g.parts)
+                if (!p.done)
+                    this.tree(p, out);
         return out;
     }
     /** An activation is idle (its segment ends, PAR-R03) when no flow of it is running: each waits or has ended. */
@@ -1106,8 +1114,9 @@ class Interpreter {
     private finish(f: Frame, value?: Value, failure?: string, message?: string): void {
         // A flow that ends while parts it forked still run ends them where they are (a failure of the state that holds them;
         // PAR-R06), before it is done itself.
-        if (f.group && !f.group.done)
-            this.halt(f.group, true);
+        for (const g of f.groups ?? [])
+            if (!g.done)
+                this.halt(g, true);
         if (f.part)
             return this.endPart(f, failure, message);
         f.done = true;
@@ -1805,6 +1814,10 @@ class Interpreter {
             this.settle(f, shared, lineRan, messageWork > 0);
         // SIF-R06: a message is taken when a line on its member runs for it; a look that left before such a line leaves it
         // queued for the state reached. A taken message whose lines did no work is noEnabledTransition.
+        if (shared) {
+            if (!left && lineWork && firstLine)
+                this.log('state', key, { state: leaf.name, activation: f.id, source: this.source(firstLine), stay: true });
+        }
         else if (input && !lineRan)
             this.keepQueued(input);
         else if (input && !messageWork)
@@ -1929,6 +1942,17 @@ class Interpreter {
                         left = looked;
                         if (!left && leaf.group?.done && !leaf.group.escape)
                             left = { node: undefined, level: levels.length - 1 };
+                        // PAR-R07: a state that holds running parts and leaves while a message presented to it and to other
+                        // flows is still looked at waits until they have all looked; then its leave goes on, unless a part's
+                        // leave came first (that one is delivered as the end of the parts).
+                        const looking = left && levels.some(l => l.group && !l.group.done) ? this.shared.find(x => x.root === this.rootOf(f) && x.waiting.size) : undefined;
+                        if (looking) {
+                            if (!levels.some(l => l.group?.escape)) {
+                                (looking.holders ??= []).push(f);
+                                levels.forEach(l => { if (l.group && !l.group.done) l.group.closing = true; });
+                            }
+                            yield { kind: 'join' };
+                        }
                     }
                     if (!left && inner) {
                         const at = levels.length;
@@ -2000,18 +2024,24 @@ class Interpreter {
      */
     private fork(s: a.Parallel, f: Frame, local: Environment, level?: FlowLevel): Group {
         const group: Group = { node: s, owner: f, parts: [], live: new Set(), level, done: false, exits: [] };
-        f.group = group;
+        (f.groups ??= []).push(group);
         if (level)
             level.group = group;
         s.blocks.forEach((b, index) => {
             const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, watches: [], at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}) };
-            p.iterator = this.partFlow(b, p, new Map(local));
+            // A part starts with a copy of every local around the parallel (PAR-R01); writes of a parallel forked by a look
+            // count as writes of that look (SIF-R08).
+            p.iterator = this.partFlow(b, p, new Map([...local].map(([n, c]) => [n, { ...c, value: copy(c.value) }])));
+            if (!level && f.lookWrites)
+                p.lookWrites = f.lookWrites;
             group.parts.push(p);
             group.live.add(p);
         });
         this.log('fork', this.label(f), { activation: f.id, source: this.source(s), parts: group.parts.map(p => p.id) });
-        for (const p of group.parts)
+        for (const p of group.parts) {
             this.addFrame(p);
+            this.setMachine(p, this.label(p), '');
+        }
         return group;
     }
     /** A part's flow (PAR-R01): its block. A return or a jump out of the part ends the part and every other one (PAR-R05). */
@@ -2036,9 +2066,17 @@ class Interpreter {
             p.failure = { code: failure, message: message ?? failure };
         this.retire(p);
         this.log('partEnd', this.label(p), { activation: p.id, source: this.source(group.node), reason, ...(failure ? { failure, at: this.source(p.at), message: message !== failure ? message : undefined } : {}) });
-        if (!group.done && reason !== 'end') {
+        if (!group.done && (reason === 'failure' || reason !== 'end' && !group.escape && !group.closing)) {
             group.escape = { part: p, reason, signal: p.escape, failure: p.failure, at: p.at };
-            this.halt(group, reason === 'failure');
+            // PAR-R07: a leave or return while a presented message is being looked at takes effect when every flow it was
+            // presented to has looked, so that each of them reacts; a failure ends every part at once.
+            const looking = reason !== 'failure' ? this.shared.find(x => x.root === this.rootOf(p) && x.waiting.size) : undefined;
+            if (looking) {
+                group.deferred = true;
+                (looking.deferred ??= []).push(group);
+            }
+            else
+                this.halt(group, reason === 'failure');
         }
         else if (!group.done && !group.live.size)
             group.done = true;
@@ -2088,9 +2126,10 @@ class Interpreter {
                 this.halt(g, failed);
             exits.push(...(failed ? [] : g.exits));
             g.exits = [];
+            this.log('join', this.label(p), { activation: p.id, source: this.source(g.node), reason: 'halted' });
         };
-        if (p.group && !p.group.level)
-            inner(p.group);
+        for (const g of (p.groups ?? []).filter(x => !x.level))
+            inner(g);
         for (const l of [...(p.flow?.levels ?? [])].reverse()) {
             inner(l.group);
             if (!failed && local)
@@ -2141,8 +2180,7 @@ class Interpreter {
             }
         }
         finally {
-            if (f.group === group)
-                f.group = undefined;
+            f.groups = f.groups?.filter(x => x !== group);
         }
         return yield* this.endGroup(group, f);
     }
@@ -2163,6 +2201,8 @@ class Interpreter {
     private *runExits(group: Group, f: Frame): Iterator {
         while (group.exits.length) {
             const { frame, action, local } = group.exits.shift()!;
+            // A wait or request in it is recorded as the owner's, which runs it, at the on exit action (PAR-T02).
+            f.at = action;
             yield* this.block(action.body, frame, local);
             // Their writes belong to the owner's segment (SIF-R07).
             for (const [c, names] of frame.dirty ?? []) {
@@ -2180,8 +2220,7 @@ class Interpreter {
     private *closeGroup(l: FlowLevel, f: Frame): Iterator {
         const group = l.group!, reason = group.escape?.reason ?? (group.done ? 'end' : 'left');
         l.group = undefined;
-        if (f.group === group)
-            f.group = undefined;
+        f.groups = f.groups?.filter(x => x !== group);
         if (!group.done)
             this.halt(group, false);
         const escape = group.escape;
@@ -2200,8 +2239,7 @@ class Interpreter {
             return { node: e.signal.node, level };
         if (e) {
             levels[level].group = undefined;
-            if (f.group === group)
-                f.group = undefined;
+            f.groups = f.groups?.filter(x => x !== group);
             yield* this.endGroup(group, f);
         }
         return { node: undefined, level };
@@ -2226,6 +2264,27 @@ class Interpreter {
             this.keepQueued(shared.input);
         else if (!shared.worked)
             this.log('discardInput', shared.key, { activation: this.rootOf(f).id, source: shared.input.origin ?? this.source(shared.leaf), reason: 'noEnabledTransition' });
+        // The first leave taken while the message was looked at now takes effect (PAR-R07): a state's own leave that came
+        // first goes on and the leaves of parts after it are dropped; otherwise the first part's leave ends every part.
+        if (shared.holders?.length) {
+            for (const g of shared.deferred ?? [])
+                if (!g.done) {
+                    g.escape = undefined;
+                    g.deferred = false;
+                }
+            shared.holders.forEach(h => this.resume(h));
+        }
+        else
+            for (const g of shared.deferred ?? [])
+                this.at(this.time, 3, () => {
+                    if (g.done)
+                        return;
+                    g.deferred = false;
+                    this.halt(g, false);
+                    this.deliver(g);
+                    this.unlock(g.owner);
+                    this.leaveCore(g.owner);
+                });
     }
     private waitsInState(x: Frame): boolean {
         const w = x.waiting;
@@ -2351,9 +2410,16 @@ class Interpreter {
     private wakeable(c: Component, writer?: Frame): Frame[] {
         const out: Frame[] = [];
         for (const g of this.frames)
-            if (g !== writer && !g.done && g.c === c && !g.script && g.flow && this.relooks(g))
+            if (g !== writer && !g.done && g.c === c && !g.script && g.flow && this.relooks(g) && !this.forkedInFlow(writer, g))
                 out.push(g);
         return out;
+    }
+    /** Whether writer is a part, at any depth, of a parallel that g forked in its flow (not as a state's parts): its writes are g's own. */
+    private forkedInFlow(writer: Frame | undefined, g: Frame): boolean {
+        for (let w = writer; w?.part; w = w.part.group.owner)
+            if (!w.part.group.level && w.part.group.owner === g)
+                return true;
+        return false;
     }
     /** Wakes g now when its state waits (a look with no message), or remembers the wake while it is busy (SIF-R07). */
     private wakeOrPend(g: Frame, why: WakeCause): void {
@@ -2583,7 +2649,7 @@ class Interpreter {
                 continue;
             // An activation with parts: its flows take their input together (PAR-R07).
             const root = this.rootOf(f);
-            if (root !== f || root.group && !root.group.done) {
+            if (root !== f || root.groups?.some(x => !x.done)) {
                 if (!trees.has(root)) {
                     trees.add(root);
                     this.consumeTree(root);

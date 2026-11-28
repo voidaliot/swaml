@@ -393,3 +393,102 @@ test('PAR-G01 a half-typed parallel is a syntax error; validation, projection an
         assert.throws(() => formatDocument(p.doc), /Fix syntax errors before formatting./u, 'a document with syntax errors is not formatted');
     }
 });
+
+// ---------------------------------------------------------------- adversarial review (review findings 1 to 8)
+
+test('review 1: a parallel in an operation called from a look keeps the state\'s own parts receiving their input', async () => {
+    const control = `run() {
+  state s {
+    on receive p.k() { helper(); }
+    parallel {
+      state a { on receive p.n() { x = x + 1; } }
+    } {
+      state b { on receive p.n() { y = y + 1; } after 5ms exit; }
+    }
+  }
+}`;
+    const { store, trace } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'publish p.n(); wait 1ms; publish p.k(); wait 1ms; publish p.n(); wait 1ms; publish p.n();');
+    assert.deepEqual([store.x, store.y, store.z], [3, 3, 11]);
+    assert.equal(trace.filter(o => o.kind === 'discardInput').length, 0);
+});
+
+test('review 2: writes of a parallel that a state\'s own statement runs are its own writes and do not wake it again', async () => {
+    const control = `run() {
+  state s {
+    if (x > 0) { helper(); }
+    parallel {
+      state a { after 2ms { x = 1; } on receive p.n() exit; }
+    } {
+      state b { after 5ms exit; }
+    }
+  }
+}`;
+    const { store, r } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'wait 3ms; publish p.n();');
+    assert.notEqual(r.status, 'violation');
+    assert.deepEqual([store.x, store.z], [1, 11]);
+});
+
+test('review 3: a part starts with a copy of the locals around the parallel; a later write of the state is not seen by it', async () => {
+    const control = `run() {
+  var mode: uint = 0;
+  mode = 1;
+  state s {
+    on receive p.k() exit;
+    parallel { state a { on receive p.n() { x = mode; } } } { state b { on receive p.n() { y = mode + 1; } } }
+  }
+  mode = 7;
+  z = mode;
+}`;
+    const { store } = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k();');
+    assert.deepEqual([store.x, store.y, store.z], [1, 2, 7]);
+});
+
+test('review 4: every flow a message is presented to reacts, also when one of them leaves first; the first leave is then taken', async () => {
+    const control = `run() {
+  state g {
+    on receive p.n() { z = z + 1; }
+    state h {
+      on receive p.n() { x = x + 1; }
+      parallel { state a { on receive p.n() to q; } } { state b { on receive p.n() { y = y + 1; } } }
+    }
+    state q { on receive p.k() exit; }
+  }
+}`;
+    const { store, r, trace } = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k();');
+    assert.deepEqual([store.x, store.y, store.z], [1, 1, 1]);
+    assert.equal(r.machines['c.run'].live, false);
+    assert.deepEqual(of(trace, 'join').map(o => o.reason), ['leave']);
+    // The state that holds the parts leaves first: its leave is taken, a part's later leave is dropped, and every part still reacts.
+    const first = `run() {
+  state h {
+    on receive p.n() to t;
+    parallel { state a { on receive p.n() { x = x + 1; } } } { state b { on receive p.n() { y = y + 1; to u; } } }
+  }
+  state u { on entry { z = 9; } on receive p.k() exit; }
+  state t { on entry { z = z + 1; } on receive p.k() exit; }
+}`;
+    const taken = await drive(machine(first), 'publish p.n(); wait 1ms; publish p.k();');
+    assert.deepEqual([taken.store.x, taken.store.y, taken.store.z], [1, 1, 1]);
+});
+
+test('review 5, 7, 8: a stay at a presented message is recorded; a nested parallel ended by an outer leave records its join; a part in its plain flow is listed', async () => {
+    const control = `run() {
+  state s {
+    on receive p.n() { x = x + 1; }
+    on receive p.k() exit;
+    parallel {
+      state a { parallel { state a1 { on receive p.m(v) exit; } } { state a2 { on receive p.m(v) exit; } } }
+    } {
+      wait 2ms;
+      state b { on receive p.m(v) exit; }
+    }
+  }
+}`;
+    const p = await parseSample(sampleModel(machine(control), 'publish p.n(); wait 3ms; publish p.k();'));
+    assert.deepEqual(p.errors.map(e => e.message), []);
+    const early = simulate([p.model], 'Par', { untilNs: 1e6 });
+    assert.deepEqual(Object.values(early.machines['c.run'].parts!).sort(), ['', 'a', 'a1', 'a2']);
+    const r = simulate([p.model], 'Par', { untilNs: 1e7 });
+    assert.ok(r.trace.some(o => o.kind === 'state' && o.stay && o.state === 's'));
+    assert.deepEqual(r.trace.filter(o => o.kind === 'join').map(o => o.reason), ['halted', 'left']);
+});
