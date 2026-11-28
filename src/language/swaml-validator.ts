@@ -1774,7 +1774,15 @@ export class SwamlValidator {
         else if (!e.redefines && inherited && inherited === find(base) && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
             // ADD-D03 (owner decision): the entry is ignored, the inherited one stays; differences are named, never dropped silently.
             // Bindings are compared by position, so on receive p.m(w) f(w) is the same as on receive p.m(v) f(v) (round 3).
-            const declared = container(inherited), text = (x: a.Expression | undefined, of: a.ScheduleEntry) => x ? of.bindings.reduce((t, b, i) => t.replace(new RegExp(`(?<![\\w'])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w'])`, 'gu'), `#${i}`), displayText(x, MESSAGE_SPELLING)) : '';
+            const declared = container(inherited), text = (x: a.Expression | undefined, of: a.ScheduleEntry) => {
+                if (!x?.$cstNode)
+                    return '';
+                // Tokens, with the first name of a reference to a binding written as its position (quoted names included).
+                return CstUtils.flattenCst(x.$cstNode).filter(l => !l.hidden).map(l => {
+                    const ref = l.astNode, name = l.text.startsWith("'") ? decodeQuotedName(l.text) : l.text, at = of.bindings.indexOf(name);
+                    return at >= 0 && a.isReferenceExpression(ref) && ref.$cstNode && CstUtils.flattenCst(ref.$cstNode).find(t => !t.hidden) === l && ref.path.split('.')[0] === name ? `#${at}` : name;
+                }).join(' ');
+            };
             const deadline = (x: a.ScheduleEntry) => x.deadline ? String(nanos(x.deadline)) : text(x.deadlineValue, x);
             const differs = [
                 e.args.length !== inherited.args.length || e.args.some((x, i) => text(x, e) !== text(inherited.args[i], inherited)) ? 'arguments' : '',
@@ -1783,7 +1791,11 @@ export class SwamlValidator {
                 e.concurrent !== inherited.concurrent ? 'concurrent flag' : ''].filter(Boolean);
             const list = differs.length > 1 ? `${differs.slice(0, -1).join(', ')} and ${differs.at(-1)}` : differs[0];
             const doc = AstUtils.getDocument(e);
-            this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 || differs[0] === 'arguments' ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
+            // The redefines fix is offered only where the rules the ignored entry skips cannot apply: a concurrent or call entry,
+            // a computed deadline or an operation with states would be checked anew once written redefines (round 4).
+            const op = members(c).filter(isExecutable).find(x => x.name === e.operation);
+            const safe = !e.concurrent && e.kind !== 'call' && !e.deadlineValue && !(op && isStateful(op));
+            this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 || differs[0] === 'arguments' ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: safe ? [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }] : undefined, related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
         }
     }
     /** The usage a `redefines component` usage replaces: the member of that name in its owner's base, if any. */

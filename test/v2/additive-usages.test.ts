@@ -649,3 +649,14 @@ test('review round 3: deep additions in long specialization chains stay fast wit
     await valid(s);
     assert.ok(performance.now() - start < 8000, `took ${performance.now() - start} ms`);
 });
+
+test('review round 4: quoted bindings compare by position; the redefines fix is withheld for entries that meet further rules once they replace', async () => {
+    const recv = await parse(`package R { port def Cmd { requires event go(v: uint, u: uint); } component def P { attribute n: uint = 0; reversed port cmd: Cmd; operation take(v: uint) { n = v; } schedule { on receive cmd.go(w, u) take(w); } } component def D { component p: P; } component d: D { component p { schedule { on receive cmd.go('my v', u) take('my v'); } } } }`);
+    assert.deepEqual(recv.warnings.filter(w => w.code === 'SW2023').map(w => (w.data as { differences: string[] }).differences), [[]]);
+    const conc = await parse(`package C { component def P { attribute n: uint = 0; operation f() { n = n + 1; } schedule { on every 5ms f(); } } component def D { component p: P; } component d: D { component p { schedule { on every 5ms f() concurrent; } } } }`);
+    const w = conc.warnings.find(x => x.code === 'SW2023')!;
+    const data = w.data as { suggestedEdits?: unknown; alternativeEdits: unknown[]; differences: string[] };
+    assert.equal(data.suggestedEdits, undefined);
+    assert.equal(data.alternativeEdits.length, 1);
+    assert.deepEqual(data.differences, ['concurrent flag']);
+});

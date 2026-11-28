@@ -49,4 +49,5 @@ The published 3.1 and older references, PDFs, manifests, checksums, figures, not
 
 - An addition cannot address one element of a family, and a deeper part is reached only by nesting, not by a dotted path.
 - A second input owner added by an addition is reported, as in 3.1, at the inherited port, which may be in the definition.
+- The reachability behind SW2022 takes one pass over an operation per chained `to`, so an operation with hundreds of states that jump to each other in a chain takes noticeable time (800 in a ring about 4 s); realistic sizes take milliseconds. Statements after a parallel or a loop that contains a stuck state are not reported (conservative).
 - No warning compares an added unguarded entry with an inherited guarded entry of the same operation; both are shown by the provenance.
