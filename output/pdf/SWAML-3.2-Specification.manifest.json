@@ -11,7 +11,7 @@
     {
       "path": "docs/LANGUAGE_SPECIFICATION.md",
       "attachmentName": "docs__LANGUAGE_SPECIFICATION.md",
-      "sha256": "ba5ba072f50bb8e1741566be7d9b6d2f705660ae3e09575cadfb773301d363be"
+      "sha256": "f3612a1954e0b8e349f2bba3016617e1189c768b56ae78c1469f41f0f159158b"
     },
     {
       "path": "docs/spec/01-structure-and-types.md",
@@ -71,7 +71,7 @@
     {
       "path": "docs/RELEASE_3_2.md",
       "attachmentName": "docs__RELEASE_3_2.md",
-      "sha256": "4d6cb5522c5c7600b842d93fd87ba2f1989a09ca84a744b51a5df4c4de3c61dc"
+      "sha256": "8a9ca6ede8e5a0cadb274c27348f0d528c1877b3c1fa5acb44ec2f8db68915be"
     },
     {
       "path": "docs/MIGRATION_3_0.md",
@@ -91,7 +91,7 @@
     {
       "path": "docs/AI_GUIDE.md",
       "attachmentName": "docs__AI_GUIDE.md",
-      "sha256": "681a1aa9aa0dd1c703fe5bb7a902bab0a2efe3f6da2e51607ccac56fb673bdb5"
+      "sha256": "213e467fb6f0cca04a132a68f5a4558832ed4b3b310014671ef998de302aa26f"
     },
     {
       "path": "docs/ARCHITECTURE_PATTERNS.md",
@@ -191,7 +191,7 @@
     {
       "path": "docs/decisions/0028-additive-usages.md",
       "attachmentName": "docs__decisions__0028-additive-usages.md",
-      "sha256": "6d56b82fdc3d3f51d4de90001a20f6d0f383adfe5c644de34141bcaabdf7fce3"
+      "sha256": "9d26451b1ca14158eb4187674eab278a3d67a733feeb7071529e5afce91efa3d"
     },
     {
       "path": "src/language/swaml.langium",
@@ -546,7 +546,7 @@
     {
       "path": "docs/SWAML-3.2-Reference.md",
       "attachmentName": "docs__SWAML-3.2-Reference.md",
-      "sha256": "fb7e66eb40c34dce8a80fef4ee804722b674a69b63d518b8ea9cadc2540df6cb"
+      "sha256": "79945513124c7d53cc736cf43631390a22b19840124f06a894c12a50e3b68801"
     },
     {
       "path": "spec/standard.json",
@@ -1339,8 +1339,8 @@
       "sha256": "78a333fa3e0968847ae770f206d7f5f5bd36a0dc8201ef4d657e1b6d3884c371"
     }
   ],
-  "sourceBaseCommit": "75979a2f4112fb2e71cca24d51aeffd8cfab9a4e",
-  "sourceBundleSha256": "b3c8f398130731b16128f1feb6cf0256f585d3155e7a7bfb60c3e79dcab6b96a",
+  "sourceBaseCommit": "93bdc3fe26ae979153aa70534afa1645333b1567",
+  "sourceBundleSha256": "f1a29415fbf77aebf53f22d94425aedc06dbdfc9adc21c87cea825fcce015a36",
   "dependencies": {
     "reportlab": "4.4.9",
     "mistune": "3.4.0",
@@ -1349,5 +1349,5 @@
     "Pillow": "13.0.0"
   },
   "python": "3.14.4",
-  "pdfSha256": "44fa7673e384a323c35ac7ffcfb063993ae49101c86c714956e5d50f7c7bff89"
+  "pdfSha256": "476e9b15ca7304781a48aec2f20746ac504335ab30ea0a48c5cc986a9bb595a4"
 }
