@@ -1,6 +1,6 @@
-# AI authoring with swa.ml 3.1
+# AI authoring with swa.ml 3.2
 
-Treat swa.ml as typed source that must be validated, rather than prose to approximate. Start with [the usage guide](USER_GUIDE.md), inspect a relevant [complete example](../examples/), and read the affected normative chapter. Pin parser 3.1 and the exact package revision. Use the portable repository skills [swaml-author](../skills/swaml-author/SKILL.md) and [swaml-validate](../skills/swaml-validate/SKILL.md); they are versioned with the language and may be installed in the user's agent skill directory. They do not authorize publication or external messages.
+Treat swa.ml as typed source that must be validated, rather than prose to approximate. Start with [the usage guide](USER_GUIDE.md), inspect a relevant [complete example](../examples/), and read the affected normative chapter. Pin parser 3.2 and the exact package revision. Use the portable repository skills [swaml-author](../skills/swaml-author/SKILL.md) and [swaml-validate](../skills/swaml-validate/SKILL.md); they are versioned with the language and may be installed in the user's agent skill directory. They do not authorize publication or external messages.
 
 ## Build a model from intent
 
@@ -15,6 +15,8 @@ Write behaviour that waits as states in the flow ([usage guide](USER_GUIDE.md#mo
 For work that runs at the same time, write `parallel { … } { … }` (3.1, [chapter 3.6](spec/03-behavior.md#parallel-31)): in the flow it waits for every part, last in a state's braces it holds the state's parts, forked once. Write each part's locals in that part and share values through attributes; a part never assigns a local declared outside it, never jumps into another part, and its leave out of the parallel ends every part. Do not write a parallel in `on entry`, `on exit`, an event line, a periodic machine, an interrupt region or a case script.
 
 Multiplicity is literal and paths are indexed explicitly. Deployment targets are platform Node occurrences. Requirements express intent. A case without statements records intent; a case with statements drives its primary subject through normal operation calls or associated interface-only actor ports and runs with swaml test, as bounded evidence rather than proof. A package is a closed context: declare top-level component occurrences, join their ports with package connections, connect (customer.panel, atm.panel);, and write use case Name of subject { … } or test Name of subject { … } as package members, where the subject is a top-level occurrence of the same package. Write script-driven external systems and stubs as interface-only components (ports only) and associate them with associate customer to Name;. Script endpoints use occurrence.port.member, and on call bank.link.authorize(amount) { return true; } answers a stub request. Private reads and direct helper calls on parts/peers remain test-only; a normal primary-subject call works in either case kind. Claims are package links: satisfy Requirement by design; and verify Requirement by Test;. Quote names that contain spaces, letters outside ASCII or reserved words, such as 'Withdraw cash'; from 3.0, view, state, in and out are contextual and need no quotes. One associate statement may list occurrences and cases, associate truck, van to 'A', 'B';, which associates every pair; never repeat a pair. Select a value with the whole-expression conditional x = if (c) a else b;, parenthesized as an operand, never as a statement. View definitions select existing identities, with geometry separate.
+
+To add to a part a definition already has (3.2, [chapter 1.2](spec/01-structure-and-types.md#additive-usages-32)), write the part's name again inside the instance, without a type and without `redefines`, and write only what is new; nest for deeper parts. Write `redefines` only to replace an inherited member or entry on purpose: a member with an inherited name is an error without it, and so is an entry with an inherited entry's trigger and operation.
 
 ## Validate–fix loop
 
@@ -36,7 +38,7 @@ Run a bounded simulation only after validation. Choose the run target: a package
 | SW2000 | Fix the first syntax error; a 2.2 state machine is rewritten with swaml migrate |
 | SW2001 | Load/import the correct package, disambiguate a name, remove shadowing |
 | SW2002 | Correct explicit types, record shape, fallback/result or array bounds |
-| SW2003 | Add explicit redefines only for a real compatible inherited member; break cycles |
+| SW2003 | Add explicit redefines only for a real compatible inherited member; to add to an inherited part, write it again without a type and without redefines (3.2); break cycles |
 | SW2004/2005 | Repair member direction/type/route/closure, emission provenance or exclusive input owner |
 | SW2006 | Correct nested scope, return/out use, effects or whole-expression suspension |
 | SW2007/2008 | Repair schedule identity/signature/after graph, or the operation with states (one start/every entry, no parameters, never called) and where `exit;`/`to s;` stand |

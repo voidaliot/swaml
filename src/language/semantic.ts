@@ -31,27 +31,153 @@ export function resolve(n: AstNode, name: string, models: readonly a.Model[]): a
     const matches = models.flatMap(m => m.packages.flatMap(p => p.elements.filter(e => name.includes('::') ? `${p.name}::${e.name}` === name : e.name === name && (p === pkg || pkg?.imports.some(i => i.namespace === p.name)))));
     return matches.length === 1 ? matches[0] : undefined;
 }
+/**
+ * The structure c inherits its members and schedule from: the specialized definition of a definition; for a usage, the
+ * inherited part it adds to when it is an addition (3.2, ADD-S01), otherwise its definition. Every inheritance walk
+ * (members, schedule, the base chain of a rule) goes through here, so an addition inherits exactly as a usage of its part.
+ */
+export function structureBase(c: Structure): Structure | undefined {
+    if (a.isComponentDef(c))
+        return c.specializes?.ref;
+    return additionTarget(c) ?? c.definition?.ref;
+}
+/** The bases of c, nearest first (structureBase repeated), stopping before a cycle. */
+export function baseChain(c: Structure): Structure[] {
+    const out: Structure[] = [], seen = new Set<Structure>([c]);
+    for (let b = structureBase(c); b && !seen.has(b); b = structureBase(b)) {
+        seen.add(b);
+        out.push(b);
+    }
+    return out;
+}
+/**
+ * The member named name that c inherits: the declaration of its nearest base that declares one (the member that
+ * members(base) holds under that name), or undefined.
+ */
+export function inheritedMember(c: Structure, name: string): a.ComponentMember | undefined {
+    for (const b of baseChain(c)) {
+        const m = b.members.find(x => !a.isSchedule(x) && (x as Node).name === name);
+        if (m)
+            return m;
+    }
+    return undefined;
+}
+const additionsInProgress = new Set<a.ComponentUsage>();
+/**
+ * The inherited part an addition adds to (3.2, ADD-S01): a child usage written without redefines, in a definition or
+ * usage whose base already has a part of that name, that either names no definition or repeats the inherited part's
+ * effective definition and multiplicity exactly (ADD-S02). It is the same occurrence as that part with more members:
+ * everything the part has stays, and what the addition writes comes on top. Any other child usage, every usage in
+ * 3.1 sources included, is no addition (none of them parse to one without an error, ADD-C01), so they keep their
+ * 3.1 meaning.
+ */
+export function additionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
+    if (u.redefines || !u.name || additionsInProgress.has(u))
+        return undefined;
+    const holder = u.$container;
+    if (!a.isComponentDef(holder) && !a.isComponentUsage(holder))
+        return undefined;
+    additionsInProgress.add(u);
+    try {
+        const inherited = inheritedMember(holder, u.name);
+        if (!a.isComponentUsage(inherited) || inherited === u)
+            return undefined;
+        if (u.definition && (!u.definition.ref || u.definition.ref !== partDefinition(inherited) || u.size !== partSize(inherited)))
+            return undefined;
+        return inherited;
+    }
+    finally {
+        additionsInProgress.delete(u);
+    }
+}
+/** The effective definition of a part: the one it names, or for an addition that names none, its inherited part's (ADD-S02). */
+export function partDefinition(u: a.ComponentUsage): a.ComponentDef | undefined {
+    if (u.definition)
+        return u.definition.ref;
+    const target = additionTarget(u);
+    return target ? partDefinition(target) : undefined;
+}
+/** The effective multiplicity of a part: the one it writes, or for an addition that names no definition, its inherited part's (ADD-S05). */
+export function partSize(u: a.ComponentUsage): number | undefined {
+    if (u.definition)
+        return u.size;
+    const target = additionTarget(u);
+    return target ? partSize(target) : u.size;
+}
 export function members(c: Structure, seen = new Set<Structure>()): a.ComponentMember[] {
     if (seen.has(c))
         return [];
     seen.add(c);
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     const inherited = base ? members(base, seen) : [];
     const own = c.members.filter(x => !a.isSchedule(x));
     const names = new Set(own.filter(x => 'name' in x && x.name).map(x => (x as Node).name));
-    return [...inherited.filter(x => !('name' in x) || !names.has(x.name)), ...own];
+    // An addition stands where the part it adds to stands (ADD-R01), so adding to a part never reorders occurrences,
+    // initialization or releases; a redefinition, as in 3.1, comes after the inherited members.
+    const additions = new Map<string, a.ComponentUsage>();
+    if (inherited.length)
+        for (const x of own)
+            if (a.isComponentUsage(x) && !x.redefines && x.name && !additions.has(x.name) && inherited.some(y => a.isComponentUsage(y) && y.name === x.name) && additionTarget(x))
+                additions.set(x.name, x);
+    if (!additions.size)
+        return [...inherited.filter(x => !('name' in x) || !names.has(x.name)), ...own];
+    return [...inherited.flatMap(x => !('name' in x) || !names.has(x.name) ? [x] : additions.has((x as Node).name) ? [additions.get((x as Node).name)!] : []), ...own.filter(x => !a.isComponentUsage(x) || additions.get(x.name) !== x)];
 }
 /** The (trigger, operation) identity of a schedule entry, for inheritance replacement and duplicates (WP4-S07, WP4-M04). */
 export function entryKey(e: a.ScheduleEntry): string { return `${e.kind}:${triggerIdentity(e)}:${e.operation}`; }
+/**
+ * The effective schedule of c: the effective schedule of its base, then the entries c writes, in source order. An entry
+ * with the trigger identity of an inherited one replaces it in its place (a redefines entry, or in a specialization or
+ * a usage of a definition the 3.1 implicit replacement, WP4-S07); any other entry is added after the inherited ones
+ * (ADD-R02). Entries of a definition, of a part and of an instance therefore combine in the instance, base first.
+ */
 export function schedule(c: Structure, seen = new Set<Structure>()): a.ScheduleEntry[] {
     if (seen.has(c))
         return [];
     seen.add(c);
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     const out = new Map((base ? schedule(base, seen) : []).map(e => [entryKey(e), e]));
     for (const e of c.members.filter(a.isSchedule).flatMap(s => s.entries))
         out.set(entryKey(e), e);
     return [...out.values()];
+}
+/** What kind of structure declares a member (ADD-M01): a definition, an instance (a top-level occurrence), a part, or an addition to an inherited part. */
+export type OriginRole = 'definition' | 'instance' | 'part' | 'addition';
+/**
+ * Where an effective member or schedule entry comes from (3.2, ADD-M01): the structure that declares it, its identity
+ * (Package::Definition, Package::instance or Package::Owner.part, the spelling of identity()), its role, and whether
+ * it is written with redefines (or, for an entry of a specialization or typed usage, replaces an inherited entry
+ * implicitly as in 3.1), with the inherited member or entry it replaces in the structure it is read for.
+ */
+export type MemberOrigin = { structure: Structure; identity: string; role: OriginRole; redefines: boolean; replaces?: a.ComponentMember | a.ScheduleEntry };
+/** The role of a structure as a declarer of members (ADD-M01). */
+export function originRole(s: Structure): OriginRole {
+    if (a.isComponentDef(s))
+        return 'definition';
+    if (a.isPackage(s.$container))
+        return 'instance';
+    return additionTarget(s) ? 'addition' : 'part';
+}
+function origin(declared: Structure, redefines: boolean, replaces: a.ComponentMember | a.ScheduleEntry | undefined): MemberOrigin {
+    return { structure: declared, identity: identity(declared), role: originRole(declared), redefines, ...(replaces ? { replaces } : {}) };
+}
+/**
+ * The effective members of c with their provenance (ADD-M01), in the order of members(c): for each member the structure
+ * that writes it (c or one of its bases, baseChain). Tools use it to show where each member of a combined part comes from.
+ */
+export function memberOrigins(c: Structure): { member: a.ComponentMember; origin: MemberOrigin }[] {
+    return members(c).map(m => {
+        const declared = container(m) ?? c, name = (m as Node).name as string | undefined, redefines = !!(m as Node).redefines;
+        return { member: m, origin: origin(declared, redefines, redefines && name ? inheritedMember(declared, name) : undefined) };
+    });
+}
+/** The effective schedule of c with the provenance of every entry (ADD-M01), in the order of schedule(c). */
+export function scheduleOrigins(c: Structure): { entry: a.ScheduleEntry; origin: MemberOrigin }[] {
+    return schedule(c).map(e => {
+        const declared = container(e) ?? c, base = structureBase(declared), key = entryKey(e);
+        const replaces = base ? schedule(base).find(x => entryKey(x) === key) : undefined;
+        return { entry: e, origin: origin(declared, !!replaces, replaces) };
+    });
 }
 export function signature(op: Executable): a.Operation | undefined { return a.isOperation(op) ? op : op.definition.ref; }
 export function body(op: Executable): a.OperationBody | undefined { return op.body ?? signature(op)?.body; }
@@ -473,7 +599,8 @@ export function endpoint(c: Structure, path: string): {
     if (parts.length === 2) {
         const match = /^(.+?)(?:\[(\d+)\])?$/.exec(parts[0]);
         const child = match && members(c).filter(a.isComponentUsage).find(x => x.name === match[1]);
-        if (!child || (child.size !== undefined ? match![2] === undefined || Number(match![2]) >= child.size : match![2] !== undefined))
+        const size = child ? partSize(child) : undefined;
+        if (!child || (size !== undefined ? match![2] === undefined || Number(match![2]) >= size : match![2] !== undefined))
             return undefined;
         structure = child;
     }
@@ -780,9 +907,9 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
     }
 }
 export const OCCURRENCE_LIMIT = 10000;
-export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number { const def = a.isComponentUsage(c) ? c.definition?.ref ?? c : c; if (seen.has(def))
+export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number { const def = a.isComponentUsage(c) ? partDefinition(c) ?? c : c; if (seen.has(def))
     return 0; let count = 1; for (const child of members(c).filter(a.isComponentUsage)) {
-    count += (child.size ?? 1) * occurrenceCount(child, new Set([...seen, def]));
+    count += (partSize(child) ?? 1) * occurrenceCount(child, new Set([...seen, def]));
     if (count > OCCURRENCE_LIMIT || !Number.isSafeInteger(count))
         return OCCURRENCE_LIMIT + 1;
 } return count; }
@@ -795,19 +922,21 @@ export type Occurrence = {
 export function occurrences(root: Structure, prefix = root.name, seen = new Set<Structure>()): Occurrence[] {
     if (!seen.size && occurrenceCount(root) > OCCURRENCE_LIMIT)
         throw new Error('Reference occurrence limit exceeded');
-    const def = a.isComponentUsage(root) ? root.definition?.ref ?? root : root;
+    const def = a.isComponentUsage(root) ? partDefinition(root) ?? root : root;
     if (seen.has(def))
         return [];
     const out: Occurrence[] = [{ path: prefix, structure: root, definition: def }];
     const next = new Set([...seen, def]);
-    for (const ch of members(root).filter(a.isComponentUsage))
-        for (let i = 0; i < (ch.size ?? 1); i++) {
-            const path = `${prefix}.${ch.name}${ch.size !== undefined ? `[${i}]` : ''}`;
+    for (const ch of members(root).filter(a.isComponentUsage)) {
+        const size = partSize(ch);
+        for (let i = 0; i < (size ?? 1); i++) {
+            const path = `${prefix}.${ch.name}${size !== undefined ? `[${i}]` : ''}`;
             const children = occurrences(ch, path, next);
             if (children[0])
                 children[0].parent = prefix;
             out.push(...children);
         }
+    }
     return out;
 }
 export function isNode(c: Structure, seen = new Set<Structure>()): boolean {
@@ -816,7 +945,7 @@ export function isNode(c: Structure, seen = new Set<Structure>()): boolean {
     seen.add(c);
     if (identity(c) === 'Swaml::Platform::Node')
         return true;
-    const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
+    const base = structureBase(c);
     return !!base && isNode(base, seen);
 }
 
@@ -891,7 +1020,8 @@ export function designComponent(p: a.Package, path: string): Structure | undefin
     let current: Structure | undefined = p.elements.find((e): e is Structure => (a.isComponentDef(e) || a.isComponentUsage(e)) && e.name === head);
     for (const part of tail) {
         const match = /^(.+?)(?:\[(\d+)\])?$/.exec(part)!, child: a.ComponentUsage | undefined = current && members(current).filter(a.isComponentUsage).find(x => x.name === match[1]);
-        if (!child || match[2] !== undefined && (child.size === undefined || Number(match[2]) >= child.size))
+        const size = child ? partSize(child) : undefined;
+        if (!child || match[2] !== undefined && (size === undefined || Number(match[2]) >= size))
             return undefined;
         current = child;
     }
@@ -1049,7 +1179,7 @@ export function testCanAccess(s: a.Scenario, path: string): boolean {
     for (const part of parts) {
         // A part of a multiplicity family is named with its literal index, as in twins[0] (WP1-S06).
         const [, name, index] = /^(.*?)(?:\[(\d+)\])?$/.exec(part)!;
-        current = current && members(current).filter(a.isComponentUsage).find(child => child.name === name && (index === undefined ? child.size === undefined : child.size !== undefined && Number(index) < child.size));
+        current = current && members(current).filter(a.isComponentUsage).find(child => child.name === name && (index === undefined ? partSize(child) === undefined : partSize(child) !== undefined && Number(index) < partSize(child)!));
         if (!current)
             return false;
     }
@@ -1185,7 +1315,8 @@ export function walkParts(start: Structure, path: string, steps: readonly Step[]
         if (!child)
             break;
         const next = steps[i + 1];
-        if (child.size === undefined) {
+        const size = partSize(child);
+        if (size === undefined) {
             if (next && next.index !== undefined)
                 return { structure, path: at, next: i, problem: { problem: 'single', child, index: next.index, path: at + '.' + child.name } };
             at += '.' + child.name;
@@ -1197,7 +1328,7 @@ export function walkParts(start: Structure, path: string, steps: readonly Step[]
             const n = literalIndex(next.index);
             if (n === undefined)
                 return { structure, path: at, next: i, problem: { problem: 'literal', child, index: next.index, path: at + '.' + child.name } };
-            if (!Number.isSafeInteger(n) || n < 0 || n >= child.size)
+            if (!Number.isSafeInteger(n) || n < 0 || n >= size)
                 return { structure, path: at, next: i, problem: { problem: 'range', child, index: next.index, path: at + '.' + child.name } };
             at += `.${child.name}[${n}]`;
             i += 2;

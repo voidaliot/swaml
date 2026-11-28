@@ -1,8 +1,8 @@
-# swa.ml 3.1 usage guide
+# swa.ml 3.2 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.1, the 3.0 language with `parallel`. For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.1 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 3.2, the unreleased candidate after 3.1: the 3.0 language with `parallel` (3.1) and additive usages (3.2). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.1 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
 
 ## A first model
 
@@ -51,6 +51,32 @@ package ReuseGuide {
 ```
 
 left starts with its own count at 10, then reaches 11. right and every bank index reach 1 independently. A usage body adds members or explicitly redefines an inherited whole member. Single specializes inheritance follows the same rule. Definition identity is shared; occurrence state is separate. Use bank[0] in connector/deployment/view paths. Port arrays and connector loops are absent.
+
+## Add to an inherited part
+
+From 3.2, writing an inherited part again without `redefines` adds to it: what you write comes on top of everything the part has, and nothing is dropped. Write the part's name without a type inside the instance (or a specialising definition); nest for deeper parts.
+
+```swaml
+package AddGuide {
+  component def Lamp {
+    attribute level: uint = 0;
+    operation dim() { level = level + 1; }
+    schedule { on every 10ms dim(); }
+  }
+  component def Room {
+    component lamp: Lamp;
+  }
+  component room: Room {
+    component lamp {
+      attribute checks: uint = 0;
+      operation check() { dim(); checks = checks + 1; }
+      schedule { on every 20ms check(); }
+    }
+  }
+}
+```
+
+`room.lamp` keeps `dim` and its 10 ms entry and gains `check` and its 20 ms entry; `check` calls the inherited `dim`. A member whose name the part already has needs `redefines` (`Inherited member dim needs redefines: …`, with a quick fix that inserts it), and so does an entry with the trigger and operation of an inherited one: `redefines on every 10ms dim() deadline 2ms;` replaces it. Another type needs `redefines component lamp: OtherLamp`, the 3.1 part redefinition, which replaces the part. The [door self test](../examples/62-door-self-test.swaml), [combined schedule](../examples/63-combined-schedule.swaml), [redefined in an addition](../examples/64-redefined-in-addition.swaml) and [deeper addition](../examples/65-deeper-addition.swaml) examples show each rule with cases ([chapter 1.2](spec/01-structure-and-types.md#additive-usages-32)).
 
 ## Choose the value's lifetime
 

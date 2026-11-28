@@ -1,0 +1,16 @@
+package AddedSameName {
+  /** Rejected (swa.ml 3.2, ADD-D01): the instance adds an operation named like one its part already has. Writing redefines before it replaces the inherited one instead. */
+  component def Driver {
+    operation dim() {
+    }
+  }
+  component def Lamp {
+    component driver: Driver;
+  }
+  component lamp: Lamp {
+    component driver {
+      operation dim() {
+      }
+    }
+  }
+}

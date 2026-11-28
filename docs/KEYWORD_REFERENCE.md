@@ -1,4 +1,4 @@
-# swa.ml 3.1 keyword reference
+# swa.ml 3.2 keyword reference
 
 Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 20 contextual words remain legal names outside their positions. call appears in the on call schedule trigger and in on call branches of case scripts.
 
@@ -462,9 +462,9 @@ Used in seven library view definitions; see its grammar contexts and normative c
 
 ## Keyword: redefines
 
-Used in component definitions and usages; see its grammar contexts and normative constraints.
+Replaces an inherited member: an attribute, port, operation, connect or part (the 3.1 part redefinition, which may change its type), and from 3.2 a schedule entry with the same trigger and operation. Without it, a part written again adds to the inherited part (3.2, ADD-S01) and an inherited name is an error (chapter 1.2).
 
-**Context:** Component definitions and usages. **Grammar:** ComponentUsage, Attribute, PortUsage, Connect, Operation, OperationUsage. **Name use:** reserved.
+**Context:** Component definitions and usages. **Grammar:** ComponentUsage, Attribute, PortUsage, Connect, Operation, OperationUsage, ScheduleEntry. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 

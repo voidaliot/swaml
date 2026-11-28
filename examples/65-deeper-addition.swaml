@@ -1,0 +1,36 @@
+package DeeperAddition {
+  /** Adding to a part two levels down (swa.ml 3.2). A seat has a heater with a family of two heating mats. The instance driverSeat writes the parts again, each inside the other: heater, then mats, and adds a heat check to every mat. The addition reaches the mats by nesting, never by a dotted path, and adds to each of them, each with its own store. */
+  component def Mat {
+    attribute heat: uint = 0;
+    operation warm() {
+      heat = heat + 1;
+    }
+    schedule {
+      on every 10ms warm();
+    }
+  }
+  component def Heater {
+    component mats: Mat[2];
+  }
+  component def Seat {
+    component heater: Heater;
+  }
+  component driverSeat: Seat {
+    component heater {
+      component mats {
+        attribute hot: bool = false;
+        operation checkHeat() {
+          hot = heat >= 3;
+        }
+        schedule {
+          on every 10ms checkHeat();
+        }
+      }
+    }
+  }
+  test 'Every mat checks its heat' of driverSeat {
+    /** By 35 ms each mat has warmed three times, and its check ran after the warm entry of the same instant. */
+    wait 35ms;
+    assert driverSeat.heater.mats[0].hot and driverSeat.heater.mats[1].hot and driverSeat.heater.mats[1].heat == 3;
+  }
+}

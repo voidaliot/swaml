@@ -12,6 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
+import { statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -46,12 +47,12 @@ export class SwamlValidator {
     private staleLimitReported = false;
     /** Errors reported so far, so that a rule can tell whether a node it checks already has one (WP5-D08). */
     private errorCount = 0;
-    private report(n: AstNode, code: string, message: string, warning = false, extra: { range?: Range; edits?: { range: Range; newText: string }[]; declaration?: AstNode; related?: AstNode[] } = {}): void { if (!warning) this.errorCount++; const declarationDoc=AstUtils.getDocument(n),currentDoc=AstUtils.getDocument(this.currentModel),foreign=declarationDoc!==currentDoc;
+    private report(n: AstNode, code: string, message: string, warning = false, extra: { range?: Range; edits?: { range: Range; newText: string }[]; declaration?: AstNode; related?: AstNode[]; data?: Record<string, unknown> } = {}): void { if (!warning) this.errorCount++; const declarationDoc=AstUtils.getDocument(n),currentDoc=AstUtils.getDocument(this.currentModel),foreign=declarationDoc!==currentDoc;
         // Inherited members are checked for their definition and every usage; report each finding once.
         const reportKey=[code,message,declarationDoc.uri.toString(),JSON.stringify(extra.range??n.$cstNode?.range)].join('|');if(this.reported.has(reportKey))return;this.reported.add(reportKey);
         const declarationOwner=owner(n,(x):x is Structure=>a.isComponentDef(x)||a.isComponentUsage(x));
         const primary=foreign?this.currentModel.packages.flatMap(p=>p.elements.filter(a.isComponentUsage)).find(root=>occurrenceCount(root)<=OCCURRENCE_LIMIT&&occurrences(root).some(o=>o.structure===declarationOwner||o.definition===declarationOwner))??this.currentModel.packages[0]??this.currentModel:n;
-        this.accept(warning ? 'warning' : 'error', message, { node: primary, ...(extra.range&&!foreign?{range:extra.range}:{}), code, relatedInformation:foreign?[{location:{uri:declarationDoc.uri.toString(),range:n.$cstNode!.range},message:'Declaration '+identity(n)}]:extra.related?extra.related.filter(x=>x.$cstNode).map(x=>({location:{uri:AstUtils.getDocument(x).uri.toString(),range:x.$cstNode!.range},message:'Declaration '+formatQualifiedName(identity(x),MESSAGE_SPELLING)})):extra.declaration?[{location:{uri:AstUtils.getDocument(extra.declaration).uri.toString(),range:extra.declaration.$cstNode!.range},message:'Declaration '+identity(extra.declaration)}]:undefined, data: { declaration: identity(extra.declaration ?? n), occurrencePaths: this.models.flatMap(m => m.packages.flatMap(p => p.elements.filter(a.isComponentUsage))).filter(root => occurrenceCount(root) <= OCCURRENCE_LIMIT).flatMap(root => occurrences(root).filter(o => o.structure === n || o.structure === owner(n, (x): x is Structure => a.isComponentDef(x) || a.isComponentUsage(x)) || o.definition === owner(n, a.isComponentDef)).map(o => identity(root) + o.path.slice(root.name.length))), ...(!foreign && code === 'SW2003' && message.includes('needs redefines') && n.$cstNode ? { suggestedEdits: [{ uri: AstUtils.getDocument(n).uri.toString(), range: { start: n.$cstNode.range.start, end: n.$cstNode.range.start }, newText: 'redefines ' }] } : !foreign && extra.edits ? { suggestedEdits: extra.edits.map(edit => ({ uri: declarationDoc.uri.toString(), ...edit })) } : {}) } }); }
+        this.accept(warning ? 'warning' : 'error', message, { node: primary, ...(extra.range&&!foreign?{range:extra.range}:{}), code, relatedInformation:foreign?[{location:{uri:declarationDoc.uri.toString(),range:n.$cstNode!.range},message:'Declaration '+identity(n)}]:extra.related?extra.related.filter(x=>x.$cstNode).map(x=>({location:{uri:AstUtils.getDocument(x).uri.toString(),range:x.$cstNode!.range},message:'Declaration '+formatQualifiedName(identity(x),MESSAGE_SPELLING)})):extra.declaration?[{location:{uri:AstUtils.getDocument(extra.declaration).uri.toString(),range:extra.declaration.$cstNode!.range},message:'Declaration '+identity(extra.declaration)}]:undefined, data: { declaration: identity(extra.declaration ?? n), occurrencePaths: this.models.flatMap(m => m.packages.flatMap(p => p.elements.filter(a.isComponentUsage))).filter(root => occurrenceCount(root) <= OCCURRENCE_LIMIT).flatMap(root => occurrences(root).filter(o => o.structure === n || o.structure === owner(n, (x): x is Structure => a.isComponentDef(x) || a.isComponentUsage(x)) || o.definition === owner(n, a.isComponentDef)).map(o => identity(root) + o.path.slice(root.name.length))), ...extra.data, ...(!foreign && code === 'SW2003' && message.includes('needs redefines') && n.$cstNode ? { suggestedEdits: [{ uri: AstUtils.getDocument(n).uri.toString(), range: { start: n.$cstNode.range.start, end: n.$cstNode.range.start }, newText: 'redefines ' }] } : !foreign && extra.edits ? { suggestedEdits: extra.edits.map(edit => ({ uri: declarationDoc.uri.toString(), ...edit })) } : {}) } }); }
     checkModel = (model: a.Model, accept: ValidationAcceptor): void => {
         this.accept = accept;
         this.currentModel=model;
@@ -127,7 +128,7 @@ export class SwamlValidator {
                 this.caseScript(s, p);
         }
         for (const n of nodes(model)) {
-            if (n.redefines && !a.isComponentDef(n.$container) && !a.isComponentUsage(n.$container) && !a.isAttribute(n))
+            if (n.redefines && !a.isComponentDef(n.$container) && !a.isComponentUsage(n.$container) && !a.isAttribute(n) && !a.isScheduleEntry(n))
                 this.report(n, 'SW2003', 'redefines requires an inherited member of the containing component.');
             if (a.isTypeRef(n)) {
                 if (n.size !== undefined && (!Number.isSafeInteger(n.size) || n.size <= 0))
@@ -150,8 +151,8 @@ export class SwamlValidator {
     private typeCycle(d: a.DataType, seen: Set<a.DataType>): boolean { if (seen.has(d))
         return true; return d.fields.some(f => a.isDataType(f.type.type?.ref) && this.typeCycle(f.type.type.ref, new Set([...seen, d]))); }
     private baseCycle(c: Structure, seen: Set<Structure>): boolean { if (seen.has(c))
-        return true; const b = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref; return !!b && this.baseCycle(b, new Set([...seen, c])); }
-    private containmentCycle(c: Structure, seen: Set<Structure>): boolean { const d = a.isComponentUsage(c) ? c.definition?.ref ?? c : c; if (seen.has(d))
+        return true; const b = structureBase(c); return !!b && this.baseCycle(b, new Set([...seen, c])); }
+    private containmentCycle(c: Structure, seen: Set<Structure>): boolean { const d = a.isComponentUsage(c) ? partDefinition(c) ?? c : c; if (seen.has(d))
         return true; return members(c).filter(a.isComponentUsage).some(ch => this.containmentCycle(ch, new Set([...seen, d]))); }
     private subtype(c: a.ComponentDef, b: a.ComponentDef, seen = new Set<a.ComponentDef>()): boolean { if (c === b)
         return true; if (seen.has(c))
@@ -168,8 +169,27 @@ export class SwamlValidator {
         if (a.isPortUsage(x) && a.isPortUsage(y))
             return x.optional === y.optional && !compatibility(x, y, true).length;
         if (a.isComponentUsage(x) && a.isComponentUsage(y))
-            return x.size === y.size && (x.definition?.ref === y.definition?.ref || !!x.definition?.ref && !!y.definition?.ref && this.subtype(y.definition.ref, x.definition.ref));
+            { const p = partDefinition(x), q = partDefinition(y); return partSize(x) === partSize(y) && (p === q || !!p && !!q && this.subtype(q, p)); }
         return true;
+    }
+    /**
+     * A member written without redefines whose name c already inherits (ADD-D01, ADD-D02): never a silent override.
+     * The quick fix is in data.suggestedEdits: insert `redefines ` at the start of the member; data.inherited is the
+     * identity of the inherited declaration it would replace. A part that names another definition or multiplicity
+     * than the part it adds to gets ADD-D02, any other member in an addition ADD-D01, and every other case keeps its
+     * 3.1 message.
+     */
+    private redefinesNeeded(m: Node, old: Node, adds: a.ComponentUsage | undefined): void {
+        const name = formatName(m.name, MESSAGE_SPELLING), declared = container(old), data = { inherited: identity(old) };
+        const fix = m.$cstNode ? [{ range: { start: m.$cstNode.range.start, end: m.$cstNode.range.start }, newText: 'redefines ' }] : undefined;
+        if (a.isComponentUsage(m) && a.isComponentUsage(old)) {
+            const definition = partDefinition(old), size = partSize(old);
+            this.report(m, 'SW2003', `Part ${name} adds to the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''}, so it names no definition or that one; write redefines to replace it.`, false, { edits: fix, related: [old], data });
+        }
+        else if (adds)
+            this.report(m, 'SW2003', `Inherited member ${name} needs redefines: the part ${formatName(adds.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}.`, false, { related: [old], data });
+        else
+            this.report(m, 'SW2003', `Inherited member ${m.name} needs redefines.`, false, { data });
     }
     private structure(c: Structure, stack = new Set<Structure>()): void {
         if (this.baseCycle(c, new Set())) {
@@ -178,8 +198,9 @@ export class SwamlValidator {
         }
         if (stack.has(c))
             return;
-        const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref;
-        if (a.isComponentUsage(c) && !c.definition && (!a.isPackage(c.$container) || c.$cstNode?.text.trim().endsWith(';')))
+        // An addition (3.2, ADD-S01) inherits from the part it adds to and needs no definition of its own.
+        const base = structureBase(c), adds = a.isComponentUsage(c) ? additionTarget(c) : undefined;
+        if (a.isComponentUsage(c) && !c.definition && !adds && (!a.isPackage(c.$container) || c.$cstNode?.text.trim().endsWith(';')))
             this.report(c, 'SW2003', 'A child usage requires a component definition.');
         if (a.isComponentUsage(c) && c.size !== undefined && (!Number.isSafeInteger(c.size) || c.size < 1 || a.isPackage(c.$container)))
             this.report(c, 'SW2003', 'Multiplicity must be a positive safe integer on a child usage.');
@@ -189,11 +210,13 @@ export class SwamlValidator {
         const inherited = base ? members(base) : [];
         for (const m of c.members as Node[]) {
             const old = m.name && inherited.find(x => (x as Node).name === m.name);
-            if (old && !m.redefines)
-                this.report(m, 'SW2003', `Inherited member ${m.name} needs redefines.`);
+            // A part written again without redefines adds to the inherited part (ADD-S01); it replaces nothing.
+            const addition = !!old && !m.redefines && a.isComponentUsage(m) && !!additionTarget(m);
+            if (old && !m.redefines && !addition)
+                this.redefinesNeeded(m, old as Node, adds);
             if (m.redefines && !old)
                 this.report(m, 'SW2003', `No inherited member ${m.name} to redefine.`);
-            if (old && !this.replacement(old as Node, m))
+            if (old && !addition && !this.replacement(old as Node, m))
                 this.report(m, 'SW2003', `Redefinition of ${m.name} must preserve category, signature and type.`);
             if (a.isAttribute(m))
                 this.value(m.value, typeKey(m.type), new Map(), c);
@@ -602,7 +625,7 @@ export class SwamlValidator {
         if (this.baseCycle(c, new Set()))
             return { paths, explained: new Set() };
         const executables = members(c).filter(isExecutable), entries = new Set(schedule(c)), forwarded = forwardedPorts(c);
-        for (let base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref; base; base = base.specializes?.ref)
+        for (const base of baseChain(c))
             for (const read of sampledReads(base)) {
                 // Only reads that c inherits: from an executable or schedule entry that c does not replace.
                 const entry = owner(read.node, a.isScheduleEntry), site = entry ? undefined : executables.find(x => { const b = body(x); return !!b && AstUtils.hasContainerOfType(read.node, n => n === b); });
@@ -1274,7 +1297,7 @@ export class SwamlValidator {
         const walked = walkParts(occurrence, head, steps), step = steps[walked.next];
         if (step?.field === undefined)
             return '';
-        const family = members(walked.structure).filter(a.isComponentUsage).find(x => x.name === step.field && x.size !== undefined);
+        const family = members(walked.structure).filter(a.isComponentUsage).find(x => x.name === step.field && partSize(x) !== undefined);
         return family ? `: ${walked.path}.${step.field} is a part family and takes a literal index` : `: ${walked.path} has no attribute or part ${step.field}`;
     }
     /** A component index of a test path (WP1-S06): literal (SW2010), inside the multiplicity (SW2002), and only on a part family. */
@@ -1285,7 +1308,7 @@ export class SwamlValidator {
         if (problem.problem === 'literal')
             this.report(node, 'SW2010', `Component index in ${problem.path}[${index}] must be a literal.`, false, range);
         else if (problem.problem === 'range')
-            this.report(node, 'SW2002', `Index ${index} is outside the multiplicity ${problem.child.size} of ${problem.path}.`, false, range);
+            this.report(node, 'SW2002', `Index ${index} is outside the multiplicity ${partSize(problem.child)} of ${problem.path}.`, false, range);
         else
             this.report(node, 'SW2002', `${problem.path} is a single part and takes no index.`, false, range);
     }
@@ -1336,6 +1359,7 @@ export class SwamlValidator {
             if (keys.has(k))
                 this.report(e, 'SW2007', 'Duplicate (trigger, operation) entry.');
             keys.add(k);
+            this.entryRedefinition(e, c, k);
         }
         const ops = members(c).filter(isExecutable), graph = new Map<string, string[]>();
         for (const e of entries) {
@@ -1687,7 +1711,7 @@ export class SwamlValidator {
                 this.report(e.guard, 'SW2020', `Release guard if (${displayText(e.guard, MESSAGE_SPELLING)}) of ${this.guardEntryText(e)} is always false; the entry never runs ${formatName(e.operation, MESSAGE_SPELLING)}.`, true);
             return;
         }
-        const base = a.isComponentDef(c) ? c.specializes?.ref : c.definition?.ref, key = entryKey(e);
+        const base = structureBase(c), key = entryKey(e);
         // The entries c replaces: those of its base and, for a part redefinition, those of the usage it redefines
         // (the effective schedule of that usage, which a redefinition replaces as a whole; review V1).
         const replaced = this.redefinedUsage(c);
@@ -1704,12 +1728,30 @@ export class SwamlValidator {
         const where = declared ? formatName(declared.name, MESSAGE_SPELLING) : 'its base';
         this.report(e, 'SW2020', `Replacing entry ${this.guardEntryText(e)} drops the inherited release guard if (${displayText(inherited.guard, MESSAGE_SPELLING)}) of ${where}, so it runs ${formatName(e.operation, MESSAGE_SPELLING)} whatever the guard says; repeat the guard, or write if (true) to remove it deliberately.`, true, { related: [inherited] });
     }
+    /**
+     * Entry replacement (3.2, ADD-S04, ADD-D03, ADD-D04). An entry written with redefines replaces the inherited entry
+     * with the same trigger and operation (WP4-S07) and needs one (ADD-D04; the fix in data.suggestedEdits removes the
+     * word). In an addition, an entry with the trigger and operation of an inherited entry is an error without redefines
+     * (ADD-D03; the fix inserts `redefines ` before the entry, and data.inherited is the inherited entry's identity);
+     * any other entry of an addition is added. A specialization or a usage of a definition keeps the 3.1 implicit
+     * replacement, so redefines is optional there.
+     */
+    private entryRedefinition(e: a.ScheduleEntry, c: Structure, key: string): void {
+        const base = structureBase(c), inherited = base && !this.baseCycle(base, new Set()) ? schedule(base).find(x => entryKey(x) === key) : undefined;
+        const leaves = e.$cstNode ? CstUtils.flattenCst(e.$cstNode).filter(l => !l.hidden).toArray() : [];
+        if (e.redefines && !inherited)
+            this.report(e, 'SW2007', `No inherited entry ${this.guardEntryText(e)} to redefine.`, false, { edits: leaves.length > 1 ? [{ range: { start: leaves[0].range.start, end: leaves[1].range.start }, newText: '' }] : undefined });
+        else if (!e.redefines && inherited && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
+            const declared = container(inherited);
+            this.report(e, 'SW2007', `Entry ${this.guardEntryText(e)} needs redefines: the part ${formatName(c.name, MESSAGE_SPELLING)} already has it from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; write redefines to replace it, or another trigger to add a release.`, false, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited) } });
+        }
+    }
     /** The usage a `redefines component` usage replaces: the member of that name in its owner's base, if any. */
     private redefinedUsage(c: Structure): a.ComponentUsage | undefined {
         if (!a.isComponentUsage(c) || !c.redefines || !c.name)
             return undefined;
         const owner = c.$container;
-        const base = a.isComponentDef(owner) ? owner.specializes?.ref : a.isComponentUsage(owner) ? owner.definition?.ref : undefined;
+        const base = a.isComponentDef(owner) || a.isComponentUsage(owner) ? structureBase(owner) : undefined;
         if (!base || this.baseCycle(base, new Set()))
             return undefined;
         return members(base).find((m): m is a.ComponentUsage => a.isComponentUsage(m) && m.name === c.name);
@@ -1730,7 +1772,7 @@ export class SwamlValidator {
         return constants.size > 0 && this.models.some(m => nodes(m).some(n => {
             if (!a.isAttribute(n) || !n.redefines || !names.has(n.name))
                 return false;
-            const s = container(n), base = s && (a.isComponentDef(s) ? s.specializes?.ref : s.definition?.ref);
+            const s = container(n), base = s && structureBase(s);
             return !!base && members(base).some(x => constants.has(x));
         }));
     }

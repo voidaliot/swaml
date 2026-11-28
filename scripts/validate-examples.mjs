@@ -38,4 +38,4 @@ const documentedWarnings={
 const actualWarnings={};for(const d of report.diagnostics.filter(d=>d.severity===2)){const file=relative(fileURLToPath(root),fileURLToPath(d.uri)).split(sep).join('/');(actualWarnings[file]??=[]).push(`${d.code} ${d.range.start.line+1}:${d.range.start.character+1}`);}
 for(const list of [...Object.values(actualWarnings),...Object.values(documentedWarnings)])list.sort();
 assert.deepEqual(actualWarnings,documentedWarnings,'Example warnings differ from the documented warnings');
-console.log(`Validated ${positive.length} complete examples and rejected both negative fixtures; ${report.diagnostics.filter(d=>d.severity===2).length} documented warning(s).`);
+console.log(`Validated ${positive.length} complete examples and rejected every negative fixture; ${report.diagnostics.filter(d=>d.severity===2).length} documented warning(s).`);

@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "3.1",
+  "languageVersion": "3.2",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -106,7 +106,7 @@
       "kernel": [
         "Structure"
       ],
-      "semantic": "ComponentUsage: preserve component definitions and usages, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
+      "semantic": "ComponentUsage: a usage of a component definition, an occurrence when it is a package member and a part otherwise; with multiplicity a family of separate occurrences. Written again without redefines in a definition or usage whose base has a part of that name, it is an addition (3.2, ADD-S01): the same occurrence as that part, whose base is that part, with the members and entries it writes added; with redefines it replaces the part (3.1). It preserves ownership, order, occurrence identity, provenance of every member (ADD-M01) and source provenance.",
       "normative": "docs/spec/01-structure-and-types.md"
     },
     {
@@ -235,7 +235,7 @@
       "kernel": [
         "Feature"
       ],
-      "semantic": "ScheduleEntry: a release trigger and its operation; a period or deadline is a literal or an expression of the constant sublanguage with one value per expanded occurrence (WP4-S04 to WP4-S07). An every, receive or after entry may carry a release guard, written if (g) after the call (SIF-G01), which lowers to a guard evaluated at the first step of the activation, before its arguments; a false guard is a skip that evaluates no argument, runs no operation and counts as completion for after successors (WP7-S01, WP7-M02). The guard is not part of trigger identity. It preserves entry order, trigger identity, occurrence identity and source provenance.",
+      "semantic": "ScheduleEntry: a release trigger and its operation; a period or deadline is a literal or an expression of the constant sublanguage with one value per expanded occurrence (WP4-S04 to WP4-S07). An every, receive or after entry may carry a release guard, written if (g) after the call (SIF-G01), which lowers to a guard evaluated at the first step of the activation, before its arguments; a false guard is a skip that evaluates no argument, runs no operation and counts as completion for after successors (WP7-S01, WP7-M02). The guard is not part of trigger identity. Written redefines (3.2, ADD-G01), it replaces the inherited entry with the same trigger identity in its place; otherwise an entry of an addition is added after the inherited ones (ADD-S04, ADD-R02). It preserves entry order, trigger identity, occurrence identity, provenance (ADD-M01) and source provenance.",
       "normative": "docs/spec/03-behavior.md"
     },
     {

@@ -48,6 +48,7 @@ Values are bounded primitive scalars, nominal enums/records and fixed copied arr
 | state condition | bool, effects pure or reads state; an `if` in a state's braces is tested at every look of the state (SIF-R02) |
 | concurrent entry | Callee transitive effect has no write and body has no states |
 | parallel (3.1) | Two or more parts, each a block typed in the scope around the parallel with its outer locals read only (PAR-S06); in the flow or last in a state's braces; effect the union of its parts' effects |
+| addition (3.2) | A child usage without redefines named like a part of its owner's base: its base is that part, so its environment is the part's effective members followed by its own (ADD-S01, ADD-S06); no other definition or multiplicity (ADD-S02); a written member or entry with an inherited name or trigger identity only with redefines (ADD-S03, ADD-S04) |
 | attribute initializer | Explicit destination type; empty state environment; pure effect |
 
 Scalar type assignability uses widening, with checked integral value conversion in assignments/parameter initialization. Port compatibility is structural by member name with contravariant operation inputs and covariant output/result payloads. Nominal records/enums do not become structurally equivalent. Array values preserve invariant element type/extent; literals are checked elementwise.
