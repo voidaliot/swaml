@@ -491,7 +491,7 @@
     {
       "path": "examples/58-startup-checks.swaml",
       "attachmentName": "examples__58-startup-checks.swaml",
-      "sha256": "7343b928eb70796f803bed7e5269da7b9a05db9bdbf2d465a313ca8f671cbcc7"
+      "sha256": "5a78b35d13c734ab9940db7d73a7b7e25eb57ebf77a6a40d07d7304ba06e5570"
     },
     {
       "path": "examples/59-charging-parts.swaml",
@@ -546,7 +546,7 @@
     {
       "path": "docs/SWAML-3.2-Reference.md",
       "attachmentName": "docs__SWAML-3.2-Reference.md",
-      "sha256": "0d65adbf226623a27bcefbf7679d22bd6ace890438d184a1970819df2a5914eb"
+      "sha256": "fb7e66eb40c34dce8a80fef4ee804722b674a69b63d518b8ea9cadc2540df6cb"
     },
     {
       "path": "spec/standard.json",
@@ -1339,8 +1339,8 @@
       "sha256": "78a333fa3e0968847ae770f206d7f5f5bd36a0dc8201ef4d657e1b6d3884c371"
     }
   ],
-  "sourceBaseCommit": "b7f4f2da601a658449e4ecd38a5ba634842db1ff",
-  "sourceBundleSha256": "7b20e68562cbfb7af1450d3137533e2361073ee696e4c1df11b987b69f1179d2",
+  "sourceBaseCommit": "75979a2f4112fb2e71cca24d51aeffd8cfab9a4e",
+  "sourceBundleSha256": "b3c8f398130731b16128f1feb6cf0256f585d3155e7a7bfb60c3e79dcab6b96a",
   "dependencies": {
     "reportlab": "4.4.9",
     "mistune": "3.4.0",
@@ -1349,5 +1349,5 @@
     "Pillow": "13.0.0"
   },
   "python": "3.14.4",
-  "pdfSha256": "bcab6755c4d604566031e5b8a63c82073011bbdd4d520c34bd1bf3fc93eb0584"
+  "pdfSha256": "44fa7673e384a323c35ac7ffcfb063993ae49101c86c714956e5d50f7c7bff89"
 }
