@@ -384,7 +384,7 @@ export class SwamlValidator {
         if (a.isOperation(op) || op.body)
             for (const run of unreachableStatements(op)) {
                 const name = formatName(run.state.name, MESSAGE_SPELLING);
-                this.report(run.statements[0], 'SW2022', `Nothing after state ${name} is reached: ${name} is never left.`, true, { related: [run.state] });
+                this.report(run.statements[0], 'SW2022', `Nothing after state ${name} is reached: ${name} is ${run.leftBy === 'to' ? 'left only by to, never by exit' : 'never left'}.`, true, { related: [run.state] });
             }
         this.block(b, env, c, op);
         // Host intrinsics have documentation-only bodies (WP3-M01).
@@ -1370,6 +1370,19 @@ export class SwamlValidator {
             this.entryRedefinition(e, c, k);
         }
         const ops = members(c).filter(isExecutable), graph = new Map<string, string[]>();
+        // An ignored entry (ADD-S04) never releases, but it is source: its arguments, guard and deadline are typed as if it
+        // were written redefines, so the quick fix that inserts redefines never uncovers an error (review round 3, F1).
+        for (const e of ignored) {
+            const op = ops.find(x => x.name === e.operation), sig = op && signature(op);
+            if (!op || !sig)
+                continue;
+            const env = e.endpoint ? this.inputEnv(e, this.env(c), c, e.kind === 'call') : this.env(c);
+            this.arguments(e, sig.parameters, e.args, env, c, op);
+            if (e.guard && e.kind !== 'start' && e.kind !== 'call')
+                this.releaseGuard(e.guard, env, c, op);
+            if (e.kind === 'every' && e.deadline && e.period && nanos(e.deadline) > nanos(e.period))
+                this.report(e, 'SW2007', 'Periodic deadline cannot exceed its period.');
+        }
         for (const e of entries) {
             const op = ops.find(x => x.name === e.operation), sig = op && signature(op);
             if (!op || !sig) {
@@ -1739,9 +1752,10 @@ export class SwamlValidator {
     /**
      * Entry replacement (3.2, ADD-S04, ADD-D03, ADD-D04). An entry written with redefines replaces the inherited entry
      * with the same trigger and operation (WP4-S07) and needs one (ADD-D04; the fix in data.suggestedEdits removes the
-     * word). In an addition, an entry with the trigger and operation of an inherited entry is an error without redefines
-     * (ADD-D03; the fix inserts `redefines ` before the entry, and data.inherited is the inherited entry's identity);
-     * any other entry of an addition is added. A specialization or a usage of a definition keeps the 3.1 implicit
+     * word). In an addition, an entry with the trigger and operation of an inherited entry written without redefines is
+     * ignored, the inherited entry staying, with the warning SW2023 that names the parts that differ (ADD-D03; the fixes
+     * insert `redefines ` before the entry or remove it, and data.inherited is the inherited entry's identity); any other
+     * entry of an addition is added. A specialization or a usage of a definition keeps the 3.1 implicit
      * replacement, so redefines is optional there.
      */
     private entryRedefinition(e: a.ScheduleEntry, c: Structure, key: string): void {
@@ -1759,16 +1773,17 @@ export class SwamlValidator {
         }
         else if (!e.redefines && inherited && inherited === find(base) && a.isComponentUsage(c) && additionTarget(c) && e.$cstNode) {
             // ADD-D03 (owner decision): the entry is ignored, the inherited one stays; differences are named, never dropped silently.
-            const declared = container(inherited), text = (x?: a.Expression) => x ? displayText(x, MESSAGE_SPELLING) : '';
-            const deadline = (x: a.ScheduleEntry) => x.deadline ? `${x.deadline.value}${x.deadline.unit}` : text(x.deadlineValue);
+            // Bindings are compared by position, so on receive p.m(w) f(w) is the same as on receive p.m(v) f(v) (round 3).
+            const declared = container(inherited), text = (x: a.Expression | undefined, of: a.ScheduleEntry) => x ? of.bindings.reduce((t, b, i) => t.replace(new RegExp(`(?<![\\w'])${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w'])`, 'gu'), `#${i}`), displayText(x, MESSAGE_SPELLING)) : '';
+            const deadline = (x: a.ScheduleEntry) => x.deadline ? String(nanos(x.deadline)) : text(x.deadlineValue, x);
             const differs = [
-                e.args.length !== inherited.args.length || e.args.some((x, i) => text(x) !== text(inherited.args[i])) ? 'arguments' : '',
-                text(e.guard) !== text(inherited.guard) ? 'release guard' : '',
+                e.args.length !== inherited.args.length || e.args.some((x, i) => text(x, e) !== text(inherited.args[i], inherited)) ? 'arguments' : '',
+                text(e.guard, e) !== text(inherited.guard, inherited) ? 'release guard' : '',
                 deadline(e) !== deadline(inherited) ? 'deadline' : '',
                 e.concurrent !== inherited.concurrent ? 'concurrent flag' : ''].filter(Boolean);
             const list = differs.length > 1 ? `${differs.slice(0, -1).join(', ')} and ${differs.at(-1)}` : differs[0];
             const doc = AstUtils.getDocument(e);
-            this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
+            this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 || differs[0] === 'arguments' ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }], related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
         }
     }
     /** The usage a `redefines component` usage replaces: the member of that name in its owner's base, if any. */

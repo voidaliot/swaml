@@ -621,3 +621,31 @@ test('re-review NEW-1: an edit of the definition document is seen by an addition
     await shared.workspace.DocumentBuilder.update([defs], []);
     assert.deepEqual(probe(), ['P', 'x,z']);
 });
+
+test('review round 3: an ignored entry is still typed; renamed bindings and equal deadlines are no difference; arguments are plural', async () => {
+    const base = `package A { component def P { attribute n: uint = 0; operation f(k: uint) { n = n + k; } schedule { on every 5ms f(1) deadline 1ms; } } component def D { component p: P; }`;
+    const bad = await parse(`${base} component d: D { component p { schedule { on every 5ms f(nope); } } } }`);
+    assert.ok(bad.errors.some(e => String(e.message).startsWith('Unknown local value nope')), JSON.stringify(bad.errors.map(e => e.message)));
+    const late = await parse(`${base} component d: D { component p { schedule { on every 5ms f(1) deadline 10ms; } } } }`);
+    assert.ok(late.errors.some(e => e.message === 'Periodic deadline cannot exceed its period.'));
+    const same = await parse(`${base} component d: D { component p { schedule { on every 5ms f(1) deadline 1000us; } } } }`);
+    assert.deepEqual(same.warnings.map(w => (w.data as { differences: string[] }).differences), [[]]);
+    const args = await parse(`${base} component d: D { component p { schedule { on every 5ms f(2) deadline 1ms; } } } }`);
+    assert.ok(String(args.warnings[0].message).includes('and its different arguments are not used.'));
+    const recv = await parse(`package R { port def Cmd { requires event go(v: uint); } component def P { attribute n: uint = 0; reversed port cmd: Cmd; operation take(v: uint) { n = v; } schedule { on receive cmd.go(v) take(v); } } component def D { component p: P; } component d: D { component p { schedule { on receive cmd.go(w) take(w); } } } }`);
+    assert.deepEqual(recv.warnings.filter(w => w.code === 'SW2023').map(w => (w.data as { differences: string[] }).differences), [[]]);
+});
+
+test('review round 3: deep additions in long specialization chains stay fast with the build-scoped memo', async () => {
+    const n = 30, d = 16, nest = (inner: string) => 'component c { '.repeat(d) + inner + ' }'.repeat(d);
+    let s = 'package G {\n';
+    for (let i = 0; i < d; i++)
+        s += `  component def L${i} { attribute a${i}: uint = 0; ${i + 1 < d ? `component c: L${i + 1};` : ''} }\n`;
+    s += '  component def S0 { component c: L0; }\n';
+    for (let i = 1; i < n; i++)
+        s += `  component def S${i} specializes S${i - 1} { ${nest(`attribute y${i}: uint = 0;`)} }\n`;
+    s += `  component x: S${n - 1} { ${nest('attribute z: uint = 0;')} }\n}\n`;
+    const start = performance.now();
+    await valid(s);
+    assert.ok(performance.now() - start < 8000, `took ${performance.now() - start} ms`);
+});

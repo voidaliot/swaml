@@ -82,3 +82,13 @@ test('UNR-S01 a state inside an if branch blocks only what follows it in that br
     assert.deepEqual(r.runs.map(x => x.statements.map(r.text)), [['operate();']]);
     assert.deepEqual((await check('operation helper() { operate(); } helper(); state idle { }')).warnings, []);
 });
+
+test('review round 3: a state left only by to says so; many states in a row are analysed in one pass per jump', async () => {
+    const r = await check('state Heating { after 10s to idle; } operate(); state idle { }');
+    assert.deepEqual(r.warnings.map(w => w.message), ['Nothing after state Heating is reached: Heating is left only by to, never by exit.']);
+    assert.equal(r.runs[0].leftBy, 'to');
+    const many = Array.from({ length: 800 }, (_, i) => `state s${i} { after 1ms exit; }`).join(' ');
+    const start = performance.now();
+    assert.deepEqual((await check(many + ' state last { } operate();')).runs.map(x => x.state.name), ['last']);
+    assert.ok(performance.now() - start < 3000, `took ${performance.now() - start} ms`);
+});

@@ -74,26 +74,28 @@ const additionsInProgress = new Set<a.ComponentUsage>();
 export function additionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
     if (u.redefines || !u.name || additionsInProgress.has(u))
         return undefined;
-    // Memoized for one outermost call, so that nested additions in deep specialization chains are resolved once each
-    // instead of once per path (review F2). Nothing is kept between calls, so an edit of another document can never
-    // leave a stale target (re-review NEW-1).
-    const memo = additionMemo ??= new Map();
-    if (memo.has(u))
-        return memo.get(u);
-    const outermost = additionDepth === 0;
-    additionDepth++;
-    try {
-        const target = computeAdditionTarget(u);
-        memo.set(u, target);
-        return target;
+    // Memoized until the workspace changes (review F2): the document builder calls invalidateSemanticCaches when an update
+    // starts and after parsing and linking (swaml-document-builder.ts), and a hit whose target is no longer in its
+    // document's current tree is recomputed, so an edit of another document never leaves a stale target (re-review NEW-1).
+    if (additionMemo.has(u)) {
+        const known = additionMemo.get(u);
+        if (!known || AstUtils.getDocument(known).parseResult.value === AstUtils.findRootNode(known))
+            return known;
     }
-    finally {
-        additionDepth--;
-        if (outermost)
-            additionMemo = undefined;
-    }
+    const target = computeAdditionTarget(u);
+    additionMemo.set(u, target);
+    return target;
 }
-let additionMemo: Map<a.ComponentUsage, a.ComponentUsage | undefined> | undefined, additionDepth = 0;
+let additionMemo = new WeakMap<a.ComponentUsage, a.ComponentUsage | undefined>();
+/**
+ * Forgets what the semantic algorithms remember about a workspace: the parts additions add to (additionTarget) and the
+ * effects of the last validation pass (useEffectCache). Hosts call it whenever documents change; the reference
+ * document builder does at the start of every update and after parsing and linking.
+ */
+export function invalidateSemanticCaches(): void {
+    additionMemo = new WeakMap();
+    effectCache = undefined;
+}
 function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefined {
     const holder = u.$container;
     if (!a.isComponentDef(holder) && !a.isComponentUsage(holder))
@@ -265,7 +267,7 @@ export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boo
     return false;
 }
 /** What UNR-S01 reports: a reachable state that is never left and the statements after it in its list that no flow reaches. */
-export type UnreachableRun = { state: a.StateStep; statements: AstNode[] };
+export type UnreachableRun = { state: a.StateStep; statements: AstNode[]; /** 'to' when a reached jump leaves the state, which then never falls through; 'none' when nothing leaves it. */ leftBy: 'none' | 'to' };
 /**
  * The statements of an operation's own flow that are never reached because a state before them in the same list is
  * never left (3.2, UNR-S01). Reachability is computed forwards to a fixpoint over the statement lists of the operation
@@ -284,24 +286,34 @@ export function unreachableStatements(op: Executable): UnreachableRun[] {
     const flow = ownFlowNodes(b), states = flow.filter(a.isStateStep);
     if (!states.length)
         return [];
-    const lists = [b, ...flow].filter((n): n is a.OperationBody | a.Block | a.ElseIf | a.StateStep => a.isOperationBody(n) || a.isBlock(n) || a.isElseIf(n) || a.isStateStep(n));
     const jumps = flow.filter(a.isJump), byName = new Map(states.map(s => [s.name, s] as const));
     const reached = new Set<AstNode>();
     const reachable = (n: AstNode): boolean => { for (let p: AstNode | undefined = n; p && p !== b; p = p.$container) if (isListItem(p) && !reached.has(p)) return false; return true; };
     const never = new Map<a.StateStep, boolean>();
     const neverLeft = (s: a.StateStep) => never.get(s) ?? never.set(s, !stateFallsThrough(s, reachable)).get(s)!;
+    const isList = (n: AstNode): n is a.OperationBody | a.Block | a.ElseIf | a.StateStep => a.isOperationBody(n) || a.isBlock(n) || a.isElseIf(n) || a.isStateStep(n);
     for (let changed = true; changed;) {
         changed = false;
         never.clear();
         const add = (n: AstNode) => { if (!reached.has(n)) { reached.add(n); changed = true; } };
-        for (const list of lists) {
-            if (!reachable(list))
-                continue;
-            const items = list.statements as AstNode[];
-            for (let k = 0; k < items.length; k++)
-                if (k === 0 || reached.has(items[k - 1]) && !(a.isStateStep(items[k - 1]) && neverLeft(items[k - 1] as a.StateStep)))
-                    add(items[k]);
-        }
+        // Depth first in text order, so a state's braces are visited before the item after it asks whether it is left
+        // (one pass per jump instead of one pass per state, review round 3).
+        const visit = (n: AstNode): void => {
+            if (isList(n)) {
+                const items = n.statements as AstNode[];
+                for (let k = 0; k < items.length; k++) {
+                    if (k === 0 || reached.has(items[k - 1]) && !(a.isStateStep(items[k - 1]) && neverLeft(items[k - 1] as a.StateStep)))
+                        add(items[k]);
+                    if (reached.has(items[k]))
+                        visit(items[k]);
+                }
+                return;
+            }
+            for (const x of AstUtils.streamContents(n))
+                if (!isExecutable(x))
+                    visit(x);
+        };
+        visit(b);
         for (const j of jumps) {
             const target = j.target !== undefined ? byName.get(j.target) : undefined;
             if (target && reachable(j))
@@ -322,7 +334,7 @@ export function unreachableStatements(op: Executable): UnreachableRun[] {
             after.push(n);
         }
         if (after.length)
-            runs.push({ state: s, statements: after });
+            runs.push({ state: s, statements: after, leftBy: ownFlowNodes(s).some(j => a.isJump(j) && reachable(j) && !ownFlowNodes(s).some(x => a.isStateStep(x) && x.name === j.target) && j.target !== s.name) ? 'to' : 'none' });
     }
     return runs;
 }
