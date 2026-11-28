@@ -1,6 +1,6 @@
 # ADR 0027: Parallel
 
-Status: accepted for standard 3.1 (unreleased), 28 November 2026. An addition to [ADR 0026](0026-states-in-the-flow.md); every 3.0 source keeps its meaning. The normative rules are chapter [3.6](../spec/03-behavior.md#parallel-31) (text and static rules, PAR-G01 and PAR-S01 to PAR-S07), [4.4](../spec/04-systems-and-conformance.md) (diagnostics PAR-D01 to PAR-D07) and [6.5](../spec/06-execution-contract.md) (execution PAR-R01 to PAR-R08, observations PAR-T01 to PAR-T04).
+Status: accepted for standard 3.1, 28 November 2026; released with swa.ml 3.1 on the same day. An addition to [ADR 0026](0026-states-in-the-flow.md); every 3.0 source keeps its meaning. The normative rules are chapter [3.6](../spec/03-behavior.md#parallel-31) (text and static rules, PAR-G01 and PAR-S01 to PAR-S07), [4.4](../spec/04-systems-and-conformance.md) (diagnostics PAR-D01 to PAR-D07) and [6.5](../spec/06-execution-contract.md) (execution PAR-R01 to PAR-R08, observations PAR-T01 to PAR-T04).
 
 ## Context
 

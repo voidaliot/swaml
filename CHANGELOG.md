@@ -2,9 +2,15 @@
 
 ## Unreleased
 
-### Language 3.1 / implementation 4.1.0 (unreleased draft)
+## 3.1 — 2026-11-28
 
-- Allocate the unreleased swa.ml 3.1 candidate, an additive edition after 3.0: `spec/standard.json` 3.1, parser and host semantics 3.1, reference profile `swaml-reference/3.1` and implementation package 4.1.0 with its lockfile. The host refuses `--language-version 3.0` with the hint that every 3.0 source is valid 3.1. The published 3.0 reference, PDF, manifest, checksum, figures, notation and trace keep their bytes; the generated 3.1 reference, figures, notation, Hello trace, inventories and site data are new 3.1 files.
+### Publication
+
+- Publish swa.ml 3.1: the 3.1 PDF, source manifest and SHA-256 checksum under `output/pdf`, built by the new 3.1 publication tools (`build-spec-pdf-3.1.py`, `check-spec-pdf-3.1.py`, `publication_3_1_sources.py`, `test-publication-3-1.py`) and pinned in `check-frozen-publications.mjs` with the frozen 3.1 reference, release notes, figures, notation, trace and tools. The Publication and compatibility workflow checks 3.1 strictly and the published 3.0 edition in archive mode; the 3.0 bytes are unchanged. The website front page names 3.1 and shows `parallel` from example 58 and its test run; the specification reader shows the 3.1 book (the 3.0 book remains in the 3.0 release and PDF).
+
+### Language 3.1 / implementation 4.1.0
+
+- Allocate the swa.ml 3.1 candidate, an additive edition after 3.0: `spec/standard.json` 3.1, parser and host semantics 3.1, reference profile `swaml-reference/3.1` and implementation package 4.1.0 with its lockfile. The host refuses `--language-version 3.0` with the hint that every 3.0 source is valid 3.1. The published 3.0 reference, PDF, manifest, checksum, figures, notation and trace keep their bytes; the generated 3.1 reference, figures, notation, Hello trace, inventories and site data are new 3.1 files.
 - Add `parallel` ([ADR 0027](docs/decisions/0027-parallel.md), chapter 3.6 and 6.5): one contextual word, a statement of two or more blocks, each a part that runs at the same time as its own flow and may contain states. In the flow it forks and joins; last in a state's braces it holds the state's parts, forked once per arrival, and the state is left as by `exit;` when every part has ended. Parts interleave statement by statement in block order, as activations of one instant do (the rule of issue #72 for activations applies to them unchanged); a jump out of a part, a leaving line of a state around the parts, `return` and a failure end every part, with `on exit` in a stated order (none on failure); a message is presented once to every waiting part, and to every state around them, that names it. Static rules PAR-S01 to PAR-S07 with diagnostics PAR-D01 to PAR-D07 (SW2008, SW2006), runtime PAR-R01 to PAR-R08, observations `fork`, `partEnd`, `join` and `machines["c.op"].parts` (PAR-T01 to PAR-T04). `parallel` stays a basic name, so every 3.0 source keeps its meaning: the 91 3.0 sources of the repository (examples and test fixtures) keep their diagnostics, 273 case results and 90 package runs, compared with a 3.0 build ignoring `profile` and `languageVersion`; compatibility gates 1, 2 and B are unchanged.
 - Add examples 58 (startup checks, fork and join), 59 (charging parts, parts in a state), 60 (shared message, both parts get it) and 61 (seat heater, a leave ends every part) with their cases.
 

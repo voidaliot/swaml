@@ -53,17 +53,32 @@ const states={model:statesModel,sha256:createHash('sha256').update(statesSource)
 // and the attributes the run switches on and off.
 states.annotation={inputs:[...new Set([...states.code.matchAll(/\bon receive ([\w.]+\([^)]*\))/g)].map(m=>m[1]))],states:[...states.code.matchAll(/\bstate (\w+)/g)].map(m=>m[1]),
   timer:/\bafter (\d+)(ns|us|ms|s)\b/.exec(states.code)?.slice(1).join(' ')??null,outputs:[...new Set(states.observations.filter(o=>o.kind==='write'&&typeof o.value==='boolean').map(o=>o.subject.split('.').at(-1)))]};
+// Parallel parts, forked and joined in the flow: a validated example and its test, run by the reference interpreter.
+const parallelModel='examples/58-startup-checks.swaml',parallelTest='Ready when both checks have ended';
+const parallelSource=await readFile(new URL(parallelModel,root),'utf8');
+const parallelDoc=await parseHelper(Swaml)(parallelSource,{documentUri:URI.parse('memory:///'+parallelModel),validation:true});
+if(parallelDoc.diagnostics?.some(d=>d.severity===1))throw Error(JSON.stringify(parallelDoc.diagnostics));
+const parallelPkg=parallelDoc.parseResult.value.packages[0],station=parallelPkg.elements.find(x=>isComponentDef(x)&&x.name==='Station'),startUp=station.members.find(x=>isOperation(x)&&x.name==='startUp');
+const parallelLines=parallelSource.split(/\r?\n/).slice(startUp.$cstNode.range.start.line,startUp.$cstNode.range.end.line+1),parallelIndent=Math.min(...parallelLines.filter(l=>l.trim()).map(l=>/^ */.exec(l)[0].length));
+const [parallelCase]=runTests([parallelDoc.parseResult.value],{untilNs:1000000000},{package:parallelPkg.name,case:parallelTest});
+if(parallelCase?.result!=='pass')throw Error('The site parallel example must pass: '+parallelTest);
+const parallelRun=parallelCase.run,parallelKinds=new Set(['fork','partEnd','join']);
+// Fork, part ends and join of the operation's activation, and the attribute writes of its parts and its flow.
+const parallel={model:parallelModel,sha256:createHash('sha256').update(parallelSource).digest('hex'),component:station.name,operation:startUp.name,code:parallelLines.map(l=>l.slice(parallelIndent)).join('\n'),test:parallelTest,result:parallelCase.result,profile:parallelRun.profile,
+  observations:parallelRun.trace.filter(e=>parallelKinds.has(e.kind)||e.kind==='write'&&e.scope==='attribute').map(e=>({ordinal:e.ordinal,timeNs:e.timeNs,kind:e.kind,
+    subject:e.kind==='write'?e.subject.split('.').at(-1):e.activation,value:e.kind==='fork'?e.parts.join(', '):e.kind==='write'?e.value:null}))};
+for(const kind of parallelKinds)if(!parallel.observations.some(o=>o.kind===kind))throw Error('The site parallel run has no '+kind);
 // Front-page links into the specification reader, which shows the latest published edition (showcase/scripts/build-spec.mjs).
 const publishedSources=JSON.parse(await readFile(new URL(`output/pdf/SWAML-${publication.edition}-Specification.manifest.json`,root),'utf8')).sources.map(x=>x.path),underscore=publication.edition.replace('.','_');
-const specLinks={releaseNotes:publishedSources.includes(`docs/RELEASE_${underscore}.md`)?`./spec/release-${underscore.replace('_','-')}/`:null,migration:publishedSources.includes(`docs/MIGRATION_${underscore}.md`)?`./spec/migration-${underscore.replace('_','-')}/`:null};
+const specLinks={releaseNotes:publishedSources.includes(`docs/RELEASE_${underscore}.md`)?`./spec/release-${underscore.replace('_','-')}/`:null,migration:(m=>m?`./spec/migration-${m[1]}-${m[2]}/`:null)(publishedSources.map(p=>/^docs\/MIGRATION_(\d+)_(\d+)\.md$/.exec(p)).filter(Boolean).at(-1))};
 const keywords=[...new Set(JSON.parse(await readFile(new URL('spec/keywords.json',root),'utf8')).entries.flatMap(e=>e.keyword.split(' ')))].sort();
-const data={specLinks,keywords,states,cases,satisfactions,sequence,requirements,flow,languageVersion:standardVersion,edition:standardVersion,status:publication.status,publishedEdition:publication.edition,model:'examples/02-realtime-controller.swaml',source,sha256:createHash('sha256').update(source).digest('hex'),projection,timing:projectOperationTiming(run),run:{profile:run.profile,target:run.target,status:run.status,untilNs:run.options.untilNs,trace:run.trace,stores:run.stores}};
+const data={specLinks,keywords,states,parallel,cases,satisfactions,sequence,requirements,flow,languageVersion:standardVersion,edition:standardVersion,status:publication.status,publishedEdition:publication.edition,model:'examples/02-realtime-controller.swaml',source,sha256:createHash('sha256').update(source).digest('hex'),projection,timing:projectOperationTiming(run),run:{profile:run.profile,target:run.target,status:run.status,untilNs:run.options.untilNs,trace:run.trace,stores:run.stores}};
 const path=new URL('showcase/src/generated/model.json',root),text=JSON.stringify(data,null,2)+'\n';
 if(check){if(await readFile(path,'utf8')!==text)throw Error('Stale site model/trace; run scripts/build-showcase-data.mjs');}
 else{await mkdir(new URL('showcase/src/generated/',root),{recursive:true});await writeFile(path,text);
 // Downloads are current-edition sources only; the guides are read on the site's specification pages (spec/).
 const downloadsDir=new URL('showcase/public/downloads/',root);await rm(downloadsDir,{recursive:true,force:true});await mkdir(downloadsDir,{recursive:true});
-for(const [input,output] of [['docs/notation/'+standardVersion+'/ports.svg','mixed-ports.svg'],['examples/02-realtime-controller.swaml','controller.swaml'],[statesModel,'interior-light.swaml']])await writeFile(new URL(output,downloadsDir),await readFile(new URL(input,root),'utf8'));}
+for(const [input,output] of [['docs/notation/'+standardVersion+'/ports.svg','mixed-ports.svg'],['examples/02-realtime-controller.swaml','controller.swaml'],[statesModel,'interior-light.swaml'],[parallelModel,'startup-checks.swaml']])await writeFile(new URL(output,downloadsDir),await readFile(new URL(input,root),'utf8'));}
 if (!check) {
   const downloads = new URL('showcase/public/downloads/', root);
   await writeFile(new URL('controller-options.json', downloads), JSON.stringify({untilNs: run.options.untilNs}, null, 2) + '\n');
@@ -74,6 +89,10 @@ if (!check) {
   await writeFile(new URL('interior-light-run.json', downloads), JSON.stringify({
     case: statesCase.case, result: statesCase.result, ...statesRun,
     source: {path: statesModel, sha256: states.sha256},
+  }, null, 2) + '\n');
+  await writeFile(new URL('startup-checks-run.json', downloads), JSON.stringify({
+    case: parallelCase.case, result: parallelCase.result, ...parallelRun,
+    source: {path: parallelModel, sha256: parallel.sha256},
   }, null, 2) + '\n');
 }
 console.log('Validated site source, seven source views and identified '+standardVersion+' trace '+(check?'checked.':'generated.'));

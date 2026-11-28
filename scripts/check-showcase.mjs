@@ -55,4 +55,10 @@ const excerpts = [...data.projection.nodes.filter(n => n.code).map(n => n.code),
 for (const code of excerpts) fromSource(code, data.model);
 fromSource(data.states.code, data.states.model);
 assert.equal(data.states.result, 'pass', 'The front-page states test must pass');
-console.log(`Front page: ${excerpts.length + 1} code excerpts from validated examples; edition ${data.edition} only.`);
+// The parallel panel shows a validated example that uses parallel, and its passing test with fork, part ends and join.
+fromSource(data.parallel.code, data.parallel.model);
+assert.match(data.parallel.code, /^\s*parallel \{/mu, 'The front-page parallel excerpt has no parallel');
+assert.equal(data.parallel.result, 'pass', 'The front-page parallel test must pass');
+for (const kind of ['fork', 'partEnd', 'join']) assert.ok(data.parallel.observations.some(o => o.kind === kind), `The parallel run shows no ${kind}`);
+assert.match(app, /<code>parallel<\/code>/u, 'The front page names parallel');
+console.log(`Front page: ${excerpts.length + 2} code excerpts from validated examples; edition ${data.edition} only.`);
