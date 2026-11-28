@@ -208,7 +208,7 @@
   },
   "parallel": {
     "model": "examples/58-startup-checks.swaml",
-    "sha256": "7343b928eb70796f803bed7e5269da7b9a05db9bdbf2d465a313ca8f671cbcc7",
+    "sha256": "5a78b35d13c734ab9940db7d73a7b7e25eb57ebf77a6a40d07d7304ba06e5570",
     "component": "Station",
     "operation": "startUp",
     "code": "operation startUp() {\n  parallel {\n    var settleMs: uint = 3;\n    wait (settleMs * 1ms);\n    cableChecked = true;\n  } {\n    wait 5ms;\n    gridChecked = true;\n  }\n  ready = true;\n  readyAtNs = Swaml::Time::now();\n}",
