@@ -164,6 +164,22 @@
       "TurnSignalFlasher::Neutral turns the lamp off at the next release": "pass",
       "TurnSignalFlasher::A blip between releases is not seen": "pass"
     },
+    "examples/58-startup-checks.swaml": {
+      "StartupChecks::Ready when both checks have ended": "pass"
+    },
+    "examples/59-charging-parts.swaml": {
+      "ChargingParts::Counts energy after the ramp": "pass",
+      "ChargingParts::Full battery ends both parts": "pass",
+      "ChargingParts::Unplugging ends both parts": "pass"
+    },
+    "examples/60-shared-message.swaml": {
+      "SharedMessage::Both parts get off": "pass",
+      "SharedMessage::Only the light sees the door": "pass"
+    },
+    "examples/61-seat-heater.swaml": {
+      "SeatHeater::An overheat ends both parts": "pass",
+      "SeatHeater::Switching off ends both parts": "pass"
+    },
     "examples/notation/catalog.swaml": {
       "Notation::Startup": "pass"
     },

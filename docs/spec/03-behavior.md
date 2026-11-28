@@ -36,7 +36,7 @@ Static errors are never caught. Interrupts and deadline/activation/resource viol
 
 ## 3.3 Statements and scopes
 
-var declares a typed local; assignment replaces a copied mutable cell or one place inside it. if requires bool. while tests first; until executes at least once unless its explicit limit is zero, and stops when its bool condition becomes true. Optional n times takes a uint-compatible expression evaluated once at entry; reaching the limit exits normally. for uses an initializer-local scope, bool condition, body and assignment update. for (x: T in values) iterates one copied fixed-array snapshot with a fresh element/body scope each time. Locals do not leak from blocks. There is no break, continue, do, bound or forEach syntax.
+var declares a typed local; assignment replaces a copied mutable cell or one place inside it. if requires bool. while tests first; until executes at least once unless its explicit limit is zero, and stops when its bool condition becomes true. Optional n times takes a uint-compatible expression evaluated once at entry; reaching the limit exits normally. for uses an initializer-local scope, bool condition, body and assignment update. for (x: T in values) iterates one copied fixed-array snapshot with a fresh element/body scope each time. Locals do not leak from blocks. There is no break, continue, do, bound or forEach syntax. From 3.1, `parallel { … } { … }` runs its blocks as parts at the same time (section 3.6, PAR-G01).
 
 wait D suspends for a positive duration. on receive p.m(bindings) { ... } or receive ... or after D { ... } waits for one input or optional timeout. Each payload is explicitly bound, each member has that statement as exclusive owner, and input received before the statement waits stays in the connector queue. Without timeout the wait is unbounded, subject to an entry deadline and host limits. Selecting a branch consumes one message once.
 
@@ -235,7 +235,7 @@ A state is an ordinary step of an operation's flow; this section and chapter 6.5
 | --- | --- |
 | SIF-S01 | **Which operations may contain states.** An operation with states is directly owned by a component definition, has no parameters and returns `void`; it has exactly one effective schedule entry in every occurrence of its component, `on start` (a waiting machine) or `on every P` (a periodic machine), with or without `deadline` and a release guard, never `concurrent`; it is never called and never nested in an operation; it contains no interrupt region and no plain receive statement. Case scripts contain no states. Violations are SW2008 (SIF-D01) with the messages listed in chapter 4.4. |
 | SIF-S02 | **Structure.** A state has at most one `on entry` and one `on exit`; state names are unique within an operation (SW2008, SIF-D03). |
-| SIF-S03 | **Items before inner states.** A state's braces hold its items, then inner states only (SW2008, SIF-D03). |
+| SIF-S03 | **Items before inner states.** A state's braces hold its items, then inner states only (SW2008, SIF-D03); from 3.1 they may instead end with one parallel, the state's parts (PAR-S03). |
 | SIF-S04 | **Where leaves stand.** `exit;` and `to S;` stand only inside a state's braces, directly or at any depth of `if`/`else` blocks standing there or inside an event line's block; never in `on entry`, `on exit`, a loop body, an interrupt region or the flow outside states. `on entry`, `on exit` and event line blocks contain no state, no plain receive statement and no `return`; `return` does not stand in a state's braces (SW2008, SIF-D02). |
 | SIF-S05 | **What statements in a state read.** Attributes of the executing occurrence, sampled port members, locals visible at the statement, constants and calls of operations that read state. In a waiting machine, the condition of an `if` standing directly in a state that reads `now()`, directly or through a called operation, is SW2006 (SIF-D04): a waiting state tests its conditions only when something wakes it, and time passing wakes nothing, so the condition would not be tested when the time it waits for comes; `after D` says that. `now()` in plain statements, event line blocks, `on entry`/`on exit` and periodic machines (which look at every release) is allowed. A port member that is not sampled is not readable at all (WP6-S01). |
 | SIF-S06 | **Jump targets.** `to S` names a state in a list containing the jump's state or an enclosing list, or inside parents standing directly in such a list; never through an `if` branch or loop body; never over a declaration used at or after the target (SW2008, SIF-D02). |
@@ -305,6 +305,77 @@ package LockController {
 ```
 
 One variable remembers the latest request; every state of `powered` sets it through the parent's line, and the resting states ask it. More examples: a state as a step followed by a decision in the flow ([interior light](../../examples/54-interior-light.swaml)), a parent whose stop line, `on exit` and timer apply to both of its inner states ([window auto-up](../../examples/55-window-auto-up.swaml)), a condition on a sampled value checked again at each delivery ([cooling fan](../../examples/56-cooling-fan.swaml)), a periodic machine with timers counted across releases ([turn signal flasher](../../examples/57-turn-signal-flasher.swaml)), a parent line that leaves from every inner state ([uplink session](../../examples/44-uplink-session.swaml)), the latest request kept in a variable ([lock latest request](../../examples/45-lock-latest-request.swaml)), lines that stay ([circuit breaker](../../examples/46-circuit-breaker.swaml)) and a computed timer whose line checks a value once ([sensor warm-up](../../examples/47-sensor-warmup.swaml)).
+
+### Parallel (3.1)
+
+`parallel { … } { … }` is a statement of two or more blocks; each block is a part that runs at the same time as the others, a flow of its own, which may contain states ([ADR 0027](../decisions/0027-parallel.md)). In the flow it forks: the flow waits at the parallel until every part has ended and then goes on with the next statement. Written last in a state's braces it holds the state's parts, its inner content as inner states are a parent's: the state forks them once, when its arrival look does not leave, and never again while it stays entered, because a parallel is not an item of a look; while they run the state waits as their parent, its lines, timers and statements apply, and when every part has ended the state is left as by `exit;`. A leave out of a part, a leaving line of a state around the parts, `return` and a failure end every part at once (chapter 6.5). A message is presented once to every part, and to every state around them, that waits with a line for it, and each of them reacts. `parallel` is a contextual word: a 3.0 name `parallel` keeps its meaning.
+
+| ID | Rule |
+| --- | --- |
+| PAR-G01 | **Grammar.** `Parallel: 'parallel' blocks+=Block+;` is a statement of the flow (`Statement`) and an item of a state's braces (`StateMember`). `parallel` is contextual: it starts a parallel only before `{`, so `parallel = 1;`, `parallel();` and a state, operation or attribute named `parallel` keep their 3.0 meaning, and a 3.1 workspace writes the name unquoted. The statements of a part have the identity of the parallel followed by `blocks`, the part index and the statement index, such as `Pkg::C.run/1/blocks/0/2` (chapter 7). The formatter writes the next block on the line of the closing brace: `} {`. |
+| PAR-S01 | **Where it stands.** In an operation, in the flow (the body, a block of the flow, a loop body, a part) or directly in a state's braces (PAR-S03); never in `on entry`, `on exit`, an event line's block, a receive branch or timeout, an interrupt region, a statement standing in a state (such as an `if` in its braces) or a case script (SW2008, PAR-D01). |
+| PAR-S02 | **Parts.** A parallel has two or more blocks (SW2008, PAR-D02). |
+| PAR-S03 | **In a state's braces.** A parallel stands last, after the state's items; the state has no inner states and no other parallel (SW2008, PAR-D03). Such a state is a parent of its parts, never a named step. |
+| PAR-S04 | **Waiting machines only.** An operation with states that contains a parallel is released `on start`; a periodic machine contains no parallel (SW2008, PAR-D04). A plain operation with a parallel may have any entry, and may be called. |
+| PAR-S05 | **No interrupt region in a part** (SW2008, PAR-D05), and no parallel in an interrupt region (PAR-S01). |
+| PAR-S06 | **Scopes.** Each part is a block of its own: a local declared in one part is not visible in another. A part reads the locals, parameters and bindings visible at the parallel but never assigns them, also not as the root of a place (SW2008 and SW2006, PAR-D06); the parts share only the component's attributes. The parts of a parallel in a state's braces see the flow's scope, not the locals of the state's look (SIF-R10). |
+| PAR-S07 | **Leaves and jumps.** `exit;` and `to S;` stand in the states of a part, never in its plain flow (SW2008, PAR-D07). A jump finds its target in its own lists outwards (SIF-S06), which leads out of the parallel but never into a part: a state inside a part is reached only from that part, so a jump to a state of another part of the same parallel and a jump into a part from outside are errors (PAR-D07). `return` stands where SIF-S04 allows it: in a part of a parallel in the flow, not in a part of a parallel in a state's braces. State names stay unique in the operation, parts included (SIF-S02). |
+
+```swaml
+package Startup {
+  port def Supply {
+    provides event ok();
+    provides event lost();
+  }
+  component def Station {
+    reversed port supply: Supply;
+    attribute cableChecked: bool = false;
+    attribute supplied: bool = false;
+    attribute ready: bool = false;
+    attribute lostCount: uint = 0;
+    operation control() {
+      parallel {
+        wait 3ms;
+        cableChecked = true;
+      } {
+        state waitSupply {
+          on receive supply.ok() {
+            supplied = true;
+            exit;
+          }
+        }
+      }
+      ready = true;
+      state running {
+        on receive supply.lost() {
+          lostCount = lostCount + 1;
+        }
+        parallel {
+          state metering {
+            on receive supply.lost() exit;
+          }
+        } {
+          state logging {
+            on receive supply.lost() exit;
+          }
+        }
+      }
+      ready = false;
+    }
+    schedule {
+      on start control();
+    }
+  }
+  component def Grid {
+    port supply: Supply;
+  }
+  component station: Station;
+  component grid: Grid;
+  connect (grid.supply, station.supply);
+}
+```
+
+The station is ready when the cable check has waited 3 ms and the supply has said `ok`, whichever comes last. In `running` one `lost()` is counted once by `running` and taken by both parts; both parts then end, so `running` is left as by `exit;` and `ready` is false again.
 
 ## 3.7 Case scripts
 

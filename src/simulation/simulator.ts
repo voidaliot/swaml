@@ -1104,6 +1104,10 @@ class Interpreter {
         }
     }
     private finish(f: Frame, value?: Value, failure?: string, message?: string): void {
+        // A flow that ends while parts it forked still run ends them where they are (a failure of the state that holds them;
+        // PAR-R06), before it is done itself.
+        if (f.group && !f.group.done)
+            this.halt(f.group, true);
         if (f.part)
             return this.endPart(f, failure, message);
         f.done = true;

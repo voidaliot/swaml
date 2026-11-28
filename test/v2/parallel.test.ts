@@ -5,6 +5,8 @@ import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { AstUtils } from 'langium';
 import { formatDocument } from '../../src/language/formatter.js';
+import { projectModel } from '../../src/language/projection.js';
+import { semanticIndex } from '../../src/language/path-services.js';
 import { statementIdentity } from '../../src/language/semantic.js';
 import { readFileSync } from 'node:fs';
 import { runCase, simulate } from '../../src/simulation/simulator.js';
@@ -350,5 +352,44 @@ test('PAR examples 58 to 61 (fork and join, parts in a state, both parts get the
             assert.equal(first.result, 'pass', `${name}: ${first.message}`);
             assert.equal(JSON.stringify(first.run?.trace), JSON.stringify(second.run?.trace), `${name} is deterministic`);
         }
+    }
+});
+
+test('PAR-R06 a failure of the state that holds the parts ends them where they are', async () => {
+    const control = `run() {
+  state s {
+    on receive p.k() { fail "boom"; }
+    parallel { state a { after 5ms { y = 1; } } } { state b { on receive p.n() exit; } }
+  }
+}`;
+    const { store, trace, r } = await drive(machine(control), 'publish p.k(); wait 10ms; publish p.n();', 2e7);
+    assert.equal(store.y, 0, 'the halted part\'s timer never ran');
+    assert.deepEqual(of(trace, 'partEnd').map(o => o.reason), ['halted', 'halted']);
+    assert.equal(of(trace, 'failure').find(o => o.subject === 'c.run')?.reason, 'Failure');
+    assert.equal(r.machines['c.run'].live, false);
+});
+
+test('PAR-R03 parts of a concurrent entry and of a primary-subject call in a test run in their activation', async () => {
+    const concurrent = sampleModel(machine('run() { }', { ops: 'operation both() { parallel { wait 1ms; } { wait 2ms; } }' }), '').replace('on start run();', 'on start run(); on start both() concurrent;');
+    const p = await parse(concurrent);
+    assert.deepEqual(p.errors.map(e => e.message), []);
+    const run = simulate([p.model], 'Par', { untilNs: 1e7 });
+    assert.equal(run.trace.find(o => o.kind === 'complete' && o.subject === 'c.both')?.timeNs, 2e6);
+    const cased = await parse(`package Par { component def C { attribute x: uint = 0; operation both() { parallel { wait 1ms; x = x + 1; } { wait 2ms; x = x + 10; } } } component c: C; test t of c { c.both(); assert c.x == 11; } }`);
+    assert.deepEqual(cased.errors.map(e => e.message), []);
+    const verdict = runCase([cased.model], 'Par::t', { untilNs: 1e8 });
+    assert.equal(verdict.result, 'pass', verdict.message);
+    assert.equal(verdict.run?.trace.find(o => o.kind === 'join')?.timeNs, 2e6);
+});
+
+test('PAR-G01 a half-typed parallel is a syntax error; validation, projection and the index keep working and the formatter refuses it', async () => {
+    for (const text of ['parallel { x = 1; } {', 'parallel {', 'parallel { state a { on receive p.n() exit; } } { state b { on receive p.n() to'])
+    {
+        const source = sampleModel(machine(`run() { ${text} }`), '');
+        const p = await parseSample(source);
+        assert.ok(p.doc.parseResult.parserErrors.length > 0, text);
+        assert.doesNotThrow(() => projectModel([p.model]), text);
+        assert.doesNotThrow(() => semanticIndex([p.model]), text);
+        assert.throws(() => formatDocument(p.doc), /Fix syntax errors before formatting./u, 'a document with syntax errors is not formatted');
     }
 });
