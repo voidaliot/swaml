@@ -8,6 +8,8 @@
       "meaning": "Introduces a state timer, receive timeout or success schedule dependency.",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Starts something after a time or after another operation, as a state timer, a receive timeout or a schedule entry that follows its predecessor.",
+      "usage": "on every 20ms slot();\nafter slot checkpoint();",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -21,6 +23,8 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true, also in view filters.",
+      "usage": "if (ready and count > 0) {\n  count = count - 1;\n}",
       "example": "FilterPrimary ({infer FilterBinary.left=current} operator='and' right=FilterPrimary)*;",
       "contextual": false,
       "productions": [
@@ -34,6 +38,8 @@
       "meaning": "Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.",
       "concern": "Runtime failure and lazy fallback",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Fails the running operation or case when its condition is false, which is how a test checks a result.",
+      "usage": "assert count == 0;",
       "example": "'assert' condition=Expression ';';",
       "contextual": false,
       "productions": [
@@ -45,6 +51,9 @@
       "meaning": "Records that a top-level occurrence of the package takes part in a use case or test other than as its subject.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Lets occurrences of the package take part in a use case or test without being its subject, such as actors or stubs.",
+      "where": "Directly in a package.",
+      "usage": "associate customer, bank to 'Withdraw cash';",
       "example": "'associate' occurrence=[ComponentUsage:Name] (',' moreOccurrences+=[ComponentUsage:Name])* 'to' target=[Scenario:Name] (',' moreTargets+=[Scenario:Name])* ';';",
       "contextual": true,
       "productions": [
@@ -57,6 +66,8 @@
       "meaning": "Declares typed occurrence state or an immutable requirement value.",
       "concern": "Attributes and lexical locals",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a named, typed value, kept with a starting value by each occurrence of a component, carried by a port or fixed in a requirement.",
+      "usage": "attribute count: uint = 0;",
       "example": "(redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -69,6 +80,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of the two values true and false.",
+      "usage": "attribute ready: bool = false;",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -80,6 +93,9 @@
       "meaning": "Names the design that a satisfy claim refers to, or the test that a verify claim refers to.",
       "concern": "Requirements and package intent links",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Names the design a satisfy link points to, or the test a verify link points to.",
+      "where": "In satisfy and verify links.",
+      "usage": "satisfy 'Fast start' by Controller;",
       "example": "'satisfy' requirement=[Requirement:QualifiedName] 'by' design=Path ';';",
       "contextual": true,
       "productions": [
@@ -93,6 +109,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of whole numbers from 0 to 255.",
+      "usage": "attribute level: byte = 200;",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -104,6 +122,8 @@
       "meaning": "Serves a provided operation as an on call schedule trigger, or answers a request at an actor port as an on call branch of a case script.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Answers a request for a provided operation, in a schedule entry or as a branch of a case script.",
+      "usage": "on call link.authorize(amount) authorize(amount);",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -116,6 +136,8 @@
       "meaning": "Completes the use case keyword pair use case.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "The second word of use case, and an ordinary name anywhere else.",
+      "usage": "use case Startup of demo { }",
       "example": "'use' 'case' | 'test';",
       "contextual": true,
       "productions": [
@@ -128,6 +150,8 @@
       "meaning": "Declares a reusable definition or a distinct owned occurrence.",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a component, either a reusable definition with def or an occurrence or part, typed by a definition or with its own body.",
+      "usage": "component def Pump {\n  attribute rpm: uint = 0;\n}\ncomponent pump: Pump;",
       "example": "'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';",
       "contextual": false,
       "productions": [
@@ -140,6 +164,8 @@
       "meaning": "Permits overlapping non-writing snapshot activations.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Lets the activations of one schedule entry overlap others, as long as the operation writes no component state.",
+      "usage": "on every 5ms report() concurrent;",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -151,6 +177,8 @@
       "meaning": "Joins compatible ports; boundary-to-child derives forwarding.",
       "concern": "Policy-bearing connection",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Joins two compatible ports so their members reach each other, optionally with a name and a QoS policy.",
+      "usage": "connect (sender.output, receiver.input);",
       "example": "(redefines?='redefines')? 'connect' (name=Name)? (':' policy=[QosPolicy:QualifiedName])? '(' source=Path ',' target=Path ')' (documentation=Documentation? ';' | '{' documentation=Documentation? memberPolicies+=MemberPolicy+ '}');",
       "contextual": false,
       "productions": [
@@ -162,6 +190,8 @@
       "meaning": "Makes an attribute immutable for its occurrence.",
       "concern": "Attributes and lexical locals",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Fixes an attribute's value for each occurrence, so no operation can change it.",
+      "usage": "const attribute limit: uint = 500;",
       "example": "(redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -173,6 +203,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a record type with named, typed fields.",
+      "usage": "datatype Reading {\n  value: real;\n  unit: string;\n}",
       "example": "'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';",
       "contextual": false,
       "productions": [
@@ -184,6 +216,8 @@
       "meaning": "Used in schedule entry and successful chaining; see its grammar contexts and normative constraints.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Sets how long each activation of a schedule entry may take before it counts as a deadline violation.",
+      "usage": "on every 20ms poll() deadline 5ms;",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -195,6 +229,8 @@
       "meaning": "Used in component definitions and usages; see its grammar contexts and normative constraints.",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def, qos def and view def.",
+      "usage": "port def Messages {\n  provides event message(value: int);\n}",
       "example": "'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';",
       "contextual": false,
       "productions": [
@@ -210,6 +246,9 @@
       "meaning": "Used in platform nodes and placement; see its grammar contexts and normative constraints.",
       "concern": "Platform Nodes and placement",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Places a software occurrence, or one of its scheduled operations, on a node of the platform.",
+      "where": "Inside a deployment.",
+      "usage": "deploy workers on rear;",
       "example": "'deploy' target=Path? 'on' node=Path ';';",
       "contextual": false,
       "productions": [
@@ -221,6 +260,8 @@
       "meaning": "Places software root occurrences on platform Node occurrences.",
       "concern": "Platform Nodes and placement",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Declares on which platform nodes a top-level software occurrence runs.",
+      "usage": "deployment OnVehicle of Demo on Vehicle {\n  deploy on ecu;\n}",
       "example": "'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';",
       "contextual": false,
       "productions": [
@@ -232,6 +273,8 @@
       "meaning": "Used in statements and decisions; see its grammar contexts and normative constraints.",
       "concern": "Statements and decisions",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Gives what happens when the if condition is false, as a block, another if or the second value of a conditional expression.",
+      "usage": "if (ok) {\n  count = count + 1;\n} else {\n  fail \"Not ok\";\n}",
       "example": "'if' '(' condition=Expression ')' (then=Block | then=ShortBody) ('else' (otherwise=Block | otherwise=ShortBody | otherwise=ElseIf))?;",
       "contextual": false,
       "productions": [
@@ -244,6 +287,9 @@
       "meaning": "Names the action that runs once when a state is reached (on entry).",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "After on, gives the block a state runs once each time the flow reaches it.",
+      "where": "Inside a state.",
+      "usage": "state starting {\n  on entry {\n    lamp = true;\n  }\n  after 1s exit;\n}",
       "example": "'on' kind=('entry'|'exit') body=Block;",
       "contextual": false,
       "productions": [
@@ -255,6 +301,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a type whose values are a fixed list of names.",
+      "usage": "enum Mode {\n  idle, active\n}",
       "example": "'enum' name=Name '{' documentation=Documentation? literals+=Name (',' literals+=Name)* '}';",
       "contextual": false,
       "productions": [
@@ -266,6 +314,9 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Declares a port member that carries a message whose parameters are copied to the receiver.",
+      "where": "Inside a port definition or port body.",
+      "usage": "provides event message(value: int);",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -277,6 +328,8 @@
       "meaning": "Used in schedule entry and successful chaining; see its grammar contexts and normative constraints.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs a schedule entry periodically, once per period.",
+      "usage": "on every 10ms poll();",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -288,6 +341,9 @@
       "meaning": "Leaves the state it is written in and goes on with what is written next (exit;), or names the action that runs when a state is left (on exit).",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Leaves the current state and goes on with what follows it, or after on gives the block that runs whenever the state is left.",
+      "where": "Inside a state.",
+      "usage": "on receive door.closed() exit;",
       "example": "{infer Exit} 'exit' ';';",
       "contextual": false,
       "productions": [
@@ -300,6 +356,8 @@
       "meaning": "Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.",
       "concern": "Runtime failure and lazy fallback",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Stops the running operation or case with a failure message.",
+      "usage": "fail \"No value available\";",
       "example": "'fail' reason=STRING ';';",
       "contextual": false,
       "productions": [
@@ -311,6 +369,8 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The bool value false.",
+      "usage": "attribute open: bool = false;",
       "example": "{infer Literal} (number=Numeric | text=STRING | boolean=('true'|'false') | duration=Duration);",
       "contextual": false,
       "productions": [
@@ -322,6 +382,8 @@
       "meaning": "Used in loops and copied iteration; see its grammar contexts and normative constraints.",
       "concern": "Loops and copied iteration",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Repeats a block with a counter, or once for each element of a copied fixed array.",
+      "usage": "for (value: int in values) {\n  sum = sum + value;\n}",
       "example": "'for' '(' initializer=LocalVariable condition=Expression ';' update=ForUpdate ')' body=Block;",
       "contextual": false,
       "productions": [
@@ -334,6 +396,9 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Declares that a port operation may safely run more than once, which an atLeastOnce policy requires.",
+      "where": "Inside a port definition, before operation.",
+      "usage": "provides idempotent operation store(value: int);",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -345,6 +410,8 @@
       "meaning": "Starts a decision: an if statement, whose else may be followed by another if (else if, SIF-G01), a whole-expression conditional (WP2-G01), or (from 3.0) the release guard of an every, receive or after schedule entry (WP7-S01).",
       "concern": "Statements and decisions",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs a block only when a condition is true, and also chooses between two values or guards a schedule entry.",
+      "usage": "if (count > 3) {\n  count = 0;\n}",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -358,6 +425,8 @@
       "meaning": "Used in packages and imports; see its grammar contexts and normative constraints.",
       "concern": "Packages and imports",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Makes the top-level declarations of another package usable by their short names.",
+      "usage": "import Swaml::Views;",
       "example": "'import' namespace=QualifiedName ';';",
       "contextual": false,
       "productions": [
@@ -369,6 +438,8 @@
       "meaning": "Used in attributes and lexical locals; see its grammar contexts and normative constraints.",
       "concern": "Attributes and lexical locals",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Marks a parameter as input, which is the default and cannot be changed by the operation, and separates element and array in a for loop.",
+      "usage": "operation def twice(in x: int) returns int {\n  return 2 * x;\n}",
       "example": "(direction=('in'|'out'))? name=Name ':' type=TypeRef;",
       "contextual": true,
       "productions": [
@@ -382,6 +453,9 @@
       "meaning": "Adds a subject selection to a view.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Adds an element to a view, and with recursive everything inside it.",
+      "where": "Inside the braces of a view.",
+      "usage": "include Demo.sender;",
       "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
       "contextual": false,
       "productions": [
@@ -393,6 +467,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of signed whole numbers between -9007199254740991 and 9007199254740991.",
+      "usage": "var delta: int = -4;",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -404,6 +480,8 @@
       "meaning": "Used in armed interrupt and cancellation; see its grammar contexts and normative constraints.",
       "concern": "Armed interrupt and cancellation",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs a block that a matching message cuts short, running the handler after on receive instead.",
+      "usage": "interruptible {\n  wait 8ms;\n  last = 99;\n} on receive input.message(value) {\n  last = value;\n}",
       "example": "'interruptible' body=Block 'on' 'receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')' handler=Block;",
       "contextual": false,
       "productions": [
@@ -415,6 +493,8 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In a view filter, compares the kind of each selected element, such as \"component\" or \"operation\".",
+      "usage": "include Demo recursive where kind == \"component\";",
       "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
       "contextual": true,
       "productions": [
@@ -427,6 +507,8 @@
       "meaning": "Used in lexical and path spelling; see its grammar contexts and normative constraints.",
       "concern": "Lexical and path spelling",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Counts the number before it in milliseconds.",
+      "usage": "wait 250ms;",
       "example": "value=INT unit=('ns'|'us'|'ms'|'s');",
       "contextual": true,
       "productions": [
@@ -439,6 +521,8 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In a view filter, compares the name of each selected element.",
+      "usage": "include Demo recursive where name != \"logger\";",
       "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
       "contextual": true,
       "productions": [
@@ -451,6 +535,8 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Turns true into false and false into true, in expressions and in view filters.",
+      "usage": "if (not ready) {\n  return;\n}",
       "example": "{infer FilterNot} 'not' operand=FilterPrimary | FilterComparison | '(' FilterExpression ')';",
       "contextual": false,
       "productions": [
@@ -463,6 +549,8 @@
       "meaning": "Used in lexical and path spelling; see its grammar contexts and normative constraints.",
       "concern": "Lexical and path spelling",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Counts the number before it in nanoseconds, the unit every duration is measured in.",
+      "usage": "wait 500ns;",
       "example": "value=INT unit=('ns'|'us'|'ms'|'s');",
       "contextual": true,
       "productions": [
@@ -475,6 +563,8 @@
       "meaning": "Used in use cases, tests and associations; see its grammar contexts and normative constraints.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Names the subject of a use case, test or view, or the software root a deployment places.",
+      "usage": "test Idle of demo {\n  assert demo.count == 0;\n}",
       "example": "'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';",
       "contextual": false,
       "productions": [
@@ -488,6 +578,8 @@
       "meaning": "Starts a schedule trigger (on start, on every, on receive, on call), an action or event line of a state (on entry, on exit, on receive), a receive statement, an on call branch of a case script or an interrupt handler, or the target of a deployment or deploy statement.",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Starts a trigger or handler, such as on start, on every, on receive, on call, on entry and on exit, and names the platform or node in a deployment.",
+      "usage": "on receive input.message(value) accept(value);",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -505,6 +597,8 @@
       "meaning": "Declares executable behavior; def supplies a reusable signature/body.",
       "concern": "Operations and nested ownership",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Declares behavior that can be called or scheduled, or a port member that one side calls and the other implements.",
+      "usage": "operation add(a: int, b: int) returns int {\n  return a + b;\n}",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -518,6 +612,9 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Lets a port stay unconnected, and a request through an unconnected one fails as unavailable.",
+      "where": "Before port.",
+      "usage": "optional port diagnostics: Diagnostics;",
       "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
       "contextual": false,
       "productions": [
@@ -529,6 +626,8 @@
       "meaning": "Used in suspending wait and receive; see its grammar contexts and normative constraints.",
       "concern": "Suspending wait and receive",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Is true when either side is true, evaluating the right side only when the left one is false, and in a receive adds another branch or a timeout.",
+      "usage": "if (empty or stopped) {\n  return;\n}",
       "example": "'on' branches+=ReceiveBranch ('or' branches+=ReceiveBranch)* ('or' 'after' (timeout=Duration | '(' timeoutValue=Expression ')') timeoutBody=Block)?;",
       "contextual": false,
       "productions": [
@@ -543,6 +642,8 @@
       "meaning": "Used in attributes and lexical locals; see its grammar contexts and normative constraints.",
       "concern": "Attributes and lexical locals",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Marks a parameter that the operation sets and that is copied back to the caller only when the operation succeeds.",
+      "usage": "operation measure(out result: int) {\n  result = 42;\n}",
       "example": "(direction=('in'|'out'))? name=Name ':' type=TypeRef;",
       "contextual": true,
       "productions": [
@@ -555,6 +656,8 @@
       "meaning": "Used in packages and imports; see its grammar contexts and normative constraints.",
       "concern": "Packages and imports",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a package, the closed context that owns definitions, occurrences, connections, cases and their links.",
+      "usage": "package Hello {\n}",
       "example": "'package' name=QualifiedName '{' documentation=Documentation? (imports+=Import | elements+=Element | connections+=Connect | associations+=Association | satisfactions+=Satisfaction | verifications+=Verification)* '}';",
       "contextual": false,
       "productions": [
@@ -566,6 +669,8 @@
       "meaning": "Starts a parallel (3.1): two or more blocks, each a part that runs at the same time as its own flow; in the flow it ends when every part has ended, in a state's braces it holds the state's parts (chapter 3.6).",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs two or more blocks at the same time and goes on once every one of them has ended.",
+      "usage": "parallel {\n  cableChecked = true;\n} {\n  gridChecked = true;\n}",
       "example": "'parallel' blocks+=Block+;",
       "contextual": true,
       "productions": [
@@ -578,6 +683,8 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In a view filter, compares the full path of each selected element.",
+      "usage": "include Demo recursive where path != \"Demo.audit\";",
       "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
       "contextual": true,
       "productions": [
@@ -590,6 +697,8 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Declares a port, the connection point through which a component talks to other components, typed by a port definition or with its own body.",
+      "usage": "port output: Messages;",
       "example": "'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';",
       "contextual": false,
       "productions": [
@@ -602,6 +711,9 @@
       "meaning": "Offers an attribute/event or implements an operation member.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Marks a port member that this side sends, for an attribute or event, or implements, for an operation.",
+      "where": "Inside a port definition or port body.",
+      "usage": "provides attribute speed: int;",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -613,6 +725,8 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Emits an event through a port.",
+      "usage": "publish output.message(7);",
       "example": "kind=('send'|'publish') endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';",
       "contextual": false,
       "productions": [
@@ -624,6 +738,9 @@
       "meaning": "Used in policy-bearing connection; see its grammar contexts and normative constraints.",
       "concern": "Policy-bearing connection",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Declares, with qos def, a named delivery policy that connections and their members can use.",
+      "where": "Directly in a package that imports Swaml::Qos.",
+      "usage": "qos def Small: Policy {\n  delivery = Delivery.atMostOnce;\n  ordering = Ordering.fifo;\n  capacity = 2;\n  overflow = Overflow.reject;\n  requestTimeout = 50ms;\n}",
       "example": "'qos' 'def' name=Name (':' base=QualifiedName)? '{' documentation=Documentation? settings+=PolicySetting* '}';",
       "contextual": false,
       "productions": [
@@ -635,6 +752,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of finite numbers with a fraction part, such as 21.5.",
+      "usage": "attribute temperature: real = 21.5;",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -646,6 +765,8 @@
       "meaning": "Used in suspending wait and receive; see its grammar contexts and normative constraints.",
       "concern": "Suspending wait and receive",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names.",
+      "usage": "on receive input.message(value) {\n  last = value;\n} or after 1ms {\n  last = -1;\n}",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -660,6 +781,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Writes a value of a datatype by giving every field, and like every value it is copied when passed or assigned.",
+      "usage": "attribute origin: Point = record Point { x = 0; y = 0; };",
       "example": "'record' type=[DataType:QualifiedName] '{' fields+=FieldValue* '}';",
       "contextual": false,
       "productions": [
@@ -671,6 +794,9 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Makes an include add everything inside the selected element as well.",
+      "where": "After the path of an include.",
+      "usage": "include Demo recursive;",
       "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
       "contextual": false,
       "productions": [
@@ -682,6 +808,8 @@
       "meaning": "Replaces an inherited member: an attribute, port, operation, connect or part (the 3.1 part redefinition, which may change its type), and from 3.2 a schedule entry with the same trigger and operation. Without it, a part written again adds to the inherited part (3.2, ADD-S01) and an inherited name is an error (chapter 1.2).",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Replaces an inherited member, part or schedule entry instead of adding to it.",
+      "usage": "component fast: Poller {\n  redefines const attribute periodMs: uint = 4;\n}",
       "example": "(redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName] ('[' size=INT ']')?)? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');",
       "contextual": false,
       "productions": [
@@ -699,6 +827,8 @@
       "meaning": "Used in requirements and package intent links; see its grammar contexts and normative constraints.",
       "concern": "Requirements and package intent links",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Declares a requirement whose attributes are fixed values and whose doc comment states it.",
+      "usage": "requirement 'Cash limit' {\n  attribute limit: uint = 500;\n}",
       "example": "'requirement' name=Name '{' documentation=Documentation? attributes+=Attribute* '}';",
       "contextual": false,
       "productions": [
@@ -710,6 +840,9 @@
       "meaning": "Receives an attribute/event or requests an operation member.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Marks a port member that this side receives, for an attribute or event, or calls, for an operation.",
+      "where": "Inside a port definition or port body.",
+      "usage": "requires operation authorize(amount: uint) returns bool;",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -721,6 +854,8 @@
       "meaning": "Used in expression calls and copied out values; see its grammar contexts and normative constraints.",
       "concern": "Expression calls and copied out values",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Ends the operation, giving back its result when it has one.",
+      "usage": "return a + b;",
       "example": "'return' value=Expression? ';';",
       "contextual": false,
       "productions": [
@@ -732,6 +867,8 @@
       "meaning": "Declares the result type; omitted result is void.",
       "concern": "Operations and nested ownership",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Gives the result type of an operation.",
+      "usage": "operation def half(x: real) returns real {\n  return x / 2.0;\n}",
       "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
@@ -744,6 +881,9 @@
       "meaning": "Flips each direction of a port usage.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Flips the direction of every member of a port, so the same port definition serves both ends of a connection.",
+      "where": "Before port.",
+      "usage": "reversed port input: Messages;",
       "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
       "contextual": true,
       "productions": [
@@ -756,6 +896,8 @@
       "meaning": "Used in lexical and path spelling; see its grammar contexts and normative constraints.",
       "concern": "Lexical and path spelling",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Counts the number before it in seconds.",
+      "usage": "wait 2s;",
       "example": "value=INT unit=('ns'|'us'|'ms'|'s');",
       "contextual": true,
       "productions": [
@@ -768,6 +910,9 @@
       "meaning": "Records the intent that a component definition or occurrence path declared in the package satisfies a requirement.",
       "concern": "Requirements and package intent links",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Records the claim that a component definition or occurrence meets a requirement, as intent rather than proof.",
+      "where": "Directly in a package.",
+      "usage": "satisfy Delivery by Demo.receiver;",
       "example": "'satisfy' requirement=[Requirement:QualifiedName] 'by' design=Path ';';",
       "contextual": false,
       "productions": [
@@ -779,6 +924,8 @@
       "meaning": "Owns trigger-to-operation bindings.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Holds the entries that say when the operations of a component run.",
+      "usage": "schedule {\n  on start boot();\n}",
       "example": "'schedule' '{' entries+=ScheduleEntry* '}';",
       "contextual": false,
       "productions": [
@@ -790,6 +937,8 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
+      "summary": "Sets a new value of a provided port attribute, which the connected side receives.",
+      "usage": "send status.level(3);",
       "example": "kind=('send'|'publish') endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';",
       "contextual": false,
       "productions": [
@@ -801,6 +950,8 @@
       "meaning": "Used in component definitions and usages; see its grammar contexts and normative constraints.",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Makes a component definition inherit every member of another definition.",
+      "usage": "component def FastPump specializes Pump {\n  const attribute maxRpm: uint = 6000;\n}",
       "example": "'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';",
       "contextual": false,
       "productions": [
@@ -812,6 +963,8 @@
       "meaning": "Used in schedule entry and successful chaining; see its grammar contexts and normative constraints.",
       "concern": "Schedule entry and successful chaining",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs a schedule entry once, right after the system has been initialized.",
+      "usage": "on start boot();",
       "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
@@ -823,6 +976,8 @@
       "meaning": "Declares a state, a step of an operation's flow that runs on entry once and looks at its items each time something happens to it (chapter 3.6).",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Declares a step of an operation's flow that waits until an event, a timer or a check written in it leaves it.",
+      "usage": "state idle {\n  on receive door.open() exit;\n}",
       "example": "'state' name=Name '{' documentation=Documentation? statements+=StateMember* '}';",
       "contextual": true,
       "productions": [
@@ -835,6 +990,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of text written in double quotes.",
+      "usage": "attribute label: string = \"ready\";",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -846,6 +1003,8 @@
       "meaning": "Declares a test: a package member that may name a top-level subject occurrence with of and is the target of verify links.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Declares a test of the package, a script that may also read the private state of its subject and associated software and that verify links can name.",
+      "usage": "test 'Starts empty' of demo {\n  assert demo.count == 0;\n}",
       "example": "'use' 'case' | 'test';",
       "contextual": true,
       "productions": [
@@ -858,6 +1017,9 @@
       "meaning": "Introduces a once-evaluated uint loop limit.",
       "concern": "Loops and copied iteration",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Limits a while or until loop to at most this many rounds.",
+      "where": "Inside the parentheses of while or until.",
+      "usage": "while (count < 10, 3 times) {\n  count = count + 1;\n}",
       "example": "'while' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
       "contextual": true,
       "productions": [
@@ -871,6 +1033,8 @@
       "meaning": "Starts a jump to a state, to S; (SIF-G01), or introduces the case of an associate link.",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
+      "usage": "after 250ms to unlocked;",
       "example": "'to' target=Name ';';",
       "contextual": true,
       "productions": [
@@ -884,6 +1048,8 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The bool value true.",
+      "usage": "attribute enabled: bool = true;",
       "example": "{infer Literal} (number=Numeric | text=STRING | boolean=('true'|'false') | duration=Duration);",
       "contextual": false,
       "productions": [
@@ -895,6 +1061,8 @@
       "meaning": "Catches runtime expression failures with a lazy compatible fallback.",
       "concern": "Runtime failure and lazy fallback",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Evaluates an expression and uses the fallback value instead when it fails at run time, or with no fallback ignores the failure of a void call.",
+      "usage": "var ratio: real = try(10.0 / divisor, 0.0);",
       "example": "'try' '(' expression=Expression (',' fallback=Expression)? ')';",
       "contextual": false,
       "productions": [
@@ -906,6 +1074,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The type of whole numbers from 0 to 9007199254740991, which durations also use as nanoseconds.",
+      "usage": "attribute count: uint = 0;",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -917,6 +1087,8 @@
       "meaning": "Runs body then tests the stopping condition.",
       "concern": "Loops and copied iteration",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Runs a block and repeats it until a condition becomes true.",
+      "usage": "until (count >= 3) {\n  count = count + 1;\n}",
       "example": "'until' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
       "contextual": false,
       "productions": [
@@ -928,6 +1100,8 @@
       "meaning": "Used in lexical and path spelling; see its grammar contexts and normative constraints.",
       "concern": "Lexical and path spelling",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Counts the number before it in microseconds.",
+      "usage": "on every 500us sample();",
       "example": "value=INT unit=('ns'|'us'|'ms'|'s');",
       "contextual": true,
       "productions": [
@@ -940,6 +1114,8 @@
       "meaning": "Starts the use case keyword pair use case: a package member that names a top-level occurrence of its package as subject with of.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Starts use case, a package member that describes how actors work with a subject occurrence.",
+      "usage": "use case 'Withdraw cash' of atm {\n  publish customer.panel.cashRequested(100);\n}",
       "example": "'use' 'case' | 'test';",
       "contextual": true,
       "productions": [
@@ -952,6 +1128,8 @@
       "meaning": "Used in attributes and lexical locals; see its grammar contexts and normative constraints.",
       "concern": "Attributes and lexical locals",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Declares a local value of an operation or case script.",
+      "usage": "var total: int = 0;",
       "example": "'var' name=Name ':' type=TypeRef '=' value=Expression ';';",
       "contextual": false,
       "productions": [
@@ -963,6 +1141,9 @@
       "meaning": "Records the intent that a test of the package verifies a requirement; many-to-many.",
       "concern": "Requirements and package intent links",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Records the claim that a test of the package checks a requirement.",
+      "where": "Directly in a package.",
+      "usage": "verify 'Starts empty' by 'Empty at start';",
       "example": "'verify' requirement=[Requirement:QualifiedName] 'by' test=[Scenario:Name] ';';",
       "contextual": false,
       "productions": [
@@ -974,6 +1155,9 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Declares a diagram of the model, typed by a view kind such as General or Sequence.",
+      "where": "Directly in a package that imports Swaml::Views.",
+      "usage": "view overview: General of demo;",
       "example": "'view' 'def' name=Name documentation=Documentation? ';';",
       "contextual": true,
       "productions": [
@@ -987,6 +1171,8 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "The result type of an operation that gives back no value, which is also what leaving out returns means.",
+      "usage": "operation reset() returns void {\n  count = 0;\n}",
       "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
@@ -998,6 +1184,8 @@
       "meaning": "Suspends for a duration and releases the serial lock.",
       "concern": "Suspending wait and receive",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Pauses the activation for a duration and lets other work of the component run meanwhile.",
+      "usage": "wait 10ms;",
       "example": "'wait' (duration=Duration | '(' delay=Expression ')') ';';",
       "contextual": false,
       "productions": [
@@ -1009,6 +1197,9 @@
       "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
       "concern": "Seven library view definitions",
       "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "Filters what an include adds to a view by comparing name, kind or path.",
+      "where": "At the end of an include.",
+      "usage": "include Demo recursive where kind == \"operation\";",
       "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
       "contextual": false,
       "productions": [
@@ -1020,6 +1211,8 @@
       "meaning": "Used in loops and copied iteration; see its grammar contexts and normative constraints.",
       "concern": "Loops and copied iteration",
       "normative": "docs/spec/03-behavior.md",
+      "summary": "Repeats a block as long as a condition is true, testing it before each round.",
+      "usage": "while (count < 3) {\n  count = count + 1;\n}",
       "example": "'while' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
       "contextual": false,
       "productions": [
