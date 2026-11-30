@@ -31,11 +31,11 @@ export const publishedEditions = new Map([
 ]);
 
 /**
- * The release tag whose files the pins equal. By default the edition's own tag v<edition>;
+ * The edition whose release tag holds the files the pins equal. By default the edition itself;
  * the 0.1.0 to 1.1.1 publications were rebuilt by the 1.2.0 release (e175de6), so
- * their published files are those at v1.2.0.
+ * their published files are those at the 1.2.0 tag. scripts/release-tags.json names the tags.
  */
-export const pinnedAtTag = new Map(['0.1.0', '1.0.0', '1.1.0', '1.1.1'].map(edition => [edition, 'v1.2.0']));
+export const pinnedAtEdition = new Map(['0.1.0', '1.0.0', '1.1.0', '1.1.1'].map(edition => [edition, '1.2.0']));
 
 /**
  * Edition-specific workspace copies, compared with the hash their edition's

@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { editionTree, publishedEdition, readManifest } from './site-publication.mjs';
+import { releaseTagName } from './release-tags.mjs';
 
 // The browsable specification of the site (showcase/scripts/build-spec.mjs) is checked independently of its generator:
 // every source of the published book has a page, every internal link and anchor resolves, no Markdown escape leaks
@@ -25,7 +26,7 @@ const textOf = html => html.replace(/<pre[\s\S]*?<\/pre>/g, ' ').replace(/<code[
 export async function checkSiteSpec(site, repoRoot = repo) {
     const { edition, manifest, sources } = await expectedSpecSources(repoRoot);
     // Repository links name files of the edition tag; without the tag in the checkout, the manifest's files.
-    const tree = editionTree(repoRoot, edition, manifest);
+    const tree = editionTree(repoRoot, edition, manifest), editionTag = releaseTagName(repoRoot, edition);
     // Every file of the site, with its exact case, so that a link resolves the same on Windows and Linux.
     const all = new Set();
     async function walk(path) { for (const e of await readdir(join(site, path), { withFileTypes: true })) { const p = path ? `${path}/${e.name}` : e.name; if (e.isDirectory()) await walk(p); else all.add(p); } }
@@ -95,13 +96,13 @@ export async function checkSiteSpec(site, repoRoot = repo) {
             if (/^https?:\/\//.test(url)) {
                 // Repository links open the published edition: its tag, its release asset or the repository itself; a numbered
                 // issue that the book cites (such as issue #72 on what one step is) is a reference, not edition content.
-                const repoUrl = 'https://github.com/voidaliot/swaml', tagged = `${repoUrl}/blob/v${edition}/`;
+                const repoUrl = 'https://github.com/voidaliot/swaml', tagged = `${repoUrl}/blob/${editionTag}/`;
                 if (new RegExp(`^${repoUrl.replaceAll('.', '\\.')}/issues/[1-9][0-9]*$`).test(url)) continue;
                 if (url.startsWith(tagged)) {
                     const path = decodeURIComponent(url.slice(tagged.length).split('#')[0]).replace(/\/$/, '');
                     assert.ok(tree.paths.has(path), `${page} links to ${path}, which is not in ${tree.label}`);
                 } else if (url === repoUrl || url.startsWith(repoUrl + '/') || url.startsWith(repoUrl + '#')) {
-                    assert.ok(url === repoUrl || url.startsWith(`${repoUrl}/releases/download/v${edition}/`), `${page} links to the repository outside the published edition: ${url}`);
+                    assert.ok(url === repoUrl || url.startsWith(`${repoUrl}/releases/download/${editionTag}/`), `${page} links to the repository outside the published edition: ${url}`);
                 }
                 continue;
             }

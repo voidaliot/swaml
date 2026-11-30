@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { releaseTag, resolveReleaseTag } from './release-tags.mjs';
 
 const key = edition => edition.split('.').map(Number);
 const published = (root, edition) => ['pdf', 'manifest.json'].every(suffix => existsSync(new URL(`output/pdf/SWAML-${edition}-Specification.${suffix}`, root)));
@@ -22,9 +23,9 @@ export function readManifest(root, edition) {
 }
 
 const git = (root, args, encoding) => execFileSync('git', args, { cwd: fileURLToPath(root), encoding, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
-/** Whether the edition tag (vX.Y) is present in the checkout. */
+/** The edition's release tag present in the checkout (scripts/release-tags.mjs), or null. */
 export function hasTag(root, edition) {
-    try { git(root, ['rev-parse', '--verify', '--quiet', `refs/tags/v${edition}^{tree}`], 'utf8'); return true; } catch { return false; }
+    return resolveReleaseTag(root, edition);
 }
 
 const tree = (root, ref) => new Set(git(root, ['ls-tree', '-r', '-t', '--name-only', ref], 'utf8').split('\n').filter(Boolean));
@@ -35,12 +36,13 @@ const tree = (root, ref) => new Set(git(root, ['ls-tree', '-r', '-t', '--name-on
  * their directories.
  */
 export function editionTree(root, edition, manifest = readManifest(root, edition)) {
-    if (hasTag(root, edition)) return { fromTag: true, label: `tag v${edition}`, paths: tree(root, `v${edition}`) };
+    const tag = hasTag(root, edition);
+    if (tag) return { fromTag: true, label: `tag ${tag}`, paths: tree(root, `refs/tags/${tag}`) };
     const standard = JSON.parse(readFileSync(new URL('spec/standard.json', root), 'utf8')).version;
-    if (standard === edition) return { fromTag: false, label: `HEAD (tag v${edition} not yet present)`, paths: tree(root, 'HEAD') };
+    if (standard === edition) return { fromTag: false, label: `HEAD (tag ${releaseTag(edition).tag} not yet present)`, paths: tree(root, 'HEAD') };
     const paths = new Set();
     for (const { path } of manifest.sources) { const parts = path.split('/'); for (let i = 1; i <= parts.length; i++) paths.add(parts.slice(0, i).join('/')); }
-    return { fromTag: false, label: `the ${edition} manifest (fetch tag v${edition} to check other files)`, paths };
+    return { fromTag: false, label: `the ${edition} manifest (fetch tag ${releaseTag(edition).tag} to check other files)`, paths };
 }
 
 const canonical = (path, raw) => /\.(png|ttf)$/.test(path) ? raw : Buffer.from(raw.toString('latin1').replace(/\r\n/g, '\n'), 'latin1');
@@ -50,9 +52,10 @@ export function publishedReader(root, edition, manifest = readManifest(root, edi
     const digests = new Map(manifest.sources.map(s => [s.path, s.sha256]));
     const tag = hasTag(root, edition);
     return {
-        fromTag: tag,
+        fromTag: Boolean(tag),
+        tag,
         bytes(path) {
-            const raw = canonical(path, tag ? git(root, ['show', `v${edition}:${path}`]) : readFileSync(new URL(path, root)));
+            const raw = canonical(path, tag ? git(root, ['show', `refs/tags/${tag}:${path}`]) : readFileSync(new URL(path, root)));
             const digest = digests.get(path);
             if (!digest) throw Error(`${path} is not a source of the published ${edition} book`);
             if (createHash('sha256').update(raw).digest('hex') !== digest)

@@ -5,6 +5,7 @@
 ### Tooling
 
 - Give every keyword editor help (issue #81): `spec/keywords.json` entries gain `summary` (one plain sentence for hovers, replacing the generated placeholder that 53 of 87 keywords had), `usage` (a short swa.ml example) and, where it helps, `where` (the place it is written, in plain words). The texts live in the hand-written `spec/keyword-help.json`, which `scripts/build-inventories.mjs` merges, and `test/v2/keyword-help.test.ts` requires an own summary for every keyword and validates every example inside its minimal model with the swaml CLI. `meaning`, `example` (the grammar fragment) and `productions` keep their text, so `docs/KEYWORD_REFERENCE.md` and the published 3.2 book keep their bytes; the next edition's reference can render the new fields. `spec/keywords.json` is a source embedded in the 3.2 PDF, so the Publication and compatibility workflow now checks the published 3.2 edition with `check-spec-pdf-3.2.py --archive`, as it does for 2.1 to 3.1.
+- Prepare the renumbering of the releases to 0.x ([release numbers](docs/RELEASE_NUMBERS.md)). Scripts, tests and the site take each edition's tag from `scripts/release-tags.json` and work with the old tags, the new tags or both. The next release is 0.4.0.
 
 ## 3.2 — 2026-11-28
 

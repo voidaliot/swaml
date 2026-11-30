@@ -34,7 +34,7 @@ const localPaths = [
 /**
  * Files whose tests deliberately feed synthetic drive paths to path validators.
  * Only the local-path rules are waived, and only while the file keeps the bytes it
- * had at tag v2.2 (SHA-256 of its LF-normalized UTF-8 text). An edited file loses
+ * had at the 2.2 release, tag v0.2.2 (SHA-256 of its LF-normalized UTF-8 text). An edited file loses
  * the waiver and is checked like every other file.
  */
 export const pathFixtureFiles = new Map([
