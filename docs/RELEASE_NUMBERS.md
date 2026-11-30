@@ -25,7 +25,7 @@ The releases published so far get new tags. Their documents keep their bytes and
 | 3.1 | `v3.1` | `v0.3.1` |
 | 3.2 | `v3.2` | `v0.3.2` |
 
-Every new tag names the same commit as the old one. Only the name `v0.1.0` changes its commit, from the prototype to 1.0.0, so the links of the 0.1.0 PDF open the 1.0.0 files from then on. This supersedes the note in [ADR 0003](decisions/0003-reference-execution-and-publication.md) that keeps the `v0.1.0` tag for the prototype.
+Every new tag names the same commit as the old one. Only the name `v0.1.0` changes its commit, from the prototype to 1.0.0, so the links of the 0.1.0 PDF open the 1.0.0 files from then on. This move is the owner's one exception to the rule in VERSIONING.md that a release tag never moves. This supersedes the note in [ADR 0003](decisions/0003-reference-execution-and-publication.md) that keeps the `v0.1.0` tag for the prototype.
 
 The published PDFs and release notes link to files at their old tags. Those links keep working only while the old tags exist.
 
