@@ -41,7 +41,7 @@ python scripts/check-spec-pdf-3.2.py
 python scripts/test-publication-3-2.py
 ```
 
-Every page was rendered and inspected; the 3.2 PDF, manifest and checksum are pinned in `scripts/check-frozen-publications.mjs`, and the Publication and compatibility workflow runs the strict 3.2 check and the 3.2 publication test. Once the v3.2 tag exists, the 3.2 tools are frozen with the PDF that embeds them, and the strict check becomes an archive check when maintained sources move on.
+Every page was rendered and inspected; the 3.2 PDF, manifest and checksum are pinned in `scripts/check-frozen-publications.mjs`, and the Publication and compatibility workflow runs the 3.2 publication test and the 3.2 check. Once the v3.2 tag exists, the 3.2 tools are frozen with the PDF that embeds them, and the strict check becomes an archive check when maintained sources move on. They moved on with the keyword help added to `spec/keywords.json` after the release, so the workflow runs `check-spec-pdf-3.2.py --archive`.
 
 ## 3.1 commands
 
