@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Prepare the renumbering of the releases to 0.x ([version policy](docs/VERSIONING.md)). Scripts, tests and the site take each edition's tag from `scripts/release-tags.json` and work with the old tags, the new tags or both. The next release is 0.4.0.
+- Prepare the renumbering of the releases to 0.x ([release numbers](docs/RELEASE_NUMBERS.md)). Scripts, tests and the site take each edition's tag from `scripts/release-tags.json` and work with the old tags, the new tags or both. The next release is 0.4.0.
 
 ## 3.2 — 2026-11-28
 

@@ -1,39 +1,6 @@
 # Standard and implementation version policy
 
-The swa.ml standard uses **MAJOR.MINOR only** up to 3.2 and moves to 0.x numbering with the next release (below). The current release edition is **3.2**, dated **28 November 2026**; the previous edition is **3.1**, dated 28 November 2026, and before it **3.0**, dated 19 November 2026, and **2.2**, dated 10 November 2026. Publication is established by the release tag of an edition (see the table below) and its verified reference/PDF/manifest/checksum, not by a local build or merge. The reference implementation, consuming tools and websites have separate release lifecycles. Read this before changing versions, changelog entries, published references or release workflows.
-
-## 0.x numbering
-
-On 30 November 2026 the owner decided that swa.ml returns to semantic versioning in a 0.x line. One number names both the edition and the implementation package. Version 1.0.0 is given later, once the language is stable. Under 0.x a minor release may break sources, and a patch release never does.
-
-The next release is **0.4.0**. It follows 3.2 and holds the work planned as 4.0.
-
-The releases published so far are renumbered. Their documents keep their bytes and their names, so the 3.2 reference still says 3.2. Each renamed release page starts with the line "Published as swa.ml X", where X is the number the release was published under.
-
-| Published as | Old tag | New tag |
-| --- | --- | --- |
-| 0.1.0, the first prototype | `v0.1.0` | `archive/v0.1.0` |
-| 1.0.0 | `v1.0.0` | `v0.1.0` |
-| 1.1.0 | `v1.1.0` | `v0.1.1` |
-| 1.1.1 | `v1.1.1` | `v0.1.2` |
-| 1.2.0 | `v1.2.0` | `v0.1.3` |
-| 1.2.1 | `v1.2.1` | `v0.1.4` |
-| 1.3.0 | `v1.3.0` | `v0.1.5` |
-| 1.3.1 | `v1.3.1` | `v0.1.6` |
-| 2.0.0 | `v2.0.0` | `v0.2.0` |
-| 2.1 | `v2.1` | `v0.2.1` |
-| 2.2 | `v2.2` | `v0.2.2` |
-| 3.0 | `v3.0` | `v0.3.0` |
-| 3.1 | `v3.1` | `v0.3.1` |
-| 3.2 | `v3.2` | `v0.3.2` |
-
-Every new tag names the same commit as the old one. Only the name `v0.1.0` changes its commit, from the prototype to 1.0.0.
-
-Scripts, tests and workflows take the tags from [scripts/release-tags.json](../scripts/release-tags.json), which also records each commit. While both sets of names may exist, a lookup tries the new tag first and the old tag second, and accepts a tag only when it reaches the recorded commit. Once the old tags are deleted, the old names and this fallback are removed.
-
-The package version, `spec/standard.json`, the language version the host accepts and the reported edition change with the 0.4.0 release. Until then the sections below describe the numbering of 3.2 and earlier.
-
-## Decisions up to 3.2
+The swa.ml standard uses **MAJOR.MINOR only**. The current release edition is **3.2**, dated **28 November 2026**; the previous edition is **3.1**, dated 28 November 2026, and before it **3.0**, dated 19 November 2026, and **2.2**, dated 10 November 2026. Publication is established by the immutable `v3.2` (and `v3.1`, `v3.0`, `v2.2`) tag and its verified reference/PDF/manifest/checksum, not by a local build or merge. The reference implementation, consuming tools and websites have separate release lifecycles. Read this before changing versions, changelog entries, published references or release workflows.
 
 On 10 November 2026, the owner selected explicitly associated component access for tests using unchanged syntax. This is a normative addition, so it allocates draft standard 2.2, implementation 3.1.0 and selected host/profile 2.2 / `swaml-reference/2.2`. Remote tags/releases contained no 2.2 or 3.1.0 allocation. The complete 2.1 reference, PDF, manifests, checksums, release notes, tag and figure paths remain unchanged. New draft references and figures use 2.2 paths; no new PDF, release tag or publication is authorized by this work.
 
@@ -61,7 +28,7 @@ Increment the major number for incompatible syntax or semantic changes and reset
 
 Generated keyword/notation inventories, maintained reference headings and draft website edition metadata use the standard version. The selected parser/host semantics and execution profile are currently 3.2 and swaml-reference/3.2. Review these deliberately when standard semantics change; do not bump them for an implementation patch.
 
-Future standard release titles, tags, changelog headings and new publication filenames use X.Y: for example, swa.ml 2.1, v2.1 and SWAML-2.1-Specification.pdf. Inspect existing tags, GitHub releases and manifests before allocating a version. Never move a release tag to another commit or reuse a published version for different bytes. The 0.x renumbering above is the one exception, for the name `v0.1.0`.
+Future standard release titles, tags, changelog headings and new publication filenames use X.Y: for example, swa.ml 2.1, v2.1 and SWAML-2.1-Specification.pdf. Inspect existing tags, GitHub releases and manifests before allocating a version. Never move a release tag or reuse a published version for different bytes.
 
 ## Implementation packages
 
@@ -84,7 +51,7 @@ Several commits may belong to one unreleased version. Do not allocate a version 
 
 ## Existing publication history
 
-Standard 2.0 was already published on 22 October 2026 under the legacy tag v2.0.0. This is the original publication of standard 2.0, not a separate patch-level standard. Preserve its release notes and all existing 1.x/2.0.0 artifacts and filenames; its tag becomes `v0.2.0` in the 0.x renumbering. Do not create a duplicate v2.0 release or rename/rebuild its bytes merely to adopt the new numbering policy.
+Standard 2.0 was already published on 22 October 2026 under the legacy tag v2.0.0. This is the original publication of standard 2.0, not a separate patch-level standard. Preserve that tag, its release notes and all existing 1.x/2.0.0 artifacts and filenames. Do not create a duplicate v2.0 release or rename/rebuild its bytes merely to adopt the new numbering policy.
 
 The frozen 2.0 reference remains under history/2.0.0/docs. Its PDF, embedded sources, manifest and checksum remain intact. The published docs/SWAML-2.1-Reference.md is frozen too. The published 2.2 reference docs/SWAML-2.2-Reference.md, its figures and simulation trace under edition-specific 2.2 paths are frozen as well. The 3.0 reference docs/SWAML-3.0-Reference.md, its figures, notation and trace under 3.0 paths and its PDF, manifest and checksum are the frozen 3.0 publication. The 3.1 reference docs/SWAML-3.1-Reference.md, its figures, notation and trace under 3.1 paths and its PDF, manifest and checksum are the 3.1 publication, frozen with the v3.1 tag. The 3.2 reference docs/SWAML-3.2-Reference.md, its figures, notation and trace under 3.2 paths and its PDF, manifest and checksum are the 3.2 publication, frozen with the v3.2 tag. Published figure paths and examples/simulation/hello-trace.json retain their bytes. The former maintained path docs/SWAML-2.0.0-Reference.md remains a historical pointer. Archive validation checks frozen inputs; it cannot replace the strict current-source gate for a new edition.
 
