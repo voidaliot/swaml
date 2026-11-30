@@ -68,15 +68,13 @@ jobs:
           python scripts/check-spec-pdf.py
           python scripts/check-spec-pdf-2.0.py --archive
           python scripts/test-publication-2-1.py
-      # The 3.2 edition is checked strictly: every embedded source must equal the
-      # current workspace. Once maintained sources change after its release, this
-      # becomes an --archive check, as it did for 2.1, 2.2, 3.0 and 3.1.
-      - name: Check the 3.2 edition
+      # Published 2.1, 2.2, 3.0, 3.1 and 3.2 bytes are checked only against their own embedded
+      # sources; the maintained sources have moved on since each release (for 3.2, the
+      # keyword help added to spec/keywords.json).
+      - name: Check the published 3.2 edition
         run: |
           python scripts/test-publication-3-2.py
-          python scripts/check-spec-pdf-3.2.py
-      # Published 2.1, 2.2, 3.0 and 3.1 bytes are checked only against their own embedded
-      # sources; the maintained sources have moved on since each release.
+          python scripts/check-spec-pdf-3.2.py --archive
       - name: Check the published 3.1 edition
         run: |
           python scripts/test-publication-3-1.py
