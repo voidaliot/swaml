@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkSiteSpec } from './check-site-spec.mjs';
 import { editionMentions } from './site-edition.mjs';
+import { withoutReleaseTags } from './release-tags.mjs';
 
 // Publication is an explicit allowlist. New public resources need a review here.
 const required = new Set([
@@ -41,10 +42,11 @@ export async function checkSiteArtifact(root) {
     for (const name of specFiles) assert.ok(spec.files.has(name), `Unexpected publication file: ${name}`);
     for (const name of specDirs) assert.ok(spec.dirs.has(name), `Unexpected publication directory: ${name}`);
     // The front page, its bundle and its downloads name the current standard only, and the published edition that the
-    // specification reader shows (the same edition unless the standard is an unreleased candidate).
+    // specification reader shows (the same edition unless the standard is an unreleased candidate). Their release tags in
+    // links (scripts/release-tags.json, such as v0.3.2 for 3.2) are names, not edition numbers.
     const standard = JSON.parse(await readFile(new URL('../spec/standard.json', import.meta.url), 'utf8')).version;
     for (const name of [...files].filter(f => f === 'index.html' || f.startsWith('downloads/') || /^assets\/.*\.js$/.test(f))) {
-        const other = editionMentions(await readFile(join(root, name), 'utf8')).filter(v => v !== spec.edition && v !== standard);
+        const other = editionMentions(withoutReleaseTags(await readFile(join(root, name), 'utf8'), [spec.edition, standard])).filter(v => v !== spec.edition && v !== standard);
         assert.deepEqual(other, [], `${name} mentions another edition than ${standard}`);
     }
     return files.size + specFiles.size;

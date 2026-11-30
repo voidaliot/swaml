@@ -4,6 +4,7 @@
 // Output: showcase/public/spec/ (git-ignored), copied unchanged into the production artifact by Vite.
 import {readFile, writeFile, mkdir, rm, copyFile, stat} from 'node:fs/promises';
 import {publishedEdition, publishedReader, readManifest, editionTree} from '../../scripts/site-publication.mjs';
+import {releaseTagName} from '../../scripts/release-tags.mjs';
 import {posix} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {Marked} from 'marked';
@@ -36,8 +37,10 @@ const normative = chapters.filter(isNormative), guidance = chapters.filter(p => 
 if (!chapters.includes(keywords) || chapters.slice(0, normative.length).some(p => !isNormative(p)))
   throw Error('The book places the keyword reference first and the normative chapters before the guidance.');
 
-const REPO = `https://github.com/voidaliot/swaml/blob/v${standard}/`;
-const PDF = `https://github.com/voidaliot/swaml/releases/download/v${standard}/SWAML-${standard}-Specification.pdf`;
+// Links name the edition's release tag (scripts/release-tags.json); scripts/check-site-spec.mjs resolves it the same way.
+const tag = releaseTagName(root, standard);
+const REPO = `https://github.com/voidaliot/swaml/blob/${tag}/`;
+const PDF = `https://github.com/voidaliot/swaml/releases/download/${tag}/SWAML-${standard}-Specification.pdf`;
 const date = new Date(manifest.publicationDate + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -276,7 +279,7 @@ start.label = aboutLabel.text;
 start.headings = [section('contents', 2, 'Contents')];
 start.html = `<span class="eyebrow">${esc(start.label)}</span><h1 id="top">About this edition</h1>
 ${aboutBody.map(x => `<p${x.style === 'small' ? ' class="muted"' : ''}>${esc(x.text)}</p>`).join('\n')}
-<p>Links between included documents stay on this site; other repository links open at the <code>v${standard}</code> release tag. Rule identifiers and diagnostics codes link to the rows that define them.</p>
+<p>Links between included documents stay on this site; other repository links open at the <code>${tag}</code> release tag. Rule identifiers and diagnostics codes link to the rows that define them.</p>
 <div class="spec-pdf"><strong>Specification PDF</strong><a class="button primary" href="${PDF}">Download the PDF ${svg(icon.arrow)}</a></div>
 <h2 id="contents"><a class="heading-link" href="#contents">Contents</a></h2>
 <div class="spec-index">${groups.map(g => `<section><p class="spec-group">${esc(g)}</p><ol>${pages.filter(p => p.group === g).map(p => `<li><a href="${href(start, p)}">${esc(p.title)}</a></li>`).join('')}</ol></section>`).join('')}</div>`;
@@ -308,4 +311,4 @@ await writeFile(new URL('site.css', out), css);
 await copyFile(new URL('showcase/spec/spec.js', root), new URL('spec.js', out));
 await writeFile(new URL('search.json', out), JSON.stringify(search));
 const size = (await stat(new URL('search.json', out))).size;
-console.log(`Specification ${standard} (${published.fromTag ? 'tag v' + standard : 'working tree'}, manifest digests verified): ${pages.length} pages from ${new Set(pages.flatMap(p => p.sources)).size} sources, ${figures.size} figures, ${ruleHome.size} rule anchors, ${search.length} search entries (${Math.round(size / 1024)} KiB) in ${fileURLToPath(out)}.`);
+console.log(`Specification ${standard} (${published.fromTag ? 'tag ' + published.tag : 'working tree'}, manifest digests verified): ${pages.length} pages from ${new Set(pages.flatMap(p => p.sources)).size} sources, ${figures.size} figures, ${ruleHome.size} rule anchors, ${search.length} search entries (${Math.round(size / 1024)} KiB) in ${fileURLToPath(out)}.`);

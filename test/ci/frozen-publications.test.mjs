@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { canonicalDigest, checkFrozenPublications, frozenCopies, pinnedAtTag, publishedEditions } from '../../scripts/check-frozen-publications.mjs';
+import { canonicalDigest, checkFrozenPublications, frozenCopies, pinnedAtEdition, publishedEditions } from '../../scripts/check-frozen-publications.mjs';
+import { releaseTag, resolveReleaseTag } from '../../scripts/release-tags.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 // Built from parts so that the repository policy scan can scan this file without an exception.
@@ -59,15 +60,17 @@ test('every published companion and script is frozen or a named exception', asyn
 });
 
 // Tripwire for a silent edit of the pin literals: the published files at each release
-// tag must hash to the pins. Source CI fetches the release tags shallowly first. A
-// missing tag is skipped with a notice; a pinned file missing at a present tag fails.
+// tag must hash to the pins. Source CI fetches the release tags shallowly first; the tag
+// of an edition is its 0.x tag or its legacy tag (scripts/release-tags.mjs). A missing
+// tag is skipped with a notice; a pinned file missing at a present tag fails.
 test('pins equal the publication files at their release tags', async t => {
     const git = (...args) => execFileSync('git', ['-C', repository, ...args], {maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'ignore']});
     let checked = 0;
     const absent = new Set();
     for (const [edition, pins] of publishedEditions) {
-        const tag = pinnedAtTag.get(edition) ?? `v${edition}`;
-        try { git('rev-parse', '-q', '--verify', `refs/tags/${tag}`); } catch { absent.add(tag); continue; }
+        const tagged = pinnedAtEdition.get(edition) ?? edition, name = resolveReleaseTag(repository, tagged);
+        if (!name) { absent.add(releaseTag(tagged).tag); continue; }
+        const tag = `refs/tags/${name}`;
         for (const [suffix, expected] of Object.entries(pins)) {
             const path = `output/pdf/SWAML-${edition}-Specification.${suffix}`;
             let raw;

@@ -12,6 +12,8 @@ parser.add_argument('--output', type=Path, required=True)
 args = parser.parse_args()
 inventory = json.loads((ROOT/'spec/notation.json').read_text())
 edition = inventory['edition']
+# The edition's release tag (scripts/release-tags.json); an edition it does not list is tagged v<edition>.
+tag = json.loads((ROOT/'scripts/release-tags.json').read_text())['editions'].get(edition, {}).get('tag', f'v{edition}')
 retained={artifact['path'] for artifact in inventory.get('retainedArtifacts',[])}
 paths = ['LICENSE', 'spec/notation.json'] + sorted(
     path.relative_to(ROOT).as_posix()
@@ -26,8 +28,8 @@ files['README.txt'] = (
     'spec/notation.json records semantic context, constraints and grammar coverage.\n'
     'SVG and scene files are vectors; PNGs are matching raster exports.\n'
     'All assets are original SWAML material under the included MIT license.\n\n'
-    f'Catalog: https://github.com/voidaliot/swaml/blob/v{edition}/docs/GRAPHICAL_CATALOG.md\n'
-    f'Complete specification: https://github.com/voidaliot/swaml/releases/tag/v{edition}\n'
+    f'Catalog: https://github.com/voidaliot/swaml/blob/{tag}/docs/GRAPHICAL_CATALOG.md\n'
+    f'Complete specification: https://github.com/voidaliot/swaml/releases/tag/{tag}\n'
 ).encode()
 files['SHA256SUMS'] = ''.join(
     f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in sorted(files.items())
