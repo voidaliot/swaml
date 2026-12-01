@@ -4,6 +4,7 @@
 
 ### Tooling
 
+- `.swamlignore` also excludes `libraries/`: the library sources are built into the core, and an editor that loaded them too saw every `Swaml::*` package twice (111 errors in the examples workspace).
 - `.swamlignore` also excludes `test/fixtures/`: opening the repository in an editor loaded the older copies of the showcase models beside the current ones and reported every name as ambiguous (1,496 errors for the door controller alone).
 
 ## 0.3.3 — 2026-12-01
