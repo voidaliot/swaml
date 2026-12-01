@@ -2,7 +2,7 @@
 
 On 30 November 2026 the owner decided that swa.ml returns to semantic versioning in a 0.x line. One number names both the edition and the implementation package. Version 1.0.0 is given later, once the language is stable. Under 0.x a minor release may break sources, and a patch release never does.
 
-The next release is **0.4.0**. It follows 3.2 and holds the work planned as 4.0. From that release this rule replaces the MAJOR.MINOR numbering in [VERSIONING.md](VERSIONING.md), which stays unchanged because it is part of the published 3.2 book.
+The first release under these numbers is **0.3.3**, a patch release of the 3.2 language. The next minor release is **0.4.0**. It follows 3.2 and holds the work planned as 4.0. From that release this rule replaces the MAJOR.MINOR numbering in [VERSIONING.md](VERSIONING.md), which stays unchanged because it is part of the published 3.2 book; where it names the package version (4.2.0), this page holds the current number.
 
 ## Renumbered releases
 
@@ -35,7 +35,7 @@ The published PDFs and release notes link to files at their old tags. Those link
 | --- | --- | --- |
 | 0.3.3, a patch release with keyword help ([notes](RELEASE_0_3_3.md)) | 3.2 | `v0.3.3` |
 
-A patch release never changes the language: a host of the patch release accepts and rejects the same sources, with the same results, as the host of the release before it. It may add help texts and tools. It has no new reference and no PDF, so `scripts/release-tags.json` gets no row for it; its tag is `v` followed by its number.
+A patch release never breaks a source: it keeps the edition, never rejects a source the release before it accepted and never changes the meaning of a valid source. It may add help texts and tools. 0.3.3 changes nothing a host accepts, rejects or reports apart from its package version. It has no new reference and no PDF, so `scripts/release-tags.json` gets no row for it; its tag is `v` followed by its number.
 
 ## Tags in code
 

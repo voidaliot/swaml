@@ -27,7 +27,10 @@ test('the table lists every published edition once, with distinct tags and full 
     for (const [edition, { tag, commit }] of releaseTags)
         for (const [other, entry] of releaseTags) if (other !== edition && entry.legacy === tag) assert.notEqual(entry.commit, commit);
     assert.deepEqual(releaseTag('0.4.0'), { release: '0.4.0', tag: 'v0.4.0', legacy: null, commit: null });
-    // A patch release such as 0.3.3 has no edition of its own and no row; the 3.2 documents keep the 0.3.2 tag.
+    // releaseTag is keyed by edition (the number documents carry), not by release. A patch release such as 0.3.3 has no
+    // edition of its own and no row, so its number as a key falls through to v0.3.3; the 3.2 documents keep the 0.3.2 tag.
+    // No edition key may read as a 0.x release number other than the prototype 0.1.0, or this fallthrough would mislead.
+    assert.deepEqual([...releaseTags.keys()].filter(edition => edition.startsWith('0.')), ['0.1.0']);
     assert.deepEqual(releaseTag('0.3.3'), { release: '0.3.3', tag: 'v0.3.3', legacy: null, commit: null });
     assert.equal(releaseTag('3.2').tag, 'v0.3.2');
 });

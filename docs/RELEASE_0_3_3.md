@@ -8,7 +8,7 @@ Every keyword has editor help. The entries of `spec/keywords.json` gain `summary
 
 ## What stays the same
 
-The language is the one published as swa.ml 3.2: the same grammar, validation, diagnostics, runs and traces. A host still selects 3.2 (`--language-version 3.2`, profile `swaml-reference/3.2`) and reports `swa.ml 3.2`; it accepts and rejects exactly the sources the 3.2 host does. The [3.2 reference](SWAML-3.2-Reference.md), [release notes](RELEASE_3_2.md) and the 3.2 PDF, manifest and checksum keep their bytes and stay the current reference. This release has no new reference and no PDF.
+The language is the one published as swa.ml 3.2: the same grammar, validation, diagnostics, runs and traces. A host still selects 3.2 (`--language-version 3.2`, profile `swaml-reference/3.2`) and reports `swa.ml 3.2`; it accepts and rejects exactly the sources the 3.2 host does. The [3.2 reference](SWAML-3.2-Reference.md), [release notes](RELEASE_3_2.md) and the 3.2 PDF, manifest and checksum keep their bytes and stay the current reference. This release has no new reference and no PDF; the 3.2 PDF stays at https://github.com/voidaliot/swaml/releases/download/v0.3.2/SWAML-3.2-Specification.pdf.
 
 ## Version numbers
 
