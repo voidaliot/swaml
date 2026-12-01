@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+## 0.3.3 — 2026-12-01
+
+### Release
+
+- Release 0.3.3, a patch release of the swa.ml 3.2 language and the first release under the 0.x numbers ([release notes](docs/RELEASE_0_3_3.md), [release numbers](docs/RELEASE_NUMBERS.md)). The implementation package is 0.3.3 instead of 4.2.0 (`package.json`, the lockfile and `SWAML_IMPLEMENTATION_VERSION`, which the language server reports as its version and evidence files record). The language is unchanged: `spec/standard.json`, the selected host semantics and `--language-version` stay 3.2 and the profile `swaml-reference/3.2`, so a 0.3.3 host accepts and rejects exactly what the 3.2 host does and reports `swa.ml 3.2`. The 3.2 reference, release notes, PDF, manifest and checksum keep their bytes and stay the current reference; there is no new reference or PDF, and `scripts/release-tags.json` gets no row (the tag is `v0.3.3`). The website is unchanged.
+
 ### Tooling
 
 - Give every keyword editor help (issue #81): `spec/keywords.json` entries gain `summary` (one plain sentence for hovers, replacing the generated placeholder that 53 of 87 keywords had), `usage` (a short swa.ml example) and, where it helps, `where` (the place it is written, in plain words). The texts live in the hand-written `spec/keyword-help.json`, which `scripts/build-inventories.mjs` merges, and `test/v2/keyword-help.test.ts` requires an own summary for every keyword and validates every example inside its minimal model with the swaml CLI. `meaning`, `example` (the grammar fragment) and `productions` keep their text, so `docs/KEYWORD_REFERENCE.md` and the published 3.2 book keep their bytes; the next edition's reference can render the new fields. `spec/keywords.json` is a source embedded in the 3.2 PDF, so the Publication and compatibility workflow now checks the published 3.2 edition with `check-spec-pdf-3.2.py --archive`, as it does for 2.1 to 3.1.
-- Prepare the renumbering of the releases to 0.x ([release numbers](docs/RELEASE_NUMBERS.md)). Scripts, tests and the site take each edition's tag from `scripts/release-tags.json` and work with the old tags, the new tags or both. The next release is 0.4.0.
+- Prepare the renumbering of the releases to 0.x ([release numbers](docs/RELEASE_NUMBERS.md)). Scripts, tests and the site take each edition's tag from `scripts/release-tags.json` and work with the old tags, the new tags or both. The next minor release is 0.4.0.
 
 ## 3.2 — 2026-11-28
 
