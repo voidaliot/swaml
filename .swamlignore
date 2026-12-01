@@ -1,3 +1,6 @@
 # Gitignore syntax: negative fixtures are separate model contexts when opened,
 # not dependencies of the repository's shared examples workspace.
 /examples/invalid/
+# Test fixtures hold older and deliberately different copies of the examples (same package names): each is its own
+# model context when opened, never part of the examples workspace. Loaded together they make every name ambiguous.
+/test/fixtures/
