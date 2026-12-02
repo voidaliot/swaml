@@ -295,12 +295,12 @@ test('WP2-D05, SIF-G01 valid nesting parses at least as deep as under the kept 2
     const texts: Record<string, (depth: number) => string> = { ...Object.fromEntries(Object.keys(forms).map(form => [form, (depth: number) => source(form, depth)])), 'nested else { if … }': nestedElse };
     for (const [form, text] of Object.entries(texts)) {
         const parses = async (s: Shared, depth: number, of = text) => { const doc = await built(s, of(depth), false, s === shared ? '.swaml' : kept.LanguageMetaData.fileExtensions[0]); return syntaxErrors(doc) === 0; };
-        let low = 10, high = 600;
+        let low = 10, high = 400;
         while (high - low > 1) {
             const mid = (low + high) >> 1;
             if (await parses(kept.shared, mid)) low = mid; else high = mid;
         }
-        assert.ok(low > 10 && high < 600, `${form}: the bisection found the 2.2 limit (${low})`);
+        assert.ok(low > 10 && high < 400, `${form}: the bisection found the 2.2 limit (${low})`);
         const depth = text === nestedElse ? Math.ceil(low * ELSE_SHARE_3_1_0) : low;
         assert.ok(await parses(shared, depth), `${form}: 2.2 parses depth ${low}, so the current parser must parse ${depth}`);
         if (text === nestedElse) assert.ok(await parses(shared, depth, elseIfChain), `else if chain: the nested else blocks parse ${depth} levels, so must the chain`);
