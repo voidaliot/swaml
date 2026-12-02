@@ -37,13 +37,13 @@
     "bench": "node scripts/benchmark.mjs"
   },
   "dependencies": {
-    "langium": "4.4.0",
+    "langium": "4.4.2",
     "vscode-languageserver": "10.1.2",
     "vscode-languageserver-protocol": "3.18.4"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "langium-cli": "4.4.0",
+    "langium-cli": "4.4.1",
     "typescript": "~5.9.3"
   }
 }
