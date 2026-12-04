@@ -1,0 +1,3 @@
+# Each step is a complete copy of package WindowLifter. Leave them out of the project;
+# an opened step file is checked on its own.
+steps/

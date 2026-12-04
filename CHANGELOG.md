@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Examples
+
+- Add the window-lifter ECU tutorial (`examples/tutorial/window-lifter/`): a car window-lifter model (LIN switch panel, Hall position tracking, anti-pinch reversal, a periodic controller state machine, deadlines, requirements, use cases, tests, deployment and seven views) with seven steps that each validate on their own, and a README. Every step declares the package `WindowLifter`, so `scripts/validate-examples.mjs` validates each file under `examples/tutorial/` on its own instead of in the shared examples workspace, and `.swamlignore` excludes the folder from an editor's examples workspace. `examples/simulation/cases.json` expects the five cases of step 6, step 7 and the finished model to pass.
+
 ### Tooling
 
 - `.swamlignore` also excludes `libraries/`: the library sources are built into the core, and an editor that loaded them too saw every `Swaml::*` package twice (111 errors in the examples workspace).

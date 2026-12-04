@@ -1,0 +1,40 @@
+package WindowLifter {
+  /** Step 1: value types and port definitions. Ports are typed contracts: provides marks what a side sends. A car window-lifter ECU: the switch panel sends commands over LIN, the ECU drives the window motor, tracks the glass with a Hall sensor and reverses when the motor current shows a trapped hand. */
+  enum Command {
+    none, up, down, autoUp, autoDown
+  }
+  enum Direction {
+    stop, up, down
+  }
+  port def SwitchLin {
+    /** LIN frame of the door switch panel: the pressed detent, none when released. */
+    provides event pressed(command: Command);
+  }
+  port def Request {
+    provides attribute command: Command = Command.none;
+  }
+  port def Drive {
+    provides attribute direction: Direction = Direction.stop;
+  }
+  port def MotorPwm {
+    /** H-bridge duty cycle in percent: positive closes, negative opens. */
+    provides attribute duty: int = 0;
+  }
+  port def HallSensor {
+    provides attribute counts: uint = 400;
+  }
+  port def MotorCurrent {
+    provides attribute milliamps: uint = 0;
+  }
+  port def PinchAlarm {
+    provides attribute active: bool = false;
+  }
+  port def Obstacle {
+    /** Position at which something blocks the glass; 0 means nothing is in the way. */
+    provides attribute at: uint = 0;
+  }
+  port def BodyCan {
+    /** CAN frame WindowStatus to the body controller. */
+    provides event windowStatus(position: uint, pinched: bool);
+  }
+}

@@ -291,6 +291,27 @@
       "DoorEcu::Frozen Hall, degraded close stops at an obstacle": "pass",
       "DoorEcu::Blocked window trips the bridge": "pass",
       "DoorEcu::Lock actuator fault": "pass"
+    },
+    "examples/tutorial/window-lifter/steps/step6-requirements.swaml": {
+      "WindowLifter::Close with one touch": "pass",
+      "WindowLifter::Close manually": "pass",
+      "WindowLifter::Auto-up closes fully": "pass",
+      "WindowLifter::Pinch reverses within 100 ms": "pass",
+      "WindowLifter::Manual closing stops on release": "pass"
+    },
+    "examples/tutorial/window-lifter/steps/step7-views.swaml": {
+      "WindowLifter::Close with one touch": "pass",
+      "WindowLifter::Close manually": "pass",
+      "WindowLifter::Auto-up closes fully": "pass",
+      "WindowLifter::Pinch reverses within 100 ms": "pass",
+      "WindowLifter::Manual closing stops on release": "pass"
+    },
+    "examples/tutorial/window-lifter/window-lifter.swaml": {
+      "WindowLifter::Close with one touch": "pass",
+      "WindowLifter::Close manually": "pass",
+      "WindowLifter::Auto-up closes fully": "pass",
+      "WindowLifter::Pinch reverses within 100 ms": "pass",
+      "WindowLifter::Manual closing stops on release": "pass"
     }
   }
 }
