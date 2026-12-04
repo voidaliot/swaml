@@ -84,10 +84,10 @@ package WindowLifter {
           on entry {
             send drive.direction(Direction.stop);
           }
-          if (request.command == Command.up) to closing;
-          if (request.command == Command.down) to opening;
-          if (request.command == Command.autoUp) to autoClosing;
-          if (request.command == Command.autoDown) to autoOpening;
+          if (request.command == Command.up and position.counts > 0) to closing;
+          if (request.command == Command.down and position.counts < 400) to opening;
+          if (request.command == Command.autoUp and position.counts > 0) to autoClosing;
+          if (request.command == Command.autoDown and position.counts < 400) to autoOpening;
         }
         state closing {
           on entry {
