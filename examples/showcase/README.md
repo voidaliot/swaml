@@ -10,4 +10,6 @@ Three larger swa.ml models, each one self-contained `.swaml` file. They are writ
 
 The example gate (`npm run check`) validates each model and runs its use cases and tests in the reference simulator; the expected results are in [../simulation/cases.json](../simulation/cases.json). Run one yourself with the CLI, for example `node out/src/cli/main.js test examples/showcase/cloud-fleet-monitoring.swaml` after `npm run build`.
 
+For a smaller model built up step by step, see the [window-lifter ECU tutorial](../tutorial/window-lifter/).
+
 These models are "in the style of" their domains. They do not claim conformance to AUTOSAR, ETSI, SAE or any other standard, and they contain no text from those standards. A reference run is bounded, deterministic evidence in logical time, not proof of target scheduling or timing.

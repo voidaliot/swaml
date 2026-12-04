@@ -1,0 +1,221 @@
+package WindowLifter {
+  /** Step 5: schedule and timing. Every schedule entry gets a deadline and operations model their execution time with wait. A car window-lifter ECU: the switch panel sends commands over LIN, the ECU drives the window motor, tracks the glass with a Hall sensor and reverses when the motor current shows a trapped hand. Position counts run from 0 (closed) to 400 (fully open); the glass moves 4 counts every 10 ms. */
+  enum Command {
+    none, up, down, autoUp, autoDown
+  }
+  enum Direction {
+    stop, up, down
+  }
+  port def SwitchLin {
+    /** LIN frame of the door switch panel: the pressed detent, none when released. */
+    provides event pressed(command: Command);
+  }
+  port def Request {
+    provides attribute command: Command = Command.none;
+  }
+  port def Drive {
+    provides attribute direction: Direction = Direction.stop;
+  }
+  port def MotorPwm {
+    /** H-bridge duty cycle in percent: positive closes, negative opens. */
+    provides attribute duty: int = 0;
+  }
+  port def HallSensor {
+    provides attribute counts: uint = 400;
+  }
+  port def MotorCurrent {
+    provides attribute milliamps: uint = 0;
+  }
+  port def PinchAlarm {
+    provides attribute active: bool = false;
+  }
+  port def Obstacle {
+    /** Position at which something blocks the glass; 0 means nothing is in the way. */
+    provides attribute at: uint = 0;
+  }
+  port def BodyCan {
+    /** CAN frame WindowStatus to the body controller. */
+    provides event windowStatus(position: uint, pinched: bool);
+  }
+  component def InputHandler {
+    /** Turns LIN switch frames into the current request. */
+    reversed port switch: SwitchLin;
+    port request: Request;
+    operation handle(command: Command) {
+      send request.command(command);
+    }
+    schedule {
+      on receive switch.pressed(command) handle(command) deadline 2ms;
+    }
+  }
+  component def PositionTracker {
+    reversed port hall: HallSensor;
+    port position: HallSensor;
+    operation track() {
+      wait 200us;
+      send position.counts(hall.counts);
+    }
+    schedule {
+      on every 10ms track() deadline 1ms;
+    }
+  }
+  component def AntiPinch {
+    /** Flags a pinch when the closing motor draws more than the force limit allows. */
+    reversed port current: MotorCurrent;
+    port alarm: PinchAlarm;
+    const attribute limitMa: uint = 6000;
+    operation check() {
+      wait 300us;
+      send alarm.active(current.milliamps > limitMa);
+    }
+    schedule {
+      on every 10ms check() deadline 1ms;
+    }
+  }
+  component def Controller {
+    /** The window state machine: manual and one-touch travel, and reversal on a pinch. */
+    reversed port request: Request;
+    reversed port position: HallSensor;
+    reversed port pinch: PinchAlarm;
+    port drive: Drive;
+    port bus: BodyCan;
+    attribute reversals: uint = 0;
+    operation control() {
+      while (true) {
+        state idle {
+          on entry {
+            send drive.direction(Direction.stop);
+          }
+          if (request.command == Command.up) to closing;
+          if (request.command == Command.down) to opening;
+          if (request.command == Command.autoUp) to autoClosing;
+          if (request.command == Command.autoDown) to autoOpening;
+        }
+        state closing {
+          on entry {
+            send drive.direction(Direction.up);
+          }
+          if (pinch.active) to reversing;
+          if (request.command != Command.up or position.counts == 0) to idle;
+        }
+        state opening {
+          on entry {
+            send drive.direction(Direction.down);
+          }
+          if (request.command != Command.down or position.counts >= 400) to idle;
+        }
+        state autoClosing {
+          on entry {
+            send drive.direction(Direction.up);
+          }
+          if (pinch.active) to reversing;
+          if (position.counts == 0 or request.command == Command.down) to idle;
+          after 3s to idle;
+        }
+        state autoOpening {
+          on entry {
+            send drive.direction(Direction.down);
+          }
+          if (position.counts >= 400 or request.command == Command.up) to idle;
+          after 3s to idle;
+        }
+        state reversing {
+          on entry {
+            reversals = reversals + 1;
+            send drive.direction(Direction.down);
+          }
+          after 200ms to idle;
+        }
+      }
+    }
+    operation report() {
+      publish bus.windowStatus(position.counts, reversals > 0);
+    }
+    schedule {
+      on every 10ms control() deadline 2ms;
+      on every 100ms report() deadline 5ms;
+    }
+  }
+  component def MotorDriver {
+    reversed port drive: Drive;
+    port pwm: MotorPwm;
+    operation actuate() {
+      wait 100us;
+      send pwm.duty(if (drive.direction == Direction.up) 100 else if (drive.direction == Direction.down) -100 else 0);
+    }
+    schedule {
+      on every 10ms actuate() deadline 1ms;
+    }
+  }
+  component def WindowLifterEcu {
+    /** The door ECU software: five parts behind the LIN, motor, sensor and CAN ports. */
+    reversed port switch: SwitchLin;
+    port pwm: MotorPwm;
+    reversed port hall: HallSensor;
+    reversed port current: MotorCurrent;
+    port bus: BodyCan;
+    component input: InputHandler;
+    component tracker: PositionTracker;
+    component antiPinch: AntiPinch;
+    component controller: Controller;
+    component driver: MotorDriver;
+    connect (switch, input.switch);
+    connect (hall, tracker.hall);
+    connect (current, antiPinch.current);
+    connect (input.request, controller.request);
+    connect (tracker.position, controller.position);
+    connect (antiPinch.alarm, controller.pinch);
+    connect (controller.drive, driver.drive);
+    connect (driver.pwm, pwm);
+    connect (controller.bus, bus);
+  }
+  component def Window {
+    /** The plant: motor, gearbox and glass. A blocked glass stalls the motor and the current rises. */
+    reversed port pwm: MotorPwm;
+    reversed port obstacle: Obstacle;
+    port hall: HallSensor;
+    port current: MotorCurrent;
+    attribute position: uint = 400;
+    operation move() {
+      var blocked: bool = pwm.duty > 0 and obstacle.at > 0 and position <= obstacle.at;
+      if (blocked) {
+        send current.milliamps(9000);
+      } else if (pwm.duty > 0 and position > 0) {
+        position = position - 4;
+        send current.milliamps(2500);
+      } else if (pwm.duty < 0 and position < 400) {
+        position = position + 4;
+        send current.milliamps(2500);
+      } else {
+        send current.milliamps(0);
+      }
+      send hall.counts(position);
+    }
+    schedule {
+      on every 10ms move();
+    }
+  }
+  component def SwitchPanel {
+    /** Actor: the driver's door switch panel. */
+    port switch: SwitchLin;
+  }
+  component def Passenger {
+    /** Actor: a passenger whose hand may be in the window opening. */
+    port hand: Obstacle;
+  }
+  component def BodyController {
+    /** Actor: the body controller listening on CAN. */
+    reversed port bus: BodyCan;
+  }
+  component driver: SwitchPanel;
+  component passenger: Passenger;
+  component ecu: WindowLifterEcu;
+  component window: Window;
+  component body: BodyController;
+  connect lin (driver.switch, ecu.switch);
+  connect motor (ecu.pwm, window.pwm);
+  connect sensor (window.hall, ecu.hall);
+  connect shunt (window.current, ecu.current);
+  connect can (ecu.bus, body.bus);
+  connect (passenger.hand, window.obstacle);
+}

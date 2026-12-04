@@ -1,0 +1,121 @@
+package WindowLifter {
+  /** Step 3: occurrences and connections. The package places the ECU, the window and the actors and connects them over LIN, CAN and the motor wires. A car window-lifter ECU: the switch panel sends commands over LIN, the ECU drives the window motor, tracks the glass with a Hall sensor and reverses when the motor current shows a trapped hand. Position counts run from 0 (closed) to 400 (fully open); the glass moves 4 counts every 10 ms. */
+  enum Command {
+    none, up, down, autoUp, autoDown
+  }
+  enum Direction {
+    stop, up, down
+  }
+  port def SwitchLin {
+    /** LIN frame of the door switch panel: the pressed detent, none when released. */
+    provides event pressed(command: Command);
+  }
+  port def Request {
+    provides attribute command: Command = Command.none;
+  }
+  port def Drive {
+    provides attribute direction: Direction = Direction.stop;
+  }
+  port def MotorPwm {
+    /** H-bridge duty cycle in percent: positive closes, negative opens. */
+    provides attribute duty: int = 0;
+  }
+  port def HallSensor {
+    provides attribute counts: uint = 400;
+  }
+  port def MotorCurrent {
+    provides attribute milliamps: uint = 0;
+  }
+  port def PinchAlarm {
+    provides attribute active: bool = false;
+  }
+  port def Obstacle {
+    /** Position at which something blocks the glass; 0 means nothing is in the way. */
+    provides attribute at: uint = 0;
+  }
+  port def BodyCan {
+    /** CAN frame WindowStatus to the body controller. */
+    provides event windowStatus(position: uint, pinched: bool);
+  }
+  component def InputHandler {
+    /** Turns LIN switch frames into the current request. */
+    reversed port switch: SwitchLin;
+    port request: Request;
+  }
+  component def PositionTracker {
+    reversed port hall: HallSensor;
+    port position: HallSensor;
+  }
+  component def AntiPinch {
+    /** Flags a pinch when the closing motor draws more than the force limit allows. */
+    reversed port current: MotorCurrent;
+    port alarm: PinchAlarm;
+    const attribute limitMa: uint = 6000;
+  }
+  component def Controller {
+    /** The window state machine: manual and one-touch travel, and reversal on a pinch. */
+    reversed port request: Request;
+    reversed port position: HallSensor;
+    reversed port pinch: PinchAlarm;
+    port drive: Drive;
+    port bus: BodyCan;
+    attribute reversals: uint = 0;
+  }
+  component def MotorDriver {
+    reversed port drive: Drive;
+    port pwm: MotorPwm;
+  }
+  component def WindowLifterEcu {
+    /** The door ECU software: five parts behind the LIN, motor, sensor and CAN ports. */
+    reversed port switch: SwitchLin;
+    port pwm: MotorPwm;
+    reversed port hall: HallSensor;
+    reversed port current: MotorCurrent;
+    port bus: BodyCan;
+    component input: InputHandler;
+    component tracker: PositionTracker;
+    component antiPinch: AntiPinch;
+    component controller: Controller;
+    component driver: MotorDriver;
+    connect (switch, input.switch);
+    connect (hall, tracker.hall);
+    connect (current, antiPinch.current);
+    connect (input.request, controller.request);
+    connect (tracker.position, controller.position);
+    connect (antiPinch.alarm, controller.pinch);
+    connect (controller.drive, driver.drive);
+    connect (driver.pwm, pwm);
+    connect (controller.bus, bus);
+  }
+  component def Window {
+    /** The plant: motor, gearbox and glass. A blocked glass stalls the motor and the current rises. */
+    reversed port pwm: MotorPwm;
+    reversed port obstacle: Obstacle;
+    port hall: HallSensor;
+    port current: MotorCurrent;
+    attribute position: uint = 400;
+  }
+  component def SwitchPanel {
+    /** Actor: the driver's door switch panel. */
+    port switch: SwitchLin;
+  }
+  component def Passenger {
+    /** Actor: a passenger whose hand may be in the window opening. */
+    port hand: Obstacle;
+  }
+  component def BodyController {
+    /** Actor: the body controller listening on CAN. */
+    reversed port bus: BodyCan;
+  }
+  component driver: SwitchPanel;
+  component passenger: Passenger;
+  component ecu: WindowLifterEcu;
+  component window: Window;
+  component body: BodyController;
+  connect lin (driver.switch, ecu.switch);
+  connect motor (ecu.pwm, window.pwm);
+  connect sensor (window.hall, ecu.hall);
+  connect shunt (window.current, ecu.current);
+  connect can (ecu.bus, body.bus);
+  connect (passenger.hand, window.obstacle);
+}

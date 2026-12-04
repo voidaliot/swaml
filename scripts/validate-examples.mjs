@@ -6,7 +6,10 @@ import assert from 'node:assert/strict';
 const root=new URL('../',import.meta.url),cli=fileURLToPath(new URL('out/src/cli/main.js',root));
 async function walk(path){const files=[];for(const e of await readdir(new URL(path,root),{withFileTypes:true})){if(e.name==='invalid')continue;if(e.isDirectory())files.push(...await walk(path+e.name+'/'));else if(e.name.endsWith('.swaml'))files.push(path+e.name);}return files;}
 const positive=await walk('examples/');const run=files=>spawnSync(process.execPath,[cli,'--json',...files.map(f=>fileURLToPath(new URL(f,root)))],{encoding:'utf8',timeout:30000});
-const checked=run(positive);if(checked.status!==0)throw Error(checked.stderr||checked.stdout);const report=JSON.parse(checked.stdout);
+// The examples form one workspace, except the tutorials: each tutorial step is a complete model that repeats the
+// package of the step before it, so every file under examples/tutorial/ is validated on its own.
+const tutorial=f=>f.startsWith('examples/tutorial/'),workspaces=[positive.filter(f=>!tutorial(f)),...positive.filter(tutorial).map(f=>[f])];
+const report={diagnostics:[]};for(const files of workspaces){const checked=run(files);if(checked.status!==0)throw Error(checked.stderr||checked.stdout);report.diagnostics.push(...JSON.parse(checked.stdout).diagnostics);}
 for(const name of (await readdir(new URL('examples/invalid/',root))).filter(f=>f.endsWith('.swaml'))){const r=run(['examples/invalid/'+name]);if(r.status!==1||!JSON.parse(r.stdout).errorCount)throw Error('Negative example was not rejected: '+name);}
 // Every documented warning is pinned by file, code and position, so a new or vanished warning fails the gate.
 const documentedWarnings={
