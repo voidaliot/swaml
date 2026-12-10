@@ -13,7 +13,11 @@ import { releaseTag, releaseTagName, releaseTags, resolveReleaseTag, withoutRele
 const repository = fileURLToPath(new URL('../..', import.meta.url));
 
 test('the table lists every published edition once, with distinct tags and full commits', () => {
-    assert.deepEqual([...releaseTags.keys()], [...publishedEditions.keys()]);
+    // From 0.4 an edition is the MAJOR.MINOR of its release and has no row: the edition 0.4 is tagged v0.4.0 (releaseTag below).
+    const numbered = edition => /^0\.\d+$/u.test(edition);
+    assert.deepEqual([...releaseTags.keys()], [...publishedEditions.keys()].filter(edition => !numbered(edition)));
+    for (const edition of [...publishedEditions.keys()].filter(numbered))
+        assert.deepEqual(releaseTag(edition), { release: `${edition}.0`, tag: `v${edition}.0`, legacy: null, commit: null }, edition);
     const tags = [...releaseTags.values()].map(e => e.tag), legacy = [...releaseTags.values()].map(e => e.legacy);
     assert.equal(new Set(tags).size, tags.length);
     assert.equal(new Set(legacy).size, legacy.length);
