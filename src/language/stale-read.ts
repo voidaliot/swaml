@@ -471,7 +471,7 @@ class Analysis {
             // What follows the state runs only after a leave: the flows at the leaves (aged by the suspensions of their look),
             // joined, with the join of their conditions, go through on exit. The conditions of the exit; leaves (a jump goes
             // on at its target, not here), aged by a suspension in on exit, then guard the on entry of a state written next.
-            // A state that is never left by a statement here (a named step, or left by a parent) goes on as looked.
+            // A state that is never left by a statement here (one with nothing to look at, or left by a parent) goes on as looked.
             const extra = (l: Flow) => l.guards.slice(depth), joined = (gs: Value[]) => gs.reduce<Value | undefined>((x, g) => x ? join(x, g) : g, undefined);
             const flows = leaves.length ? leaves.map(l => l.flow) : [looked.copy()];
             const left = flows.slice(1).reduce((x, y) => { x.merge(y); return x; }, flows[0].copy());

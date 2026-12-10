@@ -345,7 +345,7 @@ test('SIF-R05 a parent timer that ran out while a line was suspended makes its o
     assert.deepEqual([r.store.x, r.store.z], [12, 4], r.lines.join('\n'));
 });
 
-test('Timing (4.6) a band ends when its state is left: into plain flow, a named step, a re-arrival; machines is empty while no state is entered (review 2 F2, kills T1)', async () => {
+test('Timing (4.6) a band ends when its state is left: into plain flow, a state that exits at once, a re-arrival; machines is empty while no state is entered (review 2 F2, kills T1)', async () => {
     const plain = await drive(`run() {
       state P {
         state a { on receive p.k() exit; }
@@ -356,7 +356,7 @@ test('Timing (4.6) a band ends when its state is left: into plain flow, a named 
     const bands = (r: typeof plain) => (projectOperationTiming(r.r).states ?? []).map(b => `${b.state} ${b.startNs / 1e6}..${b.endNs === undefined ? '' : b.endNs / 1e6}`);
     assert.deepEqual(bands(plain), ['P 0..0', 'a 0..0', 'b 50..']);
     const step = await drive(`run() {
-      state s { on entry { x = 1; } }
+      state s { on entry { x = 1; } exit; }
       wait 20ms;
       state t { on receive p.n() exit; }
     }`, '', 50e6);

@@ -388,7 +388,7 @@
     "to": {
       "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
       "example": "after 250ms to unlocked;",
-      "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } } } schedule { on start control(); } } }"
+      "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } exit; } } schedule { on start control(); } } }"
     },
     "true": {
       "summary": "The bool value true.",

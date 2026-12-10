@@ -279,14 +279,25 @@ test('SIF-R05 SIF-R06 owned members not named at the waiting state are dropped (
     assert.ok(waiting.lines.includes('1ms discard p.n (inactiveOwner)'), waiting.lines.join('\n'));
 });
 
-test('SIF-R01 SIF-R13 a state with nothing to look at is a named step; exit; from a state in the flow goes on with the next statement; completion discards later input', async () => {
-    // Kills: named step that waits; exit; from a flow-level state not continuing with the next statement.
-    const s = machine('run() { state a { on receive p.n() exit; } x = 1; state named { on entry { y = 1; } } z = 1; }');
+test('SIF-R01 SIF-R13 a state with exit; goes on with the next statement (the migrated 3.2 named step); completion discards later input', async () => {
+    // Kills: exit; from a flow-level state not continuing with the next statement.
+    const s = machine('run() { state a { on receive p.n() exit; } x = 1; state named { on entry { y = 1; } exit; } z = 1; }');
     const { r, store, lines } = await drive(s, 'publish p.n(); wait 1ms; publish p.n();');
     assert.deepEqual([store.x, store.y, store.z], [1, 1, 1]);
     assert.ok(lines.includes('0ms run completes'), lines.join('\n'));
     assert.ok(lines.includes('1ms discard p.n (inactiveOwner)'), lines.join('\n'));
     assert.deepEqual(r.machines['c.run'], { state: 'named', live: false });
+});
+
+test('SIF-R01 (0.4, issue #77) a state with nothing to look at rests: the flow stops there, the machine stays live and drops input it does not name', async () => {
+    // Kills: a state with nothing to look at that is passed through (the 3.2 named step).
+    const s = machine('run() { state a { on receive p.n() exit; } x = 1; state rest { on entry { y = 1; } on exit { y = 2; } } z = 1; }');
+    const { r, store, lines } = await drive(s, 'publish p.n(); wait 1ms; publish p.n();');
+    assert.deepEqual([store.x, store.y, store.z], [1, 1, 0]);
+    assert.ok(!lines.some(l => l.endsWith('run completes')), lines.join('\n'));
+    assert.ok(lines.includes('0ms state rest'), lines.join('\n'));
+    assert.ok(lines.some(l => /^1ms discard p\.n \(/u.test(l)), lines.join('\n'));
+    assert.deepEqual(r.machines['c.run'], { state: 'rest', live: true });
 });
 
 test('SIF-R09 SIF-R10 a jump out of loops ends them; a backward jump that passes a declaration runs it again', async () => {

@@ -195,6 +195,7 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
   process();
   state state4 {
     on entry { report(); }
+    exit;
   }
 }` },
     q: [['Q1 go(false)', 'publish cmd.go(false);', 100e6],

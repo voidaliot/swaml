@@ -55,7 +55,7 @@ test('every keyword example is used and valid', () => {
         const byKeyword = new Map<string, string[]>();
         for (const d of report.diagnostics) {
             const keyword = [...files].find(([file]) => fileURLToPath(d.uri).toLowerCase() === file.toLowerCase())?.[1] ?? d.uri;
-            byKeyword.set(keyword, [...byKeyword.get(keyword) ?? [], `${d.severity === 1 ? 'error' : 'warning'} ${d.code}: ${d.message}`]);
+            byKeyword.set(keyword, [...byKeyword.get(keyword) ?? [], `${d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'information'} ${d.code}: ${d.message}`]);
         }
         for (const entry of keywords)
             assert.deepEqual(byKeyword.get(entry.keyword) ?? [], (help[entry.keyword].warnings ?? []).map(code => byKeyword.get(entry.keyword)?.find(m => m.startsWith(`warning ${code}:`)) ?? `warning ${code}`), `${entry.keyword} example`);

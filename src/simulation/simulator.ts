@@ -1829,8 +1829,8 @@ class Interpreter {
     }
     /**
      * SIF-R09: leaving in text order. The block before the leave has run; on exit of every state left runs, innermost first;
-     * then the target is reached, entering parents on the way outermost first. Returns true when exit; (or a named step) leaves
-     * the outermost state, so the next statement follows; a jump to a state outside this machine's levels is thrown to the
+     * then the target is reached, entering parents on the way outermost first. Returns true when exit; (or the end of a
+     * state's parts, PAR-R04) leaves the outermost state, so the next statement follows; a jump to a state outside this machine's levels is thrown to the
      * statement list that contains it.
      */
     private *leave(levels: FlowLevel[], level: number, node: a.Exit | a.Jump | undefined, f: Frame, local: Environment, key: string): Generator<Yield, boolean, Reply | undefined> {
@@ -1901,7 +1901,7 @@ class Interpreter {
     /**
      * A state standing in a statement list, reached by the flow or by a jump into it or into a state inside it (SIF-R01):
      * arrival, then looks until a look leaves; exit; from the outermost state returns to the list, which goes on with the
-     * next statement. A state with nothing to look at is a named step: it is left at once, as by exit;. A look whose line
+     * next statement. A state with nothing to look at waits like any other (0.4, SIF-R01): the flow rests there. A look whose line
      * wrote what an earlier statement of the look read is followed at once by a look with nothing present (SIF-R08).
      */
     private *flowMachine(top: a.StateStep, f: Frame, local: Environment): Iterator {
@@ -1924,12 +1924,12 @@ class Interpreter {
                     }
                     if (!from)
                         flow.scope = undefined;
-                    // A state that holds a parallel is a parent of its parts (PAR-R02): never a named step.
+                    // A state that holds a parallel is a parent of its parts (PAR-R02). From 0.4 a state with nothing to look at
+                    // is no longer left at once (the 3.2 named step): it makes its arrival look and waits like every state, and
+                    // nothing in it can leave it (SIF-R01).
                     const leaf = levels.at(-1)!, held = stateParallel(leaf.state), inner = innerStates(leaf.state).length > 0, parent = inner || !!held;
-                    if (!parent && !this.hasSomething(levels))
-                        left = { node: undefined, level: levels.length - 1 };
                     // PAR-R04: every part has ended; the state that holds them is left as by exit;.
-                    else if (leaf.group?.done && !leaf.group.escape)
+                    if (leaf.group?.done && !leaf.group.escape)
                         left = { node: undefined, level: levels.length - 1 };
                     else if (!parent || this.hasSomething(levels.slice(from))) {
                         this.beginLook(f, levels, key, present);

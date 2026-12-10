@@ -64,7 +64,7 @@ try {
         console.log(JSON.stringify({ languageVersion: LANGUAGE_VERSION, errorCount: errors, diagnostics }, null, 2));
     else {
         for (const d of diagnostics)
-            console.log(`${URI.parse(d.uri).fsPath}:${d.range.start.line + 1}:${d.range.start.character + 1} ${d.severity === 1 ? 'error' : 'warning'} ${d.code}: ${d.message}`);
+            console.log(`${URI.parse(d.uri).fsPath}:${d.range.start.line + 1}:${d.range.start.character + 1} ${d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'information'} ${d.code}: ${d.message}`);
         console.log(`Checked ${docs.length} model(s), swa.ml ${LANGUAGE_VERSION}: ${errors} error(s).`);
     }
     process.exitCode = internal ? 2 : errors ? 1 : 0;

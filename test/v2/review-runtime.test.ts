@@ -93,7 +93,7 @@ test('F13 each duplicate delivery obeys capacity and overflow policy', async () 
 
 test('state timers start before suspended entry, with source-order ties and final completion', async () => {
     for (const wait of [1, 3]) {
-        const r=await run(wrap(`attribute n:int=0;operation machine(){state A{on entry{wait ${wait}ms;}after 2ms{n=1;exit;}after 2ms{n=2;to C;}}state B{on entry{n=n+10;}}return;state C{}}operation done(){n=n+100;}schedule{on start machine();after machine done();}`));
+        const r=await run(wrap(`attribute n:int=0;operation machine(){state A{on entry{wait ${wait}ms;}after 2ms{n=1;exit;}after 2ms{n=2;to C;}}state B{on entry{n=n+10;}exit;}return;state C{}}operation done(){n=n+100;}schedule{on start machine();after machine done();}`));
         assert.equal(r.stores.Demo.n,111);
         assert.equal(r.trace.find(e=>e.kind==='state'&&e.state==='B')!.timeNs,Math.max(wait,2)*1000000);
         assert.equal(r.trace.filter(e=>e.kind==='complete'&&e.subject==='Demo.machine').length,1);

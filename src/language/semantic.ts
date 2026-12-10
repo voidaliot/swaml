@@ -239,11 +239,13 @@ function ownFlowNodes(root: AstNode): AstNode[] {
 /** Whether n is an item of a statement list: of an operation body, a block (an if branch, a loop, an event line, a part) or a state's braces. */
 const isListItem = (n: AstNode): boolean => n.$containerProperty === 'statements' && !!n.$container && (a.isOperationBody(n.$container) || a.isBlock(n.$container) || a.isElseIf(n.$container) || a.isStateStep(n.$container));
 /**
- * Whether s is a named step (SIF-R01, SIF-R11): a state with no inner state and no parallel whose levels (s and the
- * parents it stands in, up to the list of the flow or of a part) hold nothing to look at, only `on entry` and `on exit`.
- * The flow reaches it, runs its `on entry`, then its `on exit`, and leaves it at once, as by `exit;` written in it.
+ * Whether s has nothing to look at (0.4, RST-R01, RST-D01): a state with no inner state and no parallel whose levels (s
+ * and the parents it stands in, up to the list of the flow or of a part) hold nothing but `on entry` and `on exit`. Up to
+ * 3.2 such a state was a named step, left at once as by `exit;` written in it; from 0.4 it waits like every state, and
+ * since nothing in it or around it can leave it, the flow rests there (SW2024). These are exactly the 3.2 named steps,
+ * which `swaml migrate` gives an `exit;` so that they keep their 3.2 meaning.
  */
-export function isNamedStep(s: a.StateStep): boolean {
+export function hasNothingToLookAt(s: a.StateStep): boolean {
     if (innerStates(s).length || stateParallel(s))
         return false;
     for (let x: AstNode | undefined = s; x && a.isStateStep(x); x = x.$container)
@@ -252,22 +254,41 @@ export function isNamedStep(s: a.StateStep): boolean {
     return true;
 }
 /**
- * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: s or a reachable inner state
- * from which exits cascade to s is a named step (isNamedStep), which is left as by `exit;`; a reachable `exit;` in its
- * braces that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last
- * inner state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively,
- * every parallel counts). A `to S;` leaves s for S, which counts as a reached target instead; `return` and a failure
- * end the operation. Without a reachability predicate every statement in s counts as reachable.
+ * Where an `exit;` goes to make state s go on as a 3.2 named step did (SIF-R01): as the last item of its braces, before the
+ * closing brace. text is the whole source text and [start, end) the state's range in it (its CST node); the insertion
+ * keeps a one-line state on one line (`state Done { }` becomes `state Done { exit; }`) and puts `exit;` on its own line,
+ * indented like the items or one level (two spaces) inside the state, when the closing brace starts a line. The
+ * SW2024 quick fix and `swaml migrate` both use it, so they write the same text.
+ */
+export function exitInsertion(text: string, start: number, end: number): { offset: number; text: string } {
+    const close = end - 1, lineStart = text.lastIndexOf('\n', close - 1) + 1;
+    if (/^[ \t]*$/.test(text.slice(lineStart, close))) {
+        const stateLine = text.lastIndexOf('\n', start - 1) + 1, stateIndent = /^[ \t]*/.exec(text.slice(stateLine))![0];
+        // The indentation of the last non-empty line inside the braces, when deeper than the state's own line.
+        const inner = text.slice(text.indexOf('{', start) + 1, lineStart).split('\n').filter(l => l.trim()).at(-1);
+        const itemIndent = inner !== undefined ? /^[ \t]*/.exec(inner)![0] : '';
+        const indent = itemIndent.length > stateIndent.length ? itemIndent : stateIndent + '  ';
+        return { offset: lineStart, text: `${indent}exit;\n` };
+    }
+    // One line: `{ }` or `{ on entry { … } }`; exit; goes before the brace with one space on each side.
+    const before = text.slice(0, close), gap = /[ \t]*$/.exec(before)![0].length;
+    return { offset: close - gap, text: gap ? ' exit;' : ' exit; ' };
+}
+/**
+ * Whether the flow can go on after state s (UNR-S01), given the reachable list items: a reachable `exit;` in its braces
+ * that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last inner
+ * state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively, every
+ * parallel counts). A state with nothing to look at is not left (0.4, SIF-R01). A `to S;` leaves s for S, which counts
+ * as a reached target instead; `return` and a failure end the operation. Without a reachability predicate every
+ * statement in s counts as reachable.
  */
 export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boolean = () => true): boolean {
-    for (const n of [s, ...ownFlowNodes(s)]) {
-        // A reached leaf with nothing to look at is left at once, as by exit; written in it (SIF-R01, SIF-R09).
-        const step = a.isStateStep(n) && isNamedStep(n);
-        if (!(step || a.isParallel(n) || a.isExit(n)) || !reachable(n))
+    for (const n of ownFlowNodes(s)) {
+        if (!(a.isParallel(n) || a.isExit(n)) || !reachable(n))
             continue;
         if (a.isParallel(n))
             return true;
-        let x = step ? n as a.StateStep : owner(n, a.isStateStep);
+        let x = owner(n, a.isStateStep);
         while (x && x !== s) {
             const parent = x.$container;
             if (!a.isStateStep(parent))
@@ -290,8 +311,8 @@ export type UnreachableRun = { state: a.StateStep; statements: AstNode[]; /** 't
  * (its body, blocks, state braces and parts of a parallel): the first item of a list is reached when its owner is; the
  * next item when the previous one is reached and is not a state that is never left (every other statement counts as
  * going on, conservatively); a state named by a `to` written in reached code is reached, with every state around it
- * (a jump enters the parents on the way). A state is never left when no named step, reached `exit;` or parallel lets
- * it fall through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
+ * (a jump enters the parents on the way). A state is never left when no reached `exit;` or parallel lets it fall
+ * through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
  * list up to the first reached one. Tools may grey the statements out; the validator reports one warning per run, at
  * its first statement (UNR-D01).
  */
