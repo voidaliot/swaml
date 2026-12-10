@@ -34,6 +34,7 @@ The published PDFs and release notes link to files at their old tags. Those link
 | Release | Language | Tag |
 | --- | --- | --- |
 | 0.3.3, a patch release with keyword help ([notes](RELEASE_0_3_3.md)) | 3.2 | `v0.3.3` |
+| 0.4.0, resting states, removed words and inline parts ([notes](RELEASE_0_4_0.md), [PDF](../output/pdf/SWAML-0.4-Specification.pdf)) | 0.4 | `v0.4.0` |
 
 A patch release never breaks a source: it keeps the edition, never rejects a source the release before it accepted and never changes the meaning of a valid source. It may add help texts and tools. 0.3.3 changes nothing a host accepts, rejects or reports apart from its package version. It has no new reference and no PDF, so `scripts/release-tags.json` gets no row for it; its tag is `v` followed by its number.
 

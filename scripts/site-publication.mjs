@@ -6,14 +6,14 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { releaseTag, resolveReleaseTag } from './release-tags.mjs';
+import { editionRank } from '../out/src/language/edition.js';
 
-const key = edition => edition.split('.').map(Number);
 const published = (root, edition) => ['pdf', 'manifest.json'].every(suffix => existsSync(new URL(`output/pdf/SWAML-${edition}-Specification.${suffix}`, root)));
 
-/** The latest MAJOR.MINOR edition whose PDF and manifest are published under output/pdf. */
+/** The latest MAJOR.MINOR edition whose PDF and manifest are published under output/pdf, by editionRank: 0.4 follows 3.2. */
 export function publishedEdition(root) {
     const editions = readdirSync(new URL('output/pdf/', root)).map(f => /^SWAML-(\d+\.\d+)-Specification\.pdf$/.exec(f)?.[1]).filter(e => e && published(root, e))
-        .sort((x, y) => { const [a, b] = [key(x), key(y)]; return a[0] - b[0] || a[1] - b[1]; });
+        .sort((x, y) => editionRank(x) - editionRank(y));
     if (!editions.length) throw Error('No published MAJOR.MINOR edition under output/pdf');
     return editions.at(-1);
 }

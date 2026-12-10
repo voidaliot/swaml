@@ -2,6 +2,10 @@
 
 ## 0.4.0 — 2026-12-10
 
+### Publication
+
+- Publish swa.ml 0.4, the edition of release 0.4.0: the 0.4 PDF, source manifest and SHA-256 checksum under `output/pdf`, built by the new 0.4 publication tools (`build-spec-pdf-0.4.py`, `check-spec-pdf-0.4.py`, `publication_0_4_sources.py`, `test-publication-0-4.py`: the 3.2 tools with the 0.4 identifiers, the release number 0.4.0 and the tag `v0.4.0` in the manifest and in every repository link, the 0.4.0 release notes, the 0.4 migration guide, ADR 0029 and the release numbers in the inventory, and a checker that names the 0.4 rules and rejects the 3.2, 3.1 and 3.0 publication files) and pinned in `check-frozen-publications.mjs` with the frozen 0.4 reference, release notes, migration guides, figures, notation, trace and tools. The Publication and compatibility workflow checks 0.4 strictly and the published 3.2 edition in archive mode, as before; the 3.2, 3.1 and 3.0 bytes are unchanged. The website front page names 0.4 and says in a few words what is new; the site and the specification reader order editions with `editionRank`, so the published 0.4 follows 3.2. README, the agent instructions, the specification and the test guide name 0.4 as the current edition; `VERSIONING.md` stays the 3.2 policy, which the release numbers replace from 0.4.0.
+
 ### Language
 
 - Release 0.4.0 implements the edition **0.4**, the major and minor number of the release ([release notes](docs/RELEASE_0_4_0.md), [release numbers](docs/RELEASE_NUMBERS.md)): `spec/standard.json`, `--language-version`, the edition a host reports, the inventories and the site name 0.4, the profile is `swaml-reference/0.4` and the package 0.4.0. Code compares editions with `editionRank`, since 0.4 follows 3.2. A `--language-version` of 4.0 or of a 0.1.x to 0.3.x release number gets a hint that names the edition to use.

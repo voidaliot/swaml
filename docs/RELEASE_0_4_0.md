@@ -1,6 +1,6 @@
 # swa.ml 0.4.0 release
 
-Release 0.4.0, edition **0.4**, unreleased until its tag `v0.4.0` exists. Standard 0.4, parser and host semantics 0.4, reference profile `swaml-reference/0.4`, reference implementation package 0.4.0. The edition is the major and minor number of the release ([release numbers](RELEASE_NUMBERS.md)); 0.4 follows 3.2 and holds the work planned as 4.0.
+10 December 2026. Release 0.4.0, edition **0.4**, published by the tag `v0.4.0` with its [complete reference](SWAML-0.4-Reference.md), [PDF](../output/pdf/SWAML-0.4-Specification.pdf), [source manifest](../output/pdf/SWAML-0.4-Specification.manifest.json) and [checksum](../output/pdf/SWAML-0.4-Specification.sha256). Standard 0.4, parser and host semantics 0.4, reference profile `swaml-reference/0.4`, reference implementation package 0.4.0. The edition is the major and minor number of the release ([release numbers](RELEASE_NUMBERS.md)); 0.4 follows 3.2 and holds the work planned as 4.0.
 
 swa.ml 0.4 changes some 3.2 sources: it removes seven words and the pass-through of states with nothing to look at. `swaml migrate` rewrites a 3.2 source ([migration guide](MIGRATION_0_4.md)). The release adds inline parts, which change no valid 3.2 source.
 
@@ -43,3 +43,7 @@ Tools that read the projection see port members without `idempotent` and serving
 - **Views and schedules move in 0.5.0.** Views move to an editor side file (#79) and schedules change (#72) in release 0.5.0. Each brings a second migration of 0.4 sources, which `swaml migrate` will rewrite.
 - **Left open by #80.** A count on an inline part, the redefinition of an inline part, defaults for the type or initial value of attributes and variables, QoS settings written on a connection, and what a definition diagram shows of an inline part stay unchanged in 0.4 and open ([ADR 0029](decisions/0029-inline-parts-and-definitions.md#the-audit)).
 - **Port counts and access** (#84, #88) are not part of 0.4.0; they need the owner's design.
+
+## Publication
+
+Following [PDF_PUBLICATION.md](PDF_PUBLICATION.md) and the [release numbers](RELEASE_NUMBERS.md): the complete `npm run check` and `node --test test/ci/*.test.mjs` on Node 26.12.0; the figure builders with `--check`; `python scripts/build-spec-pdf-0.4.py`, the strict current-source check `python scripts/check-spec-pdf-0.4.py` and `python scripts/test-publication-0-4.py`; every page of the PDF rendered and inspected. The 0.4 PDF, manifest and checksum are pinned as frozen with the 0.4 reference, these release notes, the migration guides, figures, notation, trace and publication tools. The tag `v0.4.0` and its GitHub release establish the publication; the 3.2, 3.1 and 3.0 publications keep their bytes.
