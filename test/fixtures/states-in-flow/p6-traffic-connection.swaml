@@ -65,7 +65,7 @@ package Every100ms {
         var up: bool = false;
         while (attempt < 5 and not up) {
           attempt = attempt + 1;
-          publish link.hello(attempt);
+          send link.hello(attempt);
           state awaiting {
             on receive link.ack(id) { if (id == attempt) { up = true; exit; } }
             after (backoffMs * 1ms) {
@@ -76,8 +76,8 @@ package Every100ms {
         }
         if (up) {
           state connected {
-            on entry { publish status.connected(true); }
-            on exit { publish status.connected(false); }
+            on entry { send status.connected(true); }
+            on exit { send status.connected(false); }
             on receive link.down() { exit; }
           }
         } else {
@@ -107,9 +107,9 @@ package Every100ms {
   associate bench to 'Light, press at 5 s and in yellow', 'Light, no press', 'Connection, no ack', 'Connection, ack and ran-out timer at one release', 'Connection, ack then down';
   test 'Light, press at 5 s and in yellow' of light {
     wait 5s;
-    publish bench.ped.button();
+    send bench.ped.button();
     wait 6s;
-    publish bench.ped.button();
+    send bench.ped.button();
     wait 25s;
   }
   test 'Light, no press' of light {
@@ -121,14 +121,14 @@ package Every100ms {
   test 'Connection, ack and ran-out timer at one release' of manager {
     /** hello(1) at 100 ms; its 10 ms timer ran out at 110 ms; the ack comes at 150 ms; the release at 200 ms sees both. */
     wait 150ms;
-    publish bench.link.ack(1);
+    send bench.link.ack(1);
     wait 200ms;
   }
   test 'Connection, ack then down' of manager {
     wait 105ms;
-    publish bench.link.ack(1);
+    send bench.link.ack(1);
     wait 300ms;
-    publish bench.link.down();
+    send bench.link.down();
     wait 300ms;
   }
 }

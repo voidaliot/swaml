@@ -10,7 +10,7 @@ package Values {
   component Demo {
     attribute sum: int = 0;
     attribute mode: Mode = Mode.idle;
-    attribute reading: Reading = record Reading {
+    attribute reading: Reading = {
       value = 4.5;
       unit = "C";
     };

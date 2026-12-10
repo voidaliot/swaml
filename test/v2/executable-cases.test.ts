@@ -27,7 +27,7 @@ const bank = (cases = '', extra = '') => `package Banking {
   component def BankHost {
     reversed port link: BankLink;
     operation authorize(amount: uint) returns bool { return amount <= 500; }
-    schedule { on call link.authorize(amount) authorize(amount); }
+    schedule { on receive link.authorize(amount) authorize(amount); }
   }
   component def Counter { attribute count: uint = 0; }
   component def ATM {
@@ -44,9 +44,9 @@ const bank = (cases = '', extra = '') => `package Banking {
     operation withdraw() {
       var requested: uint = amount;
       var ok: bool = try(link.authorize(requested), false);
-      if (ok) { publish panel.cashOut(requested); } else { publish panel.refused(); }
+      if (ok) { send panel.cashOut(requested); } else { send panel.refused(); }
     }
-    schedule { on receive panel.amount(value) remember(value); on receive panel.cashRequested() withdraw(); on call panel.balance() balance(); }
+    schedule { on receive panel.amount(value) remember(value); on receive panel.cashRequested() withdraw(); on receive panel.balance() balance(); }
   }
   component atm: ATM;
   component customer: Customer;
@@ -61,8 +61,8 @@ const bank = (cases = '', extra = '') => `package Banking {
 /** One case named Script with the given kind and statements. */
 const script = (statements: string, kind = 'test', extra = '') => bank(`${kind} Script of atm { ${statements} }`, extra);
 const withdraw = `send customer.panel.amount(200);
-    publish customer.panel.cashRequested();
-    on call bank.link.authorize(amount) { return amount <= 500; } or after 1s { fail "no authorization"; }
+    send customer.panel.cashRequested();
+    on receive bank.link.authorize(amount) { return amount <= 500; } or after 1s { fail "no authorization"; }
     on receive customer.panel.cashOut(paid) { assert paid == 200; } or after 1s { fail "no cash"; }`;
 const errors = async (source: string, code: string) => (await parse(source)).errors.filter(e => e.code === code).map(e => String(e.message));
 const options = { untilNs: 10000000000 };
@@ -81,33 +81,35 @@ test('statements require of', async () => {
     await valid(bank('test Script { /** Intent only. */ }'));
 });
 test('a scripted component is associated and interface-only, and never the subject', async () => {
-    const unassociated = bank('test Script of atm { publish customer.panel.cashRequested(); }').replace('associate customer to Script;', '');
+    const unassociated = bank('test Script of atm { send customer.panel.cashRequested(); }').replace('associate customer to Script;', '');
     const r = await parse(unassociated), d = r.errors.find(e => String(e.message).includes('only when associated'))!;
     assert.equal(d.code, 'SW2010');
     assert.equal(r.doc.textDocument.getText(d.range), 'customer.panel.cashRequested');
-    const behaving = script('on call bank.link.authorize(amount) { return true; }').replace('component bank: BankPeer;', 'component bank: BankHost;');
+    const behaving = script('on receive bank.link.authorize(amount) { return true; }').replace('component bank: BankPeer;', 'component bank: BankHost;');
     assert.ok((await errors(behaving, 'SW2010')).some(m => m.includes('interface-only')));
-    assert.ok((await errors(script('publish atm.panel.cashOut(1);'), 'SW2010')).some(m => m.includes('environment of its subject atm')));
+    assert.ok((await errors(script('send atm.panel.cashOut(1);'), 'SW2010')).some(m => m.includes('environment of its subject atm')));
 });
 test('script endpoints follow the actor port directions and kinds', async () => {
-    assert.ok((await errors(script('publish customer.panel.cashOut(1);'), 'SW2004')).some(m => m.includes('needs a provides event')));
-    assert.ok((await errors(script('send customer.panel.cashRequested();'), 'SW2004')).some(m => m.includes('needs a provides attribute')));
+    // 0.4 (KWR-S03): send emits an attribute value or an event, as the member is declared.
+    assert.ok((await errors(script('send customer.panel.cashOut(1);'), 'SW2004')).some(m => m.includes('send needs a provides attribute or event')));
+    assert.deepEqual(await errors(script('send customer.panel.cashRequested();'), 'SW2004'), []);
     assert.ok((await errors(script('on receive customer.panel.cashRequested() { }'), 'SW2005')).some(m => m.includes('needs a requires attribute or event')));
-    assert.ok((await errors(script('on call customer.panel.cashOut(paid) { }'), 'SW2005')).some(m => m.includes('needs a provides operation')));
+    // 0.4 (KWR-S01): on receive answers a request when the member is an operation, so a receive of an event takes a message.
+    assert.deepEqual(await errors(script('on receive customer.panel.cashOut(paid) { }'), 'SW2005'), []);
     assert.ok((await errors(script('var ok: bool = bank.link.authorize(1);'), 'SW2004')).some(m => m.includes('needs a requires operation')));
-    assert.ok((await errors(script('publish panel.cashRequested();'), 'SW2004')).some(m => m.includes('occurrence.port.member')));
-    assert.ok((await errors(script('publish customer.nothing.cashRequested();'), 'SW2004')).length);
+    assert.ok((await errors(script('send panel.cashRequested();'), 'SW2004')).some(m => m.includes('occurrence.port.member')));
+    assert.ok((await errors(script('send customer.nothing.cashRequested();'), 'SW2004')).length);
     // The binding types follow the actor's member.
     assert.ok((await errors(script('on receive customer.panel.cashOut(paid) { var s: string = paid; }'), 'SW2002')).length);
     assert.ok((await errors(script('on receive customer.panel.cashOut(a, b) { }'), 'SW2002')).some(m => m.includes('bindings')));
 });
 test('operations keep port.member endpoints and serve requests through schedules', async () => {
-    const three = bank().replace('operation reset() { paid = 0; }', 'operation reset() { publish atm.panel.cashOut(1); }');
+    const three = bank().replace('operation reset() { paid = 0; }', 'operation reset() { send atm.panel.cashOut(1); }');
     assert.ok((await errors(three, 'SW2004')).some(m => m.includes('belong to case scripts')));
     const receive = bank().replace('operation reset() { paid = 0; }', 'operation reset() { on receive atm.panel.amount(v) { } }');
     assert.ok((await errors(receive, 'SW2005')).some(m => m.includes('belong to case scripts')));
-    const call = bank().replace('operation reset() { paid = 0; }', 'operation reset() { on call panel.amount(v) { } }');
-    assert.ok((await errors(call, 'SW2006')).some(m => m.includes('on call branches')));
+    const call = bank().replace('operation reset() { paid = 0; }', 'operation reset() { on receive panel.balance() { } }');
+    assert.ok((await errors(call, 'SW2006')).some(m => m.includes('answers a request; a receive that answers requests belongs to a case script')));
 });
 test('both case kinds call their subject; only tests read private attributes and parts', async () => {
     await valid(script('assert atm.fee(20, 10) == 2; assert atm.paid == 7 and atm.counter.count == 0; atm.reset();'));
@@ -129,13 +131,10 @@ test('a test never assigns its subject', async () => {
     assert.ok((await errors(script('var x: uint = 0; x = atm.paid; on receive customer.panel.cashOut(paid) { paid = 1; }'), 'SW2006')).some(m => m.includes('Cannot assign paid')));
 });
 test('on call answers with the operation result and a top-level return ends the case', async () => {
-    assert.ok((await errors(script('on call bank.link.authorize(amount) { assert amount > 0; }'), 'SW2006')).some(m => m.includes('must return a bool reply')));
-    assert.ok((await errors(script('on call bank.link.authorize(amount) { return 1; }'), 'SW2002')).some(m => m.includes('Expected bool')));
+    assert.ok((await errors(script('on receive bank.link.authorize(amount) { assert amount > 0; }'), 'SW2006')).some(m => m.includes('must return a bool reply')));
+    assert.ok((await errors(script('on receive bank.link.authorize(amount) { return 1; }'), 'SW2002')).some(m => m.includes('Expected bool')));
     assert.ok((await errors(script('return true;'), 'SW2002')).some(m => m.includes('ends the case')));
     await valid(script('if (true) { return; } wait 1ms;'));
-});
-test('cases own no interrupt regions', async () => {
-    assert.ok((await errors(script('interruptible { wait 1ms; } on receive panel.amount(v) { }'), 'SW2006')).some(m => m.includes('no interrupt regions')));
 });
 test('Flow and Timing include cases; Sequence includes operations', async () => {
     await valid(script('wait 1ms;', 'test', 'view f: Flow of Script; view t: Timing of Script; view s: Sequence of atm.fee; view q: Sequence of Script; view c: Case of Script;'));
@@ -150,7 +149,7 @@ test('a malformed script recovers and keeps later declarations', async () => {
 test('the formatter keeps consecutive receives on their own lines and joins their branches', async () => {
     const r = await valid(script(withdraw));
     const text = formatDocument(r.doc);
-    assert.ok(text.includes('\n    on call bank.link.authorize(amount) {\n      return amount <= 500;\n    } or after 1s {'), text);
+    assert.ok(text.includes('\n    on receive bank.link.authorize(amount) {\n      return amount <= 500;\n    } or after 1s {'), text);
     assert.ok(text.includes('\n    }\n    on receive customer.panel.cashOut(paid) {'), text);
     assert.equal(formatDocument((await valid(text)).doc), text);
 });
@@ -204,7 +203,7 @@ test('a failed assert or fail statement fails the case with its statement identi
     assert.ok(assertion.run!.trace.some(e => e.kind === 'failure' && e.subject === 'Banking::Script'));
     const failed = await result(script('fail "not yet";'));
     assert.deepEqual([failed.result, failed.reason, failed.message, failed.source], ['fail', 'Failure', 'not yet', 'Banking::Script/0']);
-    const timeout = await result(script('publish customer.panel.cashRequested(); on receive customer.panel.cashOut(paid) { } or after 2ms { fail "no cash"; }'));
+    const timeout = await result(script('send customer.panel.cashRequested(); on receive customer.panel.cashOut(paid) { } or after 2ms { fail "no cash"; }'));
     assert.deepEqual([timeout.result, timeout.message, timeout.timeNs], ['fail', 'no cash', 2000000]);
 });
 test('a failure observed in the run fails a completed script', async () => {
@@ -216,7 +215,7 @@ test('a failure observed in the run fails a completed script', async () => {
     assert.equal(r.source, 'Banking::ATM.remember/0');
 });
 test('the first failure decides: an earlier run failure wins over a later script failure', async () => {
-    const source = script('send customer.panel.amount(5); publish customer.panel.cashRequested(); wait 3s; fail "late";').replace('try(link.authorize(requested), false)', 'link.authorize(requested)');
+    const source = script('send customer.panel.amount(5); send customer.panel.cashRequested(); wait 3s; fail "late";').replace('try(link.authorize(requested), false)', 'link.authorize(requested)');
     const r = await result(source);
     assert.deepEqual([r.result, r.reason, r.observed, r.source, r.timeNs], ['fail', 'run-failure', 'atm.withdraw', 'Banking::ATM.withdraw/1', 1000000000]);
 });
@@ -229,7 +228,7 @@ test('the horizon, the step limit or a stalled script make a case inconclusive',
     assert.deepEqual([stalled.result, stalled.reason, stalled.source], ['inconclusive', 'stalled', 'Banking::Script/0']);
     assert.equal(stalled.run!.status, 'quiescent');
     // The same stalled script stays inconclusive when unrelated periodic work keeps the run busy.
-    const busy = await result(script('on receive customer.panel.cashOut(paid) { }').replace('operation ping() { wait 1ms; }', 'operation ping() { wait 1ms; } operation tick() { }').replace('on call panel.balance() balance(); }', 'on call panel.balance() balance(); on every 100ms tick(); }'), 'Banking::Script', { untilNs: 1000000000 });
+    const busy = await result(script('on receive customer.panel.cashOut(paid) { }').replace('operation ping() { wait 1ms; }', 'operation ping() { wait 1ms; } operation tick() { }').replace('on receive panel.balance() balance(); }', 'on receive panel.balance() balance(); on every 100ms tick(); }'), 'Banking::Script', { untilNs: 1000000000 });
     assert.deepEqual([busy.result, busy.reason, busy.run!.status], ['inconclusive', 'horizon', 'horizon']);
 });
 test('an intent-only case has no checks and no run', async () => {
@@ -239,7 +238,7 @@ test('an intent-only case has no checks and no run', async () => {
     assert.deepEqual(results.map(r => [r.case, r.result, 'run' in r]), [['Banking::Script', 'no checks', false], ['Banking::Other', 'no checks', false]]);
 });
 test('input that reaches an actor port before the script waits is retained; attributes keep their latest value', async () => {
-    const early = bank(`test Script of atm { send customer.panel.amount(1); publish customer.panel.cashRequested(); on call bank.link.authorize(a) { return true; } wait 5ms; on receive customer.panel.cashOut(paid) { assert paid == 1; } }`);
+    const early = bank(`test Script of atm { send customer.panel.amount(1); send customer.panel.cashRequested(); on receive bank.link.authorize(a) { return true; } wait 5ms; on receive customer.panel.cashOut(paid) { assert paid == 1; } }`);
     const r = await result(early);
     assert.equal(r.result, 'pass', JSON.stringify(r.message));
     const latest = `package Latest {
@@ -274,20 +273,20 @@ test('on call replies carry results and out values; an unanswered request times 
   component client: Client;
   component stub: Stub;
   connect (client.api, stub.api);
-  test Split of client { on call stub.api.split(x, a, b) { a = x; b = x + 1; } or after 1ms { fail "no request"; } wait 1ms; assert client.a == 4 and client.b == 5; }
+  test Split of client { on receive stub.api.split(x, a, b) { a = x; b = x + 1; } or after 1ms { fail "no request"; } wait 1ms; assert client.a == 4 and client.b == 5; }
   associate stub to Split;
 }`;
     const r = await result(out, 'Outs::Split');
     assert.equal(r.result, 'pass', JSON.stringify(r.message));
     // Without an answer the subject's own try fallback refuses the customer.
-    const unanswered = await result(script('send customer.panel.amount(200); publish customer.panel.cashRequested(); on receive customer.panel.refused() { } or after 2s { fail "not refused"; }'));
+    const unanswered = await result(script('send customer.panel.amount(200); send customer.panel.cashRequested(); on receive customer.panel.refused() { } or after 2s { fail "not refused"; }'));
     assert.equal(unanswered.result, 'pass', JSON.stringify(unanswered.message));
     assert.ok(unanswered.run!.trace.some(e => e.kind === 'timeout'));
     // A failure caught by try is evidence, not a failure of the case.
     assert.equal(unanswered.run!.outcome, 'failure-observed');
     assert.ok(unanswered.run!.trace.some(e => e.kind === 'caught'));
     // A failure inside on call answers with a remote failure and fails the case.
-    const failing = await result(script('send customer.panel.amount(200); publish customer.panel.cashRequested(); on call bank.link.authorize(amount) { assert amount == 1; return true; }'));
+    const failing = await result(script('send customer.panel.amount(200); send customer.panel.cashRequested(); on receive bank.link.authorize(amount) { assert amount == 1; return true; }'));
     assert.deepEqual([failing.result, failing.reason], ['fail', 'Assertion']);
 });
 test('a script calls a required operation through an actor port', async () => {
@@ -309,7 +308,7 @@ test('white-box calls and reads use the live store under the serial lock', async
 test('the script starts after the on start entries of the run', async () => {
     const source = `package Order {
   port def P { provides event ping(); }
-  component def Pinger { port p: P; attribute n: int = 0; operation boot() { n = 1; publish p.ping(); } schedule { on start boot(); } }
+  component def Pinger { port p: P; attribute n: int = 0; operation boot() { n = 1; send p.ping(); } schedule { on start boot(); } }
   component def Ear { reversed port p: P; }
   component pinger: Pinger;
   component ear: Ear;
@@ -345,7 +344,7 @@ test('swaml test prints a summary, emits JSON and fails on a failed case', async
         assert.match(ok.stdout, /^pass +Banking::Script$/m);
         assert.match(ok.stdout, /^no checks +Banking::Intent$/m);
         assert.match(ok.stdout, /2 case\(s\): 1 pass, 0 fail, 0 inconclusive, 1 no checks\./);
-        const bad = cli('--language-version', '3.2', '--json', '--options', opts, failing);
+        const bad = cli('--language-version', '0.4', '--json', '--options', opts, failing);
         assert.equal(bad.status, 1, bad.stderr);
         const report = JSON.parse(bad.stdout);
         assert.deepEqual(report.summary, { pass: 0, fail: 1, inconclusive: 0, noChecks: 0 });
@@ -359,8 +358,8 @@ test('swaml test prints a summary, emits JSON and fails on a failed case', async
         assert.equal(cli('--package', 'Broken', passing, failing).status, 1);
         const intent = JSON.parse(cli('--json', '--case', 'Banking::Intent', passing).stdout);
         assert.ok(intent.sourceDigests.some((d: { uri: string }) => d.uri.endsWith('pass.swaml')), 'digests also when no case ran');
-        assert.equal(intent.profile, 'swaml-reference/3.2');
-        assert.equal(intent.languageVersion, '3.2');
+        assert.equal(intent.profile, 'swaml-reference/0.4');
+        assert.equal(intent.languageVersion, '0.4');
         assert.equal(cli('--package', 'Nowhere', passing).status, 2);
         assert.equal(cli('--until-ns', '1', '--options', opts, passing).status, 2);
         assert.equal(cli().status, 2);

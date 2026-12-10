@@ -51,7 +51,7 @@ const model = (schedule: string, demo: string, board: string, deploys: string, m
     operation helper() { }
     schedule { ${schedule} }
   }
-  component def Src { port out: P; attribute k: int = 0; operation tick() { k = k + 1; publish out.e(k); } schedule { on every 10ms tick(); } }
+  component def Src { port out: P; attribute k: int = 0; operation tick() { k = k + 1; send out.e(k); } schedule { on every 10ms tick(); } }
   component def Board specializes Node { ${board} }
   component Demo { component s: Src; ${demo} }
   component hw: Board;
@@ -272,7 +272,7 @@ test('WP8-D05 T4: an activation that may suspend needs an extended task; so does
     assert.deepEqual(await errors(source('', 'on start w(); on receive inp.e(v) take(v);', 'deploy x on basicT;')), ['on start w of Demo.x may suspend in wait 1ms and needs an extended task; hw.basicT is basic.']);
     assert.deepEqual(await errors(source('', 'on start w(); on receive inp.e(v) take(v);', 'deploy x on ext;')), []);
     // A request (a dotted call), a receive statement and a suspending callee.
-    assert.deepEqual(await errors(source('port req: R; operation r() { log = req.ask(); } operation g() { on receive inp.e(v) { log = v; } } operation viaHelper() { w(); }', 'on start r(); on start g(); on start viaHelper();', 'deploy x on basicT;').replace('component Demo { component s: Src;', 'component def Srv { reversed port api: R; operation ask() returns int { return 1; } schedule { on call api.ask() ask(); } } component Demo { component s: Src; component srv: Srv; connect (x.req, srv.api);').replace('deploy s on fast;', 'deploy s on fast; deploy srv on ext;')), [
+    assert.deepEqual(await errors(source('port req: R; operation r() { log = req.ask(); } operation g() { on receive inp.e(v) { log = v; } } operation viaHelper() { w(); }', 'on start r(); on start g(); on start viaHelper();', 'deploy x on basicT;').replace('component Demo { component s: Src;', 'component def Srv { reversed port api: R; operation ask() returns int { return 1; } schedule { on receive api.ask() ask(); } } component Demo { component s: Src; component srv: Srv; connect (x.req, srv.api);').replace('deploy s on fast;', 'deploy s on fast; deploy srv on ext;')), [
         'on start r of Demo.x may suspend in log = req.ask() and needs an extended task; hw.basicT is basic.',
         'on start g of Demo.x may suspend in on receive inp.e(v) and needs an extended task; hw.basicT is basic.',
         'on start viaHelper of Demo.x may suspend in w() and needs an extended task; hw.basicT is basic.']);
@@ -314,7 +314,7 @@ test('WP8-D07 T6 (review F2): the example names a Task of the occurrence\'s own 
   import Swaml::Os;
   port def P { provides event e(n: int); }
   component def C { reversed port inp: P; attribute log: int = 0; operation a() { log = 1; } operation w() { wait 1ms; } operation take(v: int) { log = v; } ${members} schedule { ${schedule} } }
-  component def Src { port out: P; operation tick() { publish out.e(1); } schedule { on every 10ms tick(); } }
+  component def Src { port out: P; operation tick() { send out.e(1); } schedule { on every 10ms tick(); } }
   component def Board specializes Node { ${boards} }
   component Demo { component s: Src; component x: C; connect (s.out, x.inp); }
   component hw: Board;
@@ -368,7 +368,7 @@ test('WP8-D07 T6 (verification V3) the example respects T5, prefers a Task that 
   import Swaml::Os;
   port def P { provides event e(n: int); }
   component def C { reversed port inp: P; attribute log: int = 0; operation a() { log = 1; } operation b() { log = 2; } operation w() { wait 1ms; } operation take(v: int) { log = v; } ${members} schedule { ${schedule} } }
-  component def Src { port out: P; operation tick() { publish out.e(1); } schedule { on every 10ms tick(); } }
+  component def Src { port out: P; operation tick() { send out.e(1); } schedule { on every 10ms tick(); } }
   component def Board specializes Node { ${boards} }
   component Demo { component s: Src; component x: C; connect (s.out, x.inp); }
   component hw: Board;
@@ -551,7 +551,7 @@ test('WP8-R01 equal priority on different Cores follows the task declaration ran
   import Swaml::Platform;
   import Swaml::Os;
   port def Q { provides event e(n: int); }
-  component def W { port out: Q; const attribute split: bool = false; attribute k: int = 0; operation go() { if (split) { wait 1ms; wait 2ms; } else { wait 3ms; } k = k + 1; publish out.e(k); } schedule { on every 10ms go(); } }
+  component def W { port out: Q; const attribute split: bool = false; attribute k: int = 0; operation go() { if (split) { wait 1ms; wait 2ms; } else { wait 3ms; } k = k + 1; send out.e(k); } schedule { on every 10ms go(); } }
   component def Sink { reversed port a: Q; reversed port b: Q; attribute log: int = 0; operation fromA(v: int) { log = log * 10 + 1; } operation fromB(v: int) { log = log * 10 + 2; } schedule { on receive a.e(v) fromA(v); on receive b.e(v) fromB(v); } }
   component Demo { component wa: W; component wb: W { redefines const attribute split: bool = true; } component sink: Sink; connect (wa.out, sink.a); connect (wb.out, sink.b); }
   component def Board specializes Node { ${order} component sinkCore: Core { ${task('ev', { priority: 1 })} } }
@@ -598,8 +598,8 @@ test('WP8-R02 (review F1) no preemption: a dispatched activation runs until it w
   import Swaml::Platform;
   import Swaml::Os;
   port def P { provides event e(n: int); }
-  component def L { port toH: P; port toC: P; operation l() { publish toH.e(1); publish toC.e(3); } schedule { on every 10ms l(); } }
-  component def H { reversed port inp: P; port toC: P; operation h(v: int) { publish toC.e(2); } schedule { on receive inp.e(v) h(v); } }
+  component def L { port toH: P; port toC: P; operation l() { send toH.e(1); send toC.e(3); } schedule { on every 10ms l(); } }
+  component def H { reversed port inp: P; port toC: P; operation h(v: int) { send toC.e(2); } schedule { on receive inp.e(v) h(v); } }
   component def C { reversed port a: P; reversed port b: P; attribute log: int = 0;
     operation fromL(v: int) { log = log * 10 + v; } operation fromH(v: int) { log = log * 10 + v; }
     schedule { on receive a.e(v) fromL(v); on receive b.e(v) fromH(v); } }
@@ -641,8 +641,8 @@ test('WP8-R02 a waiting activation frees its Core; a resumed one waits for the C
   import Swaml::Platform;
   import Swaml::Os;
   port def P { provides event e(n: int); }
-  component def H { reversed port inp: P; port toC: P; operation h() { on receive inp.e(v) { publish toC.e(2); } } schedule { on start h(); } }
-  component def L { port toH: P; port toC: P; operation l() { publish toH.e(1); publish toC.e(3); } schedule { on every 10ms l(); } }
+  component def H { reversed port inp: P; port toC: P; operation h() { on receive inp.e(v) { send toC.e(2); } } schedule { on start h(); } }
+  component def L { port toH: P; port toC: P; operation l() { send toH.e(1); send toC.e(3); } schedule { on every 10ms l(); } }
   component def C { reversed port a: P; reversed port b: P; attribute log: int = 0;
     operation fromL(v: int) { log = log * 10 + v; } operation fromH(v: int) { log = log * 10 + v; }
     schedule { on receive a.e(v) fromL(v); on receive b.e(v) fromH(v); } }
@@ -665,7 +665,7 @@ test('WP8-R02 (verification N23, N6) a resumed activation takes its Core again; 
   import Swaml::Platform;
   import Swaml::Os;
   port def P { provides event e(n: int); }
-  component def H { reversed port inp: P; port toC: P; operation h(v: int) { publish toC.e(2); } schedule { on receive inp.e(v) h(v); } }
+  component def H { reversed port inp: P; port toC: P; operation h(v: int) { send toC.e(2); } schedule { on receive inp.e(v) h(v); } }
   component def L { port toH: P; port toC: P; operation l() { ${l} } schedule { ${schedule} } }
   component def C { reversed port a: P; reversed port b: P; attribute log: int = 0;
     operation fromL(v: int) { log = log * 10 + v; } operation fromH(v: int) { log = log * 10 + v; }
@@ -678,12 +678,12 @@ test('WP8-R02 (verification N23, N6) a resumed activation takes its Core again; 
     const board = `${task('ext', { kind: 'extended', priority: 1 })} ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })}`;
     // L waits 10 ms and then publishes to H (priority 9) and to C. After its resumption L holds the Core again, so H,
     // released by L's first publish, runs only after L ends: C logs 3 before 2.
-    const resumed = await runOf(source(board, 'deploy lo on ext; deploy hi on high; deploy c on sink;', 'wait 10ms; publish toH.e(1); publish toC.e(3);', 'on start l();'), 20000000);
+    const resumed = await runOf(source(board, 'deploy lo on ext; deploy hi on high; deploy c on sink;', 'wait 10ms; send toH.e(1); send toC.e(3);', 'on start l();'), 20000000);
     assert.equal(resumed.stores['Demo.c'].log, 32);
     assert.deepEqual(kinds(resumed.trace, 'publish').map(o => o.subject), ['Demo.lo.toH.e', 'Demo.lo.toC.e', 'Demo.hi.toC.e']);
     // N6: L publishes 1 and 3 to C and then to H while it holds the Core; the two activations of C have equal keys and
     // run in release order, before H (priority 9), whose publish of 2 comes last.
-    const equal = await runOf(source(board, 'deploy lo on high; deploy hi on high; deploy c on sink;', 'publish toC.e(1); publish toC.e(3); publish toH.e(5);', 'on every 10ms l();'));
+    const equal = await runOf(source(board, 'deploy lo on high; deploy hi on high; deploy c on sink;', 'send toC.e(1); send toC.e(3); send toH.e(5);', 'on every 10ms l();'));
     assert.equal(equal.stores['Demo.c'].log, 132);
 });
 
@@ -697,8 +697,8 @@ test('WP8-R02 (verification N3, N20) Cores and in-task positions are per platfor
     const app = (deploys: string) => `package Test {
   import Swaml::Platform;
   port def P { provides event e(n: int); }
-  component def L { port toH: P; port toC: P; operation l() { publish toH.e(1); publish toC.e(3); } schedule { on every 10ms l(); } }
-  component def H { reversed port inp: P; port toC: P; operation h(v: int) { publish toC.e(2); } schedule { on receive inp.e(v) h(v); } }
+  component def L { port toH: P; port toC: P; operation l() { send toH.e(1); send toC.e(3); } schedule { on every 10ms l(); } }
+  component def H { reversed port inp: P; port toC: P; operation h(v: int) { send toC.e(2); } schedule { on receive inp.e(v) h(v); } }
   component def C { reversed port a: P; reversed port b: P; attribute log: int = 0;
     operation fromL(v: int) { log = log * 10 + v; } operation fromH(v: int) { log = log * 10 + v; }
     schedule { on receive a.e(v) fromL(v); on receive b.e(v) fromH(v); } }
@@ -730,7 +730,7 @@ test('WP8-R02 (verification V2) only a predecessor on a Task releases its after 
   import Swaml::Platform;
   import Swaml::Os;
   port def P { provides event e(n: int); }
-  component def X { port out: P; attribute log: int = 0; operation a() { log = log * 10 + 1; } operation b() { log = log * 10 + 2; publish out.e(5); } operation c() { log = log * 10 + 3; } schedule { ${schedule} } }
+  component def X { port out: P; attribute log: int = 0; operation a() { log = log * 10 + 1; } operation b() { log = log * 10 + 2; send out.e(5); } operation c() { log = log * 10 + 3; } schedule { ${schedule} } }
   component def Z { reversed port inp: P; attribute log: int = 0; operation z() { log = log * 10 + 4; } operation take(v: int) { log = log * 10 + v; } schedule { on every 10ms z(); on receive inp.e(v) take(v); } }
   component def A { component x: X; component z: Z; connect (x.out, z.inp); }
   component def B { attribute m: int = 0; operation q() { m = m + 1; } schedule { on every 10ms q(); } }
@@ -803,15 +803,15 @@ test('WP8-R01 (review F8 X7 to X10) start releases, after releases, request expi
   deployment D of Demo on hw { ${deploys} }
 }`;
     // X7: two on start entries; the priority-9 one is released and runs first although declared second.
-    const starts = await runOf(pkg(`component def A { port o: P; operation s() { publish o.e(1); } schedule { on start s(); } }
-  component def B { port o: P; operation s() { publish o.e(2); } schedule { on start s(); } }
+    const starts = await runOf(pkg(`component def A { port o: P; operation s() { send o.e(1); } schedule { on start s(); } }
+  component def B { port o: P; operation s() { send o.e(2); } schedule { on start s(); } }
   component def C { reversed port a: P; reversed port b: P; attribute log: int = 0; operation fa(v: int) { log = log * 10 + v; } operation fb(v: int) { log = log * 10 + v; } schedule { on receive a.e(v) fa(v); on receive b.e(v) fb(v); } }`,
     'component x: A; component y: B; component c: C; connect (x.o, c.a); connect (y.o, c.b);', `${task('lo', { priority: 1 })} ${task('hi', { priority: 9 })} ${task('sink', { priority: 50 })}`, 'deploy x on lo; deploy y on hi; deploy c on sink;'), 1000000);
     assert.deepEqual(kinds(starts.trace, 'release').slice(0, 2).map(o => o.subject), ['Demo.y.s', 'Demo.x.s']);
     assert.equal(starts.stores['Demo.c'].log, 21);
     // X8: at 20 ms the after successor b (priority 9) and the delivery of a's 10 ms publish (latency 10 ms, take on a
     // priority-5 task) are both released when a ends; b's key puts it first although the delivery was scheduled earlier.
-    const chain = await valid(pkg(`component def X { port out: P; attribute n: int = 0; operation a() { publish out.e(1); } operation b() { n = n + 1; } schedule { on every 10ms a(); after a b(); } }
+    const chain = await valid(pkg(`component def X { port out: P; attribute n: int = 0; operation a() { send out.e(1); } operation b() { n = n + 1; } schedule { on every 10ms a(); after a b(); } }
   component def Y { reversed port inp: P; attribute n: int = 0; operation take(v: int) { n = n + v; } schedule { on receive inp.e(v) take(v); } }`,
     'component x: X; component y: Y; connect (x.out, y.inp);', `${task('hi', { priority: 9 })} ${task('mid', { priority: 5 })}`, 'deploy x on hi; deploy y on mid;'));
     const chained = simulate([chain.model], 'Test::Demo', { untilNs: 20000000, latencyNs: 10000000 });
@@ -820,7 +820,7 @@ test('WP8-R01 (review F8 X7 to X10) start releases, after releases, request expi
     // (timeout 5 ms). The expiry of the priority-9 request comes first.
     const requests = await runOf(pkg(`qos def Long: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.reject; requestTimeout = 10ms; }
   qos def Short: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.reject; requestTimeout = 5ms; }
-  component def Server { reversed port api: R; operation ask() returns int { wait 20ms; return 1; } schedule { on call api.ask() ask(); } }
+  component def Server { reversed port api: R; operation ask() returns int { wait 20ms; return 1; } schedule { on receive api.ask() ask(); } }
   component def Low { port req: R; attribute v: int = 0; operation go() { v = req.ask(); } schedule { on start go(); } }
   component def High { port req: R; attribute v: int = 0; operation go() { wait 5ms; v = req.ask(); } schedule { on start go(); } }`,
     'component low: Low; component high: High; component s1: Server; component s2: Server; connect l1: Long (low.req, s1.api); connect l2: Short (high.req, s2.api);',
@@ -884,7 +884,7 @@ test('WP8 examples 52 and 53 validate, pass their cases and fail under the obvio
     // The static rules reject the obvious misplacements of the door deployment.
     const rejects = async (text: string, message: RegExp) => assert.ok((await parse(text)).errors.some(e => message.test(String(e.message))), String(message));
     await rejects(door.replace('deploy comMain.storePdu on doorModules[0].core1.isrCan;', ''), /^on receive pdus\.pdu storePdu of dcu\.comMain cannot run on periodic task vehicle\.doorModules\[0\]\.core1\.task20ms: event entries need a task with periodNs = 0\.$/u);
-    await rejects(door.replace('deploy nvm on doorModules[0].core1.taskBackground;', 'deploy nvm on doorModules[0].core1.taskEventLow;'), /^on call api\.writeAll writeAll of dcu\.nvm may suspend in wait 3ms and needs an extended task; vehicle\.doorModules\[0\]\.core1\.taskEventLow is basic\.$/u);
+    await rejects(door.replace('deploy nvm on doorModules[0].core1.taskBackground;', 'deploy nvm on doorModules[0].core1.taskEventLow;'), /^on receive api\.writeAll writeAll of dcu\.nvm may suspend in wait 3ms and needs an extended task; vehicle\.doorModules\[0\]\.core1\.taskEventLow is basic\.$/u);
     await rejects(door.replace('deploy comMain.onMode on doorModules[0].core1.taskEventLow;', 'deploy comMain.onMode on doorModules[0].core0.taskEventLow;'), /^dcu\.comMain runs on vehicle\.doorModules\[0\]\.core1 and vehicle\.doorModules\[0\]\.core0; all its operations must run on one core\.$/u);
     await rejects(door.replace('redefines const attribute priority: uint = 18;', 'redefines const attribute priority: uint = 30;'), /^Tasks vehicle\.doorModules\[0\]\.core1\.task20ms and vehicle\.doorModules\[0\]\.core1\.taskEventLow of vehicle\.doorModules\[0\]\.core1 share priority 30\.$/u);
     await rejects(door.replace('on receive pdus.pdu(lockRequest) storePdu(lockRequest) deadline 1ms;', 'on receive pdus.pdu(lockRequest) storePdu(lockRequest) deadline 400us;'), /^Deadline 400us of on receive pdus\.pdu storePdu of dcu\.comMain is shorter than the response bound 500us of vehicle\.doorModules\[0\]\.core1\.isrCan\.$/u);

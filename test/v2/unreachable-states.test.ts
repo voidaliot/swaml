@@ -93,12 +93,21 @@ test('review round 3: a state left only by to says so; many states in a row are 
     assert.ok(performance.now() - start < 3000, `took ${performance.now() - start} ms`);
 });
 
-test('a state with nothing to look at falls through (SIF-R01): only on entry, only on exit, both, or empty; no SW2022', async () => {
-    for (const run of ['state A { on entry { operate(); } } stop(); state Done { }', 'state A { on exit { operate(); } } stop();', 'state A { on entry { operate(); } on exit { stop(); } } stop();', 'state A { } stop();', 'state parent { state a { } state b { on entry { stop(); } } } operate();']) {
+test('a state with nothing to look at rests (0.4, SIF-R01, issue #77): only on entry, only on exit, both, or empty; what follows gets SW2022', async () => {
+    for (const run of ['state A { on entry { operate(); } } stop(); state Done { }', 'state A { on exit { operate(); } } stop();', 'state A { on entry { operate(); } on exit { stop(); } } stop();', 'state A { } stop();']) {
         const r = await check(run);
-        assert.deepEqual([r.warnings, r.runs], [[], []], run);
+        assert.deepEqual(r.warnings.map(w => w.message), ['Nothing after state A is reached: A is never left.'], run);
+        assert.deepEqual(r.runs.map(x => [x.state.name, x.statements.map(r.text)]), [['A', run.slice(run.indexOf('} stop();') + 2).split(/(?<=;) (?=state)/u).map(t => t.trim())]], run);
     }
-    assert.ok(stateFallsThrough(AstUtils.streamAllContents((await parse(model('state A { on entry { operate(); } }'))).model).find(a.isStateStep)!));
+    // A parent with nothing to look at rests in its first inner state when that one has nothing to look at either.
+    const parent = await check('state parent { state a { } state b { on entry { stop(); } } } operate();');
+    assert.deepEqual(parent.runs.map(x => [x.state.name, x.statements.map(parent.text)]), [['parent', ['operate();']], ['a', ['state b { on entry { stop(); } }']]]);
+    assert.ok(!stateFallsThrough(AstUtils.streamAllContents((await parse(model('state A { on entry { operate(); } }'))).model).find(a.isStateStep)!));
+    // Written with exit;, as swaml migrate writes a 3.2 named step, the state goes on as in 3.2: no warning.
+    for (const run of ['state A { on entry { operate(); } exit; } stop(); state Done { exit; }', 'state A { on exit { operate(); } exit; } stop();', 'state A { exit; } stop();', 'state parent { state a { exit; } state b { on entry { stop(); } exit; } } operate();']) {
+        const r = await check(run);
+        assert.deepEqual([r.warnings.map(w => w.message), r.runs.length], [[], 0], run);
+    }
     // A parent with something to look at makes its inner states wait (SIF-R11): an empty inner state then blocks the next one.
     const waits = await check('state parent { after 1ms exit; state a { } state b { stop(); } } operate();');
     assert.deepEqual(waits.runs.map(x => [x.state.name, x.statements.map(waits.text)]), [['a', ['state b { stop(); }']]]);

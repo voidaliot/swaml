@@ -35,7 +35,7 @@ const model = (members: string, entries: string, more = '') => `package Test {
   enum PowerMode { run, sleep }
   port def M { provides event go(n: int); }
   port def Mode { provides attribute current: PowerMode = PowerMode.run; }
-  component def Src { port out: M; port mode: Mode; attribute k: int = 0; operation tick() { k = k + 1; publish out.go(k); send mode.current(if (k % 3 == 0) PowerMode.sleep else PowerMode.run); } schedule { on every 10ms tick(); } }
+  component def Src { port out: M; port mode: Mode; attribute k: int = 0; operation tick() { k = k + 1; send out.go(k); send mode.current(if (k % 3 == 0) PowerMode.sleep else PowerMode.run); } schedule { on every 10ms tick(); } }
   component def C { reversed port inp: M; reversed port mode: Mode; attribute awake: bool = true; attribute runs: uint = 0; attribute nexts: uint = 0; attribute got: int = 0; attribute last: uint = 0;
     operation slot() { runs = runs + 1; }
     operation next() { nexts = nexts + 1; }
@@ -62,20 +62,20 @@ test('WP7-G01 a release guard parses after the operation call and before deadlin
     assert.deepEqual(r.errors.map(e => e.message), []);
 });
 
-test('WP7-S01 WP7-D01 a release guard on a start or call entry is SW2007, once, and is not typed', async () => {
+test('WP7-S01 WP7-D01 a release guard on a start entry or an entry that serves an operation is SW2007, once, and is not typed', async () => {
     const source = `package Test {
   port def Svc { provides operation get(n: int) returns int; }
   component def C { optional port api: Svc; attribute armed: bool = true;
     operation boot() { }
     operation serve(n: int) returns int { return n; }
-    schedule { on start boot() if (armed); on call api.get(n) serve(n) if (n > 0 and missing); }
+    schedule { on start boot() if (armed); on receive api.get(n) serve(n) if (n > 0 and missing); }
   }
   component def D specializes C { }
   component Demo { component c: D; }
 }`;
     assert.deepEqual(await errors(source), [
-        ['SW2007', 'A release guard is allowed only on every, receive and after entries.'],
-        ['SW2007', 'A release guard is allowed only on every, receive and after entries.'],
+        ['SW2007', 'A release guard is allowed only on every, after and on receive entries that take a message, not on entries that serve an operation.'],
+        ['SW2007', 'A release guard is allowed only on every, after and on receive entries that take a message, not on entries that serve an operation.'],
     ]);
     // Reported at the guard, not the whole entry (review mutant R-5).
     const lines = source.split('\n');
@@ -83,7 +83,7 @@ test('WP7-S01 WP7-D01 a release guard on a start or call entry is SW2007, once, 
 });
 
 test('WP7-S02 WP7-D02 a release guard is bool, pure or reads state, in the scope of attributes, sampled ports, now() and receive bindings', async () => {
-    const helpers = 'operation ready() returns bool { return awake and runs < 10; } operation bump() returns bool { runs = runs + 1; return true; } operation shout() returns bool { publish inp2.go(1); return true; } operation slow() returns bool { wait 1ms; return true; } operation par(x: int) { got = x; }';
+    const helpers = 'operation ready() returns bool { return awake and runs < 10; } operation bump() returns bool { runs = runs + 1; return true; } operation shout() returns bool { send inp2.go(1); return true; } operation slow() returns bool { wait 1ms; return true; } operation par(x: int) { got = x; }';
     const port = 'optional port inp2: M;';
     // Valid: attributes, a reading helper, now(), a sampled port member and a receive binding.
     await valid(model(`${port} ${helpers}`, 'on every 10ms slot() if (ready() and now() >= 0 and mode.current != PowerMode.sleep); on receive inp.go(v) take(v) if (v % 2 == 0 and awake);'));

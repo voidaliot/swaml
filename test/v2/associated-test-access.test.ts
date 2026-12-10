@@ -58,7 +58,7 @@ test('association changes access without changing fresh package initialization o
 test('local value precedence and the existing occurrence-call namespace remain unchanged', async () => {
     const parsed = await valid(model('var peer: int = 9; peer.bump(); assert peer == 9; var n: int = peerExtra.n;', 'associate peer to Check; associate peerExtra to Check;'));
     assert.equal(runCase([parsed.model], 'Access::Check', { untilNs: 1000 }).result, 'pass');
-    const record = await valid(model('var peer: Data = record Data { n = 9; }; assert peer.n == 9;', '').replace('package Access {', 'package Access { datatype Data { n: int; }'));
+    const record = await valid(model('var peer: Data = { n = 9; }; assert peer.n == 9;', '').replace('package Access {', 'package Access { datatype Data { n: int; }'));
     assert.equal(runCase([record.model], 'Access::Check', { untilNs: 1000 }).result, 'pass');
 });
 
@@ -69,10 +69,10 @@ test('associated calls keep suspension, state-write and port-ownership restricti
     assert.ok(write.errors.some(e => e.message === 'Cannot assign to peer.n: peer is a component occurrence; a case script assigns only its own locals and on call out bindings.'), JSON.stringify(write.errors));
     const source = `package Ports { port def Link { provides event ping(); }
       component subject { reversed port p: Link; operation take() { } schedule { on receive p.ping() take(); } }
-      component peer { port p: Link; operation emit() { publish p.ping(); } }
-      connect (peer.p, subject.p); test Check of subject { publish peer.p.ping(); } associate peer to Check; }`;
+      component peer { port p: Link; operation emit() { send p.ping(); } }
+      connect (peer.p, subject.p); test Check of subject { send peer.p.ping(); } associate peer to Check; }`;
     await invalid(source, 'SW2010');
-    await invalid(source.replace('publish peer.p.ping(); } associate', 'peer.emit(); } associate'), 'SW2006');
+    await invalid(source.replace('send peer.p.ping(); } associate', 'peer.emit(); } associate'), 'SW2006');
 });
 
 test('quoted imported inherited parts keep the bound occurrence and nominal declaration', async () => {

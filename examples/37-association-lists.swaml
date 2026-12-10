@@ -25,11 +25,11 @@ package FleetCases {
     }
     operation commandTruck(code: int) {
       commands = commands + 1;
-      publish truckOut.command("truck", code);
+      send truckOut.command("truck", code);
     }
     operation commandVan(code: int) {
       commands = commands + 1;
-      publish vanOut.command("van", code);
+      send vanOut.command("van", code);
     }
     schedule {
       on receive truckIn.position(vehicle, km) track(vehicle, km);
@@ -55,8 +55,8 @@ package FleetCases {
   connect (backend.truckOut, truck.downlink);
   connect (backend.vanOut, van.downlink);
   use case 'Monitor live position' of backend {
-    publish truck.uplink.position("truck", 12);
-    publish van.uplink.position("van", 40);
+    send truck.uplink.position("truck", 12);
+    send van.uplink.position("van", 40);
     wait 1ms;
   }
   test 'Command a vehicle' of backend {
@@ -65,14 +65,14 @@ package FleetCases {
     on receive van.downlink.command(vehicle, code) {
       assert vehicle == "van" and code == 7;
     }
-    publish van.uplink.position("van", 41);
+    send van.uplink.position("van", 41);
     wait 1ms;
     assert backend.commands == 1 and backend.lastKm == 41;
   }
   test 'Positions and archive' of backend {
     /** Uses the truck and inspects the archive, both associated by the second list. */
-    publish truck.uplink.position("truck", 5);
-    publish truck.uplink.position("truck", 6);
+    send truck.uplink.position("truck", 5);
+    send truck.uplink.position("truck", 6);
     wait 1ms;
     assert backend.positions == 2 and backend.lastKm == 6 and archive.stored == 1;
   }

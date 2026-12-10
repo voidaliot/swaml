@@ -42,7 +42,7 @@ test('WP6-G01 WP6-G02 initial values and member-policy bodies parse with their A
   import Swaml::Qos;
   qos def Fast: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   port def P { provides attribute level: int = 3; provides event e(n: int); }
-  component def S { port out: P; operation tick() { send out.level(1); publish out.e(1); } schedule { on every 1ms tick(); } }
+  component def S { port out: P; operation tick() { send out.level(1); send out.e(1); } schedule { on every 1ms tick(); } }
   component def R { reversed port p: P; attribute k: int = 0; operation handle(n: int) { k = n + p.level; } schedule { on receive p.e(n) handle(n); } }
   component Demo { component s: S; component r: R; connect link (s.out, r.p) { e: Fast /** Events queue. */; } }
 }`);
@@ -65,7 +65,7 @@ test('WP6-G02 an unfinished member policy projects, validates, indexes and build
   import Swaml::Qos;
   qos def Fast: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   port def P { provides event e(n: int); provides attribute a: int = 0; }
-  component def S { port out: P; operation tick() { publish out.e(1); send out.a(1); } schedule { on every 1ms tick(); } }
+  component def S { port out: P; operation tick() { send out.e(1); send out.a(1); } schedule { on every 1ms tick(); } }
   component def R { reversed port p: P; attribute k: int = 0; operation handle(n: int) { k = n + p.a; } schedule { on receive p.e(n) handle(n); } }
   component def Box { component s: S; component r: R; ${link} }
   component Demo { component s: S; component r: R; ${link} }
@@ -106,8 +106,8 @@ test('WP6-S01 a sampled read in an operation body, a receive guard, a completion
     // A record member: fields after the member; an array member: an index after it.
     await valid(`package Test {
   datatype Pos { x: int; y: int; }
-  port def P { provides attribute pos: Pos = record Pos { x = 1; y = 2; }; provides attribute v: int[3] = [1, 2, 3]; }
-  component def S { port out: P; operation t() { send out.pos(record Pos { x = 3; y = 4; }); send out.v([4, 5, 6]); } schedule { on every 1ms t(); } }
+  port def P { provides attribute pos: Pos = { x = 1; y = 2; }; provides attribute v: int[3] = [1, 2, 3]; }
+  component def S { port out: P; operation t() { send out.pos({ x = 3; y = 4; }); send out.v([4, 5, 6]); } schedule { on every 1ms t(); } }
   component def R { reversed port p: P; attribute k: int = 0; operation r() { k = p.pos.x + p.v[2]; } schedule { on every 1ms r(); } }
   component Demo { component s: S; component r: R; connect (s.out, r.p); }
 }`);
@@ -257,7 +257,7 @@ test('WP6-S01 WP6-S04 a local hides the port only where it is visible: another b
     const nested = await valid(shadowing('operation read() { operation inner(door: int) { } got = door.count; seen = door.ajar; } schedule { on every 10ms read(); }'));
     assert.deepEqual([...sampledMembers(readerOf(nested.model))].sort(), ['door.ajar', 'door.count']);
     // A local declared before the read hides the port: a record field read, not a sampled read, with its own owners.
-    const local = await valid(shadowing('operation read() { var door: Rec = record Rec { ajar = true; count = 5; }; got = door.count; } operation take(v: int) { total = v; } operation t2(v: bool) { seen = v; } schedule { on every 10ms read(); on receive door.count(v) take(v); on receive door.ajar(v) t2(v); }'));
+    const local = await valid(shadowing('operation read() { var door: Rec = { ajar = true; count = 5; }; got = door.count; } operation take(v: int) { total = v; } operation t2(v: bool) { seen = v; } schedule { on every 10ms read(); on receive door.count(v) take(v); on receive door.ajar(v) t2(v); }'));
     assert.deepEqual([...sampledMembers(readerOf(local.model))], []);
     assert.equal((simulate([local.model], 'Test::Demo', { untilNs: 15000000 }).stores['Demo.r'] as Record<string, number>).got, 5);
 });
@@ -270,13 +270,13 @@ test('WP6-S01 WP6-R03 a sampled read in a schedule-entry argument has its cell, 
         assert.deepEqual([(r.stores['Demo.r'] as Record<string, number>).got, r.trace.filter(o => o.kind === 'failure').length], [1, 0], owner);
     }
     // A binding of a receive entry hides the port in that entry's arguments: door.count is then an unsampled member without an owner.
-    const bound = await parse(shadowing('operation take(v: Rec) { got = v.count; } operation peek() { seen = door.ajar; total = door.count; } schedule { on every 10ms peek(); }').replace('component Demo', 'port def Recs { provides event rec(r: Rec); } component def Feed { port out: Recs; operation t() { publish out.rec(record Rec { ajar = true; count = 9; }); } schedule { on every 10ms t(); } } component def Box { reversed port inp: Recs; reversed port door: Door; attribute got: int = 0; attribute seen: bool = false; operation take(v: int) { got = v; } operation peek() { seen = door.ajar; } schedule { on receive inp.rec(door) take(door.count); on every 10ms peek(); } } component Demo'));
+    const bound = await parse(shadowing('operation take(v: Rec) { got = v.count; } operation peek() { seen = door.ajar; total = door.count; } schedule { on every 10ms peek(); }').replace('component Demo', 'port def Recs { provides event rec(r: Rec); } component def Feed { port out: Recs; operation t() { send out.rec({ ajar = true; count = 9; }); } schedule { on every 10ms t(); } } component def Box { reversed port inp: Recs; reversed port door: Door; attribute got: int = 0; attribute seen: bool = false; operation take(v: int) { got = v; } operation peek() { seen = door.ajar; } schedule { on receive inp.rec(door) take(door.count); on every 10ms peek(); } } component Demo'));
     assert.deepEqual(bound.errors.map(e => [e.code, e.message]), [['SW2005', 'door.count needs exactly one input owner.']]);
     assert.deepEqual([...sampledMembers(bound.model.packages[0].elements.filter(a.isComponentDef).find(x => x.name === 'Box')!)], ['door.ajar']);
 });
 
 test('WP6-S01 effect and access analysis ignore a port hidden by a parameter: the helper stays pure (review F6)', async () => {
-    const { model } = await valid(shadowing('operation isOpen(door: Rec) returns bool { return door.ajar; } attribute init: bool = isOpen(record Rec { ajar = true; count = 1; }); operation read() { seen = door.ajar; got = door.count; } schedule { on every 10ms read(); }'));
+    const { model } = await valid(shadowing('operation isOpen(door: Rec) returns bool { return door.ajar; } attribute init: bool = isOpen({ ajar = true; count = 1; }); operation read() { seen = door.ajar; got = door.count; } schedule { on every 10ms read(); }'));
     const reader = readerOf(model), isOpen = reader.members.filter(a.isOperation).find(x => x.name === 'isOpen')!, read = reader.members.filter(a.isOperation).find(x => x.name === 'read')!;
     assert.deepEqual([effects(isOpen, reader).reads, [...attributeAccess([body(isOpen)!], reader).cells]], [false, []]);
     assert.deepEqual([effects(read, reader).reads, [...attributeAccess([body(read)!], reader).cells].sort()], [true, ['door.ajar', 'door.count']]);
@@ -298,8 +298,8 @@ const policies = (body: string, connect: string, extra = '') => `package Test {
   qos def Fast: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   qos def Sure: Policy { delivery = Delivery.atLeastOnce; ordering = Ordering.fifo; capacity = 4; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   port def P { provides event e(n: int); requires operation get() returns int; }
-  component def S { port out: P; operation t() { publish out.e(1); } schedule { on every 1ms t(); } ${body} }
-  component def R { reversed port p: P; attribute k: int = 0; operation handle(n: int) { k = n; } operation get() returns int { return k; } schedule { on receive p.e(n) handle(n); on call p.get() get(); } }
+  component def S { port out: P; operation t() { send out.e(1); } schedule { on every 1ms t(); } ${body} }
+  component def R { reversed port p: P; attribute k: int = 0; operation handle(n: int) { k = n; } operation get() returns int { return k; } schedule { on receive p.e(n) handle(n); on receive p.get() get(); } }
   component def Box { reversed port p: P; component r: R; ${extra || 'connect (p, r.p);'} }
   component Demo { component s: S; component r: R; ${connect} }
 }`;
@@ -313,7 +313,7 @@ test('WP6-S05 WP6-D06 member policies: not on forwarding, members of both ports,
   import Swaml::Qos;
   qos def Fast: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   port def P { provides event e(n: int); }
-  component def S { port out: P; operation t() { publish out.e(1); } schedule { on every 1ms t(); } }
+  component def S { port out: P; operation t() { send out.e(1); } schedule { on every 1ms t(); } }
   component def R { reversed port p: P; attribute k: int = 0; operation handle(n: int) { k = n; } schedule { on receive p.e(n) handle(n); } }
   component s: S;
   component r: R;
@@ -321,11 +321,11 @@ test('WP6-S05 WP6-D06 member policies: not on forwarding, members of both ports,
 }`);
 });
 
-test('WP6-S07 WP6-D07 completeness and idempotency apply per member route', async () => {
-    // atLeastOnce through a member policy needs an idempotent provided operation; a member policy can also lift it.
-    assert.deepEqual(await errors(policies('', 'connect (s.out, r.p) { get: Sure; }')), [['SW2013', 'atLeastOnce requires idempotent provided operation r.p.get.']]);
+test('WP6-S07 WP6-D07 completeness applies per member route; 0.4 has no idempotency check (KWR-S04)', async () => {
+    // atLeastOnce through a member policy or the connection's policy needs no idempotent provided operation in 0.4.
+    assert.deepEqual(await errors(policies('', 'connect (s.out, r.p) { get: Sure; }')), []);
     assert.deepEqual(await errors(policies('', 'connect: Sure (s.out, r.p) { get: Fast; }')), []);
-    assert.deepEqual(await errors(policies('', 'connect: Sure (s.out, r.p);')), [['SW2013', 'atLeastOnce requires idempotent provided operation r.p.get.']]);
+    assert.deepEqual(await errors(policies('', 'connect: Sure (s.out, r.p);')), []);
     // A member policy names a qos def; an incomplete one is reported at the definition.
     assert.ok((await errors(policies('', 'connect (s.out, r.p) { e: Broken; }').replace('qos def Fast', 'qos def Broken: Policy { capacity = 2; } qos def Fast'))).some(([c, m]) => c === 'SW2013' && m.startsWith('A policy needs complete')));
 });
@@ -336,7 +336,7 @@ test('WP6-S06 redefines connect replaces the whole connection with its member po
   qos def One: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 1; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   qos def Many: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 8; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   port def P { provides event e(n: int); provides event f(n: int); }
-  component def S { port out: P; operation t() { publish out.e(1); publish out.e(2); publish out.e(3); publish out.f(1); publish out.f(2); publish out.f(3); } schedule { on start t(); } }
+  component def S { port out: P; operation t() { send out.e(1); send out.e(2); send out.e(3); send out.f(1); send out.f(2); send out.f(3); } schedule { on start t(); } }
   component def R { reversed port p: P; attribute es: int = 0; attribute fs: int = 0;
     operation m() { while (true) { state idle { on receive p.e(n) { es = es + 1; exit; } on receive p.f(n) { fs = fs + 1; exit; } } wait 1ms; } }
     schedule { on start m(); } }
@@ -439,7 +439,7 @@ test('WP6-R07 a concurrent entry reads attributes from its dispatch snapshot and
   component def Producer { port out: Level; attribute n: int = 0; operation tick() { n = n + 1; send out.value(n * 10); } schedule { on every 10ms tick(); } }
   component def Watcher { reversed port level: Level; port rep: Report; attribute mark: int = 0;
     operation set() { mark = 100; }
-    operation look() { wait 12ms; publish rep.seen(level.value + mark); }
+    operation look() { wait 12ms; send rep.seen(level.value + mark); }
     schedule { on every 15ms look() concurrent; on every 20ms set(); } }
   component def Sink { reversed port rep: Report; attribute first: int = -1; attribute last: int = -1; operation take(v: int) { if (first < 0) { first = v; } last = v; } schedule { on receive rep.seen(v) take(v); } }
   component Demo { component p: Producer; component w: Watcher; component k: Sink; connect (p.out, w.level); connect (w.rep, k.rep); }
@@ -459,8 +459,8 @@ test('WP6-R04 a consumed sampled member gives one sample and one deliver per val
 });
 
 test('WP6-R05 each member route uses its effective policy: capacity, overflow and request timeout per member', async () => {
-    const source = (body: string) => policies('', `connect: Fast (s.out, r.p) ${body}`).replace('schedule { on receive p.e(n) handle(n); on call p.get() get(); } }', 'operation m() { while (true) { state A { on receive p.e(n) { k = k + 1; exit; } } wait 5ms; } } schedule { on start m(); on call p.get() get(); } }').replace('operation handle(n: int) { k = n; } ', '').replace('operation t() { publish out.e(1); } schedule { on every 1ms t(); }', 'operation t() { publish out.e(1); publish out.e(2); publish out.e(3); publish out.e(4); var x: int = try(out.get(), 0); } schedule { on start t(); }');
-    const fast = await run(source(';'), 30000000), many = await run(source('{ e: Sure; get: Sure; }').replace('requires operation get() returns int;', 'requires idempotent operation get() returns int;').replace('provides event e(n: int); requires', 'provides event e(n: int); requires'), 30000000);
+    const source = (body: string) => policies('', `connect: Fast (s.out, r.p) ${body}`).replace('schedule { on receive p.e(n) handle(n); on receive p.get() get(); } }', 'operation m() { while (true) { state A { on receive p.e(n) { k = k + 1; exit; } } wait 5ms; } } schedule { on start m(); on receive p.get() get(); } }').replace('operation handle(n: int) { k = n; } ', '').replace('operation t() { send out.e(1); } schedule { on every 1ms t(); }', 'operation t() { send out.e(1); send out.e(2); send out.e(3); send out.e(4); var x: int = try(out.get(), 0); } schedule { on start t(); }');
+    const fast = await run(source(';'), 30000000), many = await run(source('{ e: Sure; get: Sure; }').replace('requires operation get() returns int;', 'requires operation get() returns int;').replace('provides event e(n: int); requires', 'provides event e(n: int); requires'), 30000000);
     assert.equal((fast.stores['Demo.r'] as Record<string, number>).k, 3, 'Fast: capacity 2 keeps two retained events');
     assert.equal(kinds(fast.trace as Observation[], 'overflow').length, 1);
     assert.equal((many.stores['Demo.r'] as Record<string, number>).k, 4, 'the member policy Sure holds four');
@@ -472,7 +472,7 @@ test('WP6-R05 a request times out after the requestTimeout of its member policy,
   qos def Slow: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   qos def Quick: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1ms; }
   port def P { provides operation get(x: int) returns int; }
-  component def S { port out: P; operation get(x: int) returns int { wait 5ms; return x; } schedule { on call out.get(x) get(x); } }
+  component def S { port out: P; operation get(x: int) returns int { wait 5ms; return x; } schedule { on receive out.get(x) get(x); } }
   component def R { reversed port p: P; attribute k: int = 0; operation run() { k = try(p.get(3), -1); } schedule { on start run(); } }
   component Demo { component s: S; component r: R; ${connect} }
 }`;
@@ -496,7 +496,7 @@ test('WP6-R01 WP6-R02 forwarded boundaries and multiplicity families: the cell b
 });
 
 test('WP6-M01 WP6-M04 projections: member policies on their connection, initial values and sampled members; absent on 2.2 sources', async () => {
-    const { model } = await valid(policies('', 'connect link: Fast (s.out, r.p) { get: Fast; }').replace('provides event e(n: int);', 'provides event e(n: int); provides attribute lvl: int = 4;').replace('component def S { port out: P; operation t() { publish out.e(1); }', 'component def S { port out: P; operation t() { publish out.e(1); send out.lvl(1); }').replace('attribute k: int = 0;', 'attribute k: int = 0; operation peek() { k = p.lvl; }').replace('on call p.get() get(); } }', 'on call p.get() get(); on every 1ms peek(); } }'));
+    const { model } = await valid(policies('', 'connect link: Fast (s.out, r.p) { get: Fast; }').replace('provides event e(n: int);', 'provides event e(n: int); provides attribute lvl: int = 4;').replace('component def S { port out: P; operation t() { send out.e(1); }', 'component def S { port out: P; operation t() { send out.e(1); send out.lvl(1); }').replace('attribute k: int = 0;', 'attribute k: int = 0; operation peek() { k = p.lvl; }').replace('on receive p.get() get(); } }', 'on receive p.get() get(); on every 1ms peek(); } }'));
     const projection = projectModel([model]);
     const edge = projection.edges.find(e => e.label === 'link')!;
     assert.deepEqual(edge.memberPolicies?.map(m => [m.member, m.policy, m.qos.capacity]), [['get', 'Fast', 2]]);
@@ -512,8 +512,8 @@ test('WP6-S01 WP6-S05 rename and references see sampled reads and member-policy 
   import Swaml::Qos;
   qos def Fast: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.dropOldest; requestTimeout = 1s; }
   datatype Pos { x: int; y: int; }
-  port def Door { provides attribute ajar: bool = false; provides attribute pos: Pos = record Pos { x = 0; y = 0; }; provides event e(n: int); }
-  component def Sensor { port out: Door; operation tick() { send out.ajar(true); send out.pos(record Pos { x = 1; y = 2; }); publish out.e(1); } schedule { on every 10ms tick(); } }
+  port def Door { provides attribute ajar: bool = false; provides attribute pos: Pos = { x = 0; y = 0; }; provides event e(n: int); }
+  component def Sensor { port out: Door; operation tick() { send out.ajar(true); send out.pos({ x = 1; y = 2; }); send out.e(1); } schedule { on every 10ms tick(); } }
   component def Reader { reversed port door: Door; attribute seen: bool = false; attribute k: int = 0;
     operation read() { seen = door.ajar; k = door.pos.x; } operation h(n: int) { k = n; }
     schedule { on every 10ms read(); on receive door.e(n) h(n); } }
@@ -543,7 +543,7 @@ test('WP6-S01 WP6-S05 rename and references see sampled reads and member-policy 
 });
 
 test('WP6-M05 the formatter prints member-policy bodies one member per line and initial values, idempotently', async () => {
-    const source = 'package Test { import Swaml::Qos; port def P { provides attribute a: int=3; provides event e(); } qos def Q: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 1; overflow = Overflow.dropOldest; requestTimeout = 1s; } component def S { port o: P; operation t() { send o.a(1); publish o.e(); } schedule { on every 1ms t(); } } component def R { reversed port p: P; attribute k: int = 0; operation handle() { k = p.a; } schedule { on receive p.e() handle(); } } component Demo { component s: S; component r: R; connect link: Q (s.o, r.p) { e: Q; a: Q; } } }';
+    const source = 'package Test { import Swaml::Qos; port def P { provides attribute a: int=3; provides event e(); } qos def Q: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 1; overflow = Overflow.dropOldest; requestTimeout = 1s; } component def S { port o: P; operation t() { send o.a(1); send o.e(); } schedule { on every 1ms t(); } } component def R { reversed port p: P; attribute k: int = 0; operation handle() { k = p.a; } schedule { on receive p.e() handle(); } } component Demo { component s: S; component r: R; connect link: Q (s.o, r.p) { e: Q; a: Q; } } }';
     const { doc } = await parse(source);
     const formatted = formatDocument(doc);
     assert.ok(formatted.includes('    provides attribute a: int = 3;\n'));

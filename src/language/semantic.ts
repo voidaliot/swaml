@@ -7,6 +7,12 @@ export type Node = AstNode & {
     [key: string]: any;
 };
 export const expressionTypes = new WeakMap<a.Expression,string>();
+/**
+ * 0.4 (KWR-S02): the data type of a value in braces, { f = v; }, comes from its place: the type its place expects, as
+ * the validator types it (value()). The validator records it here, as it records expressionTypes; the simulator and
+ * the path services read it. A literal that has no entry is an error the validator reported (KWR-D02).
+ */
+export const recordTypes = new WeakMap<a.RecordLiteral, a.DataType>();
 export const workspaceModels = new WeakMap<a.Model, a.Model[]>();
 export type Structure = a.ComponentDef | a.ComponentUsage;
 export type Executable = a.Operation | a.OperationUsage;
@@ -112,6 +118,77 @@ function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefine
     finally {
         additionsInProgress.delete(u);
     }
+}
+/**
+ * An inline part (0.4, INL-S01): a child usage written with a body, without redefines and without a definition, that
+ * adds to no inherited part. Its own body is its structure, as for a package-level occurrence written inline, so each
+ * occurrence of its owner has one occurrence of it with its own store. Up to 3.2 it was an error (SW2003).
+ */
+/**
+ * Whether a part has a definition: its own, or for an addition, that of the part it adds to. An inline part, and an
+ * addition to one, has none (INL-S05: 0.4 refuses to redefine such a part).
+ */
+export function hasDefinition(u: a.ComponentUsage, seen = new Set<a.ComponentUsage>()): boolean {
+    if (u.definition)
+        return true;
+    const target = additionTarget(u);
+    return !!target && !seen.has(target) && hasDefinition(target, new Set([...seen, u]));
+}
+export function isInlinePart(u: a.ComponentUsage): boolean {
+    return !a.isPackage(u.$container) && !u.redefines && !u.definition && !additionTarget(u) && !!u.$cstNode && !u.$cstNode.text.trimEnd().endsWith(';');
+}
+/**
+ * The edit distance of two names (optimal string alignment: insert, delete, replace, or swap two neighbours), compared
+ * without case, plus one when they differ only in case.
+ */
+export function nameDistance(x: string, y: string): number {
+    const p = x.toLowerCase(), q = y.toLowerCase();
+    if (p === q)
+        return x === y ? 0 : 1;
+    const d: number[][] = Array.from({ length: p.length + 1 }, (_, i) => Array.from({ length: q.length + 1 }, (_, j) => i === 0 ? j : j === 0 ? i : 0));
+    for (let i = 1; i <= p.length; i++)
+        for (let j = 1; j <= q.length; j++) {
+            d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1])
+                d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        }
+    return d[p.length][q.length];
+}
+/**
+ * The edits within which a name counts as a misspelling of another (INL-D01, review P10): none below four letters, where
+ * almost every pair of names is one or two edits apart; one from four letters; two from eight. A difference only in case
+ * counts at any length from two letters.
+ */
+export function misspellingLimit(x: string, y: string): number {
+    const shorter = Math.min(x.length, y.length);
+    if (x !== y && x.toLowerCase() === y.toLowerCase() && shorter >= 2)
+        return 1;
+    return shorter >= 8 ? 2 : shorter >= 4 ? 1 : 0;
+}
+/**
+ * The inherited part an inline part's name most likely misspells (INL-D01): a part of its owner's base, which the owner
+ * does not add to, whose name is within misspellingLimit of the inline part's name; the nearest, then the first in member
+ * order. A misspelled addition would otherwise silently make a new part.
+ */
+export function misspelledPart(u: a.ComponentUsage): a.ComponentUsage | undefined {
+    const holder = u.$container;
+    if ((!a.isComponentDef(holder) && !a.isComponentUsage(holder)) || !isInlinePart(u))
+        return undefined;
+    const base = structureBase(holder);
+    if (!base)
+        return undefined;
+    const written = new Set(holder.members.filter(a.isComponentUsage).map(m => m.name));
+    let best: a.ComponentUsage | undefined, distance = Infinity;
+    for (const part of members(base).filter(a.isComponentUsage)) {
+        if (written.has(part.name))
+            continue;
+        const d = nameDistance(u.name, part.name);
+        if (d > 0 && d <= misspellingLimit(u.name, part.name) && d < distance) {
+            best = part;
+            distance = d;
+        }
+    }
+    return best;
 }
 /** The effective definition of a part: the one it names, or for an addition that names none, its inherited part's (ADD-S02). */
 export function partDefinition(u: a.ComponentUsage): a.ComponentDef | undefined {
@@ -239,11 +316,13 @@ function ownFlowNodes(root: AstNode): AstNode[] {
 /** Whether n is an item of a statement list: of an operation body, a block (an if branch, a loop, an event line, a part) or a state's braces. */
 const isListItem = (n: AstNode): boolean => n.$containerProperty === 'statements' && !!n.$container && (a.isOperationBody(n.$container) || a.isBlock(n.$container) || a.isElseIf(n.$container) || a.isStateStep(n.$container));
 /**
- * Whether s is a named step (SIF-R01, SIF-R11): a state with no inner state and no parallel whose levels (s and the
- * parents it stands in, up to the list of the flow or of a part) hold nothing to look at, only `on entry` and `on exit`.
- * The flow reaches it, runs its `on entry`, then its `on exit`, and leaves it at once, as by `exit;` written in it.
+ * Whether s has nothing to look at (0.4, RST-R01, RST-D01): a state with no inner state and no parallel whose levels (s
+ * and the parents it stands in, up to the list of the flow or of a part) hold nothing but `on entry` and `on exit`. Up to
+ * 3.2 such a state was a named step, left at once as by `exit;` written in it; from 0.4 it waits like every state, and
+ * since nothing in it or around it can leave it, the flow rests there (SW2024). These are exactly the 3.2 named steps,
+ * which `swaml migrate` gives an `exit;` so that they keep their 3.2 meaning.
  */
-export function isNamedStep(s: a.StateStep): boolean {
+export function hasNothingToLookAt(s: a.StateStep): boolean {
     if (innerStates(s).length || stateParallel(s))
         return false;
     for (let x: AstNode | undefined = s; x && a.isStateStep(x); x = x.$container)
@@ -252,22 +331,42 @@ export function isNamedStep(s: a.StateStep): boolean {
     return true;
 }
 /**
- * Whether the flow can go on after state s (3.2, UNR-S01), given the reachable list items: s or a reachable inner state
- * from which exits cascade to s is a named step (isNamedStep), which is left as by `exit;`; a reachable `exit;` in its
- * braces that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last
- * inner state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively,
- * every parallel counts). A `to S;` leaves s for S, which counts as a reached target instead; `return` and a failure
- * end the operation. Without a reachability predicate every statement in s counts as reachable.
+ * Where an `exit;` goes to make state s go on as a 3.2 named step did (SIF-R01): as the last item of its braces, before the
+ * closing brace. text is the whole source text and [start, end) the state's range in it (its CST node); the insertion
+ * keeps a one-line state on one line (`state Done { }` becomes `state Done { exit; }`) and puts `exit;` on its own line,
+ * indented like the items or one level (two spaces) inside the state, when the closing brace starts a line. The
+ * SW2024 quick fix and `swaml migrate` both use it, so they write the same text.
+ */
+export function exitInsertion(text: string, start: number, end: number): { offset: number; text: string } {
+    // The source's own line ending, so that a CRLF source keeps CRLF (review B-1).
+    const close = end - 1, lineStart = text.lastIndexOf('\n', close - 1) + 1, eol = text.includes('\r\n') ? '\r\n' : '\n';
+    if (/^[ \t]*$/.test(text.slice(lineStart, close))) {
+        const stateLine = text.lastIndexOf('\n', start - 1) + 1, stateIndent = /^[ \t]*/.exec(text.slice(stateLine))![0];
+        // The indentation of the last non-empty line inside the braces, when deeper than the state's own line.
+        const inner = text.slice(text.indexOf('{', start) + 1, lineStart).split(/\r?\n/).filter(l => l.trim()).at(-1);
+        const itemIndent = inner !== undefined ? /^[ \t]*/.exec(inner)![0] : '';
+        const indent = itemIndent.length > stateIndent.length ? itemIndent : stateIndent + '  ';
+        return { offset: lineStart, text: `${indent}exit;${eol}` };
+    }
+    // One line: `{ }` or `{ on entry { … } }`; exit; goes before the brace with one space on each side.
+    const before = text.slice(0, close), gap = /[ \t]*$/.exec(before)![0].length;
+    return { offset: close - gap, text: gap ? ' exit;' : ' exit; ' };
+}
+/**
+ * Whether the flow can go on after state s (UNR-S01), given the reachable list items: a reachable `exit;` in its braces
+ * that leaves s itself, written at the level of s or in an inner state from which exits cascade to s (the last inner
+ * state of each parent on the way), or a reachable parallel in its braces, whose parts may end (conservatively, every
+ * parallel counts). A state with nothing to look at is not left (0.4, SIF-R01). A `to S;` leaves s for S, which counts
+ * as a reached target instead; `return` and a failure end the operation. Without a reachability predicate every
+ * statement in s counts as reachable.
  */
 export function stateFallsThrough(s: a.StateStep, reachable: (n: AstNode) => boolean = () => true): boolean {
-    for (const n of [s, ...ownFlowNodes(s)]) {
-        // A reached leaf with nothing to look at is left at once, as by exit; written in it (SIF-R01, SIF-R09).
-        const step = a.isStateStep(n) && isNamedStep(n);
-        if (!(step || a.isParallel(n) || a.isExit(n)) || !reachable(n))
+    for (const n of ownFlowNodes(s)) {
+        if (!(a.isParallel(n) || a.isExit(n)) || !reachable(n))
             continue;
         if (a.isParallel(n))
             return true;
-        let x = step ? n as a.StateStep : owner(n, a.isStateStep);
+        let x = owner(n, a.isStateStep);
         while (x && x !== s) {
             const parent = x.$container;
             if (!a.isStateStep(parent))
@@ -290,8 +389,8 @@ export type UnreachableRun = { state: a.StateStep; statements: AstNode[]; /** 't
  * (its body, blocks, state braces and parts of a parallel): the first item of a list is reached when its owner is; the
  * next item when the previous one is reached and is not a state that is never left (every other statement counts as
  * going on, conservatively); a state named by a `to` written in reached code is reached, with every state around it
- * (a jump enters the parents on the way). A state is never left when no named step, reached `exit;` or parallel lets
- * it fall through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
+ * (a jump enters the parents on the way). A state is never left when no reached `exit;` or parallel lets it fall
+ * through (stateFallsThrough). For each reached state that is never left, the run is the statements after it in its
  * list up to the first reached one. Tools may grey the statements out; the validator reports one warning per run, at
  * its first statement (UNR-D01).
  */
@@ -516,7 +615,8 @@ export function localOperation(n: AstNode, name: string, c?: Structure): Executa
 export function typeKey(t?: a.TypeRef): string {
     if (!t)
         return 'void';
-    const base = t.primitive ?? (t.type?.ref ? identity(t.type.ref) : '?');
+    // A 3.2 returns void, an error in 0.4 (KWR-D01), types as no result, so that it is the only error reported for it.
+    const base = t.primitive ?? (t.type?.ref ? identity(t.type.ref) : t.type?.$refText === 'void' && t.size === undefined ? 'void' : '?');
     return t.size !== undefined ? `${base}[${t.size}]` : base;
 }
 export const numeric = (t: string) => ['byte', 'uint', 'int', 'real'].includes(t);
@@ -793,6 +893,23 @@ export function memberEndpoint(c: Structure, path: string): {
     const member = port && portMembers(port).find(x => x.name === m);
     return port && member ? { port, member } : undefined;
 }
+/**
+ * 0.4 (KWR-S01): on receive p.m(…) answers a request when m is an operation and takes a message otherwise; 3.2 spelled
+ * the first on call. The member is found where the trigger stands: a receive branch of a case script through the case
+ * (occurrence.port.member), any other trigger in structure c, by default the structure it is written in. A trigger whose
+ * member is unknown takes a message, so it keeps the diagnostics of an unknown input.
+ */
+export function servesRequest(n: a.ScheduleEntry | a.ReceiveBranch, c?: Structure): boolean {
+    if (n.kind !== 'receive' || !n.endpoint)
+        return false;
+    const script = a.isReceiveBranch(n) ? owner(n, a.isScenario) : undefined;
+    if (script) {
+        const t = caseTarget(script, n.endpoint);
+        return t?.kind === 'port' && t.member.kind === 'operation';
+    }
+    const s = c ?? container(n);
+    return !!s && memberEndpoint(s, n.endpoint)?.member.kind === 'operation';
+}
 export function compatibility(left: a.PortUsage, right: a.PortUsage, forwarding = false): string[] {
     const errors: string[] = [];
     const check = (requiredPort: a.PortUsage, providedPort: a.PortUsage) => {
@@ -948,7 +1065,7 @@ export function sampledReads(c: Structure): SampledRead[] {
  * by the scope rules the validator types with: parameters of the nearest executable (a nested operation captures no
  * enclosing local), locals declared earlier in an enclosing block, a for local in its condition, update and body, a
  * for-in element in its body, the bindings of a receive or call schedule entry in its arguments and release guard, of a receive branch
- * in its body, of an interrupt region in its handler and of a receive transition in its guard and effect.
+ * in its body, and of a receive transition in its guard and effect.
  */
 export function localVisible(n: AstNode, name: string): boolean {
     let child = n, inAction = false;
@@ -969,17 +1086,17 @@ export function localVisible(n: AstNode, name: string): boolean {
         }
         else if (a.isFor(p) ? child !== p.initializer && p.initializer.name === name : a.isForEach(p) && child === p.body && p.variable.name === name)
             return true;
-        else if ((a.isReceiveBranch(p) && child === p.body || a.isInterruptible(p) && child === p.handler || a.isEventLine(p) && child === p.body) && (p.bindings ?? []).includes(name))
+        else if ((a.isReceiveBranch(p) && child === p.body || a.isEventLine(p) && child === p.body) && (p.bindings ?? []).includes(name))
             return true;
     }
     return false;
 }
-/** The endpoints c consumes input from: receive and call entries, receive branches, interrupt handlers and event lines. */
+/** The endpoints c consumes input from: receive entries (messages and requests), receive branches and event lines. */
 export function inputEndpoints(c: Structure): Set<string> {
     const result = new Set<string>(schedule(c).flatMap(e => e.endpoint ? [e.endpoint] : []));
     for (const op of members(c).filter(isExecutable))
         for (const n of body(op) ? nodes(body(op)!) : []) {
-            if ((a.isReceiveBranch(n) || a.isInterruptible(n) || a.isEventLine(n)) && n.endpoint)
+            if ((a.isReceiveBranch(n) || a.isEventLine(n)) && n.endpoint)
                 result.add(n.endpoint);
         }
     return result;
@@ -1054,7 +1171,7 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
         }
         if (a.isSend(n))
             result.communicates = true;
-        if (a.isWait(n) || a.isReceive(n) || a.isInterruptible(n) || a.isStateStep(n))
+        if (a.isWait(n) || a.isReceive(n) || a.isStateStep(n))
             result.suspends = true;
         if (a.isCallExpression(n)) {
             if (n.target.includes('.')) {

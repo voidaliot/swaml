@@ -94,34 +94,34 @@ package ChargingParts {
     'Unplugging ends both parts';
   test 'Counts energy after the ramp' of charger {
     /** A tick at 1 ms comes while the first part ramps and no state names it, so it is dropped; the ticks after the ramp are counted. The watcher reads the temperature at the same time. */
-    publish car.plug.inserted();
+    send car.plug.inserted();
     wait 1ms;
-    publish car.meter.tick();
-    publish car.sensor.temperature(40);
+    send car.meter.tick();
+    send car.sensor.temperature(40);
     wait 2ms;
-    publish car.meter.tick();
-    publish car.meter.tick();
+    send car.meter.tick();
+    send car.meter.tick();
     wait 1ms;
     assert charger.ramped and charger.energy == 2 and charger.temp == 40;
   }
   test 'Full battery ends both parts' of charger {
     /** After the full battery the watcher has ended too: a later temperature is not read and causes no fault. */
-    publish car.plug.inserted();
+    send car.plug.inserted();
     wait 3ms;
-    publish car.meter.full();
+    send car.meter.full();
     wait 1ms;
     assert charger.charged and charger.faults == 0;
-    publish car.sensor.temperature(90);
+    send car.sensor.temperature(90);
     wait 1ms;
     assert charger.temp == 20 and charger.faults == 0;
   }
   test 'Unplugging ends both parts' of charger {
     /** charging's own line leaves it while both parts run; the next session forks the parts again and ramps again. */
-    publish car.plug.inserted();
+    send car.plug.inserted();
     wait 3ms;
-    publish car.plug.removed();
+    send car.plug.removed();
     wait 1ms;
-    publish car.plug.inserted();
+    send car.plug.inserted();
     wait 1ms;
     assert charger.sessions == 2 and not charger.ramped;
     wait 2ms;

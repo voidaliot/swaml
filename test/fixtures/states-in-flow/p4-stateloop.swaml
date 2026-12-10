@@ -155,7 +155,7 @@ package StateLoops {
     operation answer() returns int {
       return 7;
     }
-    schedule { on call api.get() answer(); }
+    schedule { on receive api.get() answer(); }
   }
   component def Bench {
     port toDrain: Fill;
@@ -185,38 +185,38 @@ package StateLoops {
   connect (asking.values, server.api);
   associate bench to 'Drain by re-arrival', 'Drain by a staying statement', 'Wake ping-pong', 'Growing ping-pong', 'Four-step handshake', 'Arrival ping-pong', 'Arrival ping-pong with a request';
   test 'Drain by re-arrival' of drain {
-    publish bench.toDrain.fill(5);
+    send bench.toDrain.fill(5);
     wait 1ms;
-    publish bench.toDrain.fill(3);
+    send bench.toDrain.fill(3);
     wait 1ms;
     assert drain.taken == 8 and drain.backlog == 0;
   }
   test 'Drain by a staying statement' of slowDrain {
-    publish bench.toSlow.fill(5);
+    send bench.toSlow.fill(5);
     wait 1ms;
-    publish bench.toSlow.fill(0);
+    send bench.toSlow.fill(0);
     wait 1ms;
     assert slowDrain.taken == 2 and slowDrain.backlog == 3;
   }
   test 'Wake ping-pong' of pingPong {
-    publish bench.toPing.fill(0);
+    send bench.toPing.fill(0);
     wait 1ms;
   }
   test 'Growing ping-pong' of growing {
-    publish bench.toGrowing.fill(1);
+    send bench.toGrowing.fill(1);
     wait 1ms;
   }
   test 'Four-step handshake' of handshake {
-    publish bench.toHandshake.fill(1);
+    send bench.toHandshake.fill(1);
     wait 1ms;
     assert handshake.rounds == 1 and not handshake.req and not handshake.ack;
   }
   test 'Arrival ping-pong' of arrival {
-    publish bench.toArrival.fill(1);
+    send bench.toArrival.fill(1);
     wait 1ms;
   }
   test 'Arrival ping-pong with a request' of asking {
-    publish bench.toAsking.fill(1);
+    send bench.toAsking.fill(1);
     wait 1ms;
   }
 }

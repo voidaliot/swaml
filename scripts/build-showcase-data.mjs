@@ -10,13 +10,14 @@ import {projectModel} from '../out/src/language/projection.js';
 import {associationPairs} from '../out/src/language/semantic.js';
 import {runTests,simulate} from '../out/src/simulation/simulator.js';
 import {projectOperationTiming} from '../out/src/simulation/timing.js';
+import {editionRank} from '../out/src/language/edition.js';
 const standardVersion=await readStandardVersion();
 const root=new URL('../',import.meta.url), check=process.argv.includes('--check');
 // An edition is released when its PDF and manifest are published under output/pdf. An unreleased candidate
 // links to the latest published MAJOR.MINOR edition instead, never to a tag or PDF that does not exist.
 const published=edition=>['pdf','manifest.json'].every(suffix=>existsSync(new URL(`output/pdf/SWAML-${edition}-Specification.${suffix}`,root)));
-const editionKey=edition=>edition.split('.').map(Number);
-const publishedEditions=readdirSync(new URL('output/pdf/',root)).map(f=>/^SWAML-(\d+\.\d+)-Specification\.pdf$/.exec(f)?.[1]).filter(e=>e&&published(e)).sort((x,y)=>{const [a,b]=[editionKey(x),editionKey(y)];return a[0]-b[0]||a[1]-b[1];});
+// Editions are ordered by editionRank: the 0.x editions from 0.4 follow 3.2 (docs/RELEASE_NUMBERS.md, review P1).
+const publishedEditions=readdirSync(new URL('output/pdf/',root)).map(f=>/^SWAML-(\d+\.\d+)-Specification\.pdf$/.exec(f)?.[1]).filter(e=>e&&published(e)).sort((x,y)=>editionRank(x)-editionRank(y));
 const publication={edition:published(standardVersion)?standardVersion:publishedEditions.at(-1),status:published(standardVersion)?'released':'unreleased candidate'};
 if(!publication.edition)throw Error('No published MAJOR.MINOR edition under output/pdf');
 const source=await readFile(new URL('examples/02-realtime-controller.swaml',root),'utf8');

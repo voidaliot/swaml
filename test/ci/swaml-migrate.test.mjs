@@ -146,7 +146,7 @@ test('m7: a file with 2.2 machine syntax that the 2.2 grammar cannot read is ref
     assert.match(r.out, new RegExp(String.raw`m\.swaml:${line}:\d+ refused: syntax error that the 2\.2 grammar reports in a file with 2\.2 state-machine syntax: .*but found: 'out'`));
 });
 
-test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 3.1 and 3.2', async () => {
+test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 0.4 and swaml migrate', async () => {
     const api = await import('@swaml/language/migrate');
     for (const name of ['migrateSource', 'migrateFile', 'migrateReleaseGuards', 'migrationTools', 'validateMigrated'])
         assert.equal(typeof api[name], 'function', name);
@@ -160,5 +160,150 @@ test('m11: the migration is a package export, and --language-version 2.3 names 3
     catch (e) {
         out = String(e.stderr);
     }
-    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 3\.1 and 3\.2 add to it: pass --language-version 3\.2\./);
+    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 0\.4 follows 3\.2: rewrite its sources with swaml migrate, then pass --language-version 0\.4\./);
+});
+
+// ---------------------------------------------------------------- swa.ml 0.4 (KWR-G01, RST-S01, docs/MIGRATION_0_4.md)
+const v32 = `package K {
+  datatype P { x: int; }
+  port def Api { provides idempotent operation get(k: int) returns int; provides event tick(v: int); }
+  component def Server {
+    port api: Api;
+    attribute p: P = record P { x = 1; };
+    attribute n: int = 0;
+    operation get(k: int) returns int { return k + p.x; }
+    operation reset() returns void { p = record K::P { x = 0; }; }
+    operation loop() {
+      while (n < 10, 3 times) { n = n + 1; }
+      publish api.tick(n);
+      state Done { on entry { n = n + 10; } }
+      n = n + 100;
+    }
+    schedule { on call api.get(key) get(key); on start loop(); }
+  }
+  component def Client {
+    reversed port api: Api;
+    attribute got: int = 0;
+    attribute ticks: int = 0;
+    operation go() { got = api.get(4); }
+    operation tick(v: int) { ticks = v; }
+    schedule { on start go(); on receive api.tick(v) tick(v); }
+  }
+  component Demo { component server: Server; component client: Client; connect (server.api, client.api); }
+}
+`;
+const run04 = async (text, target) => {
+    const { EmptyFileSystem } = await import('langium');
+    const { parseHelper } = await import('langium/test');
+    const { createSwamlServices } = await import('../../out/src/language/swaml-module.js');
+    const { simulate } = await import('../../out/src/simulation/simulator.js');
+    const doc = await parseHelper(createSwamlServices(EmptyFileSystem).Swaml)(text, { validation: true });
+    assert.deepEqual((doc.diagnostics ?? []).filter(d => d.severity === 1).map(d => d.message), []);
+    return simulate([doc.parseResult.value], target, { untilNs: 50e6 });
+};
+
+test('0.4: a dry run lists every 3.2 form rewritten and every state that gets exit;, with the changed lines', () => {
+    const dir = workspace({ 'k.swaml': v32 });
+    const r = swaml(dir, 'k.swaml');
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /k\.swaml: 3\.2 forms rewritten \(idempotent x1, record x2, void x1, times x1, publish x1, call x1\) and exit; added to 1 state\(s\)/);
+    assert.match(r.out, /13:13 K::Server\.loop: state Done gets exit; \(3\.2 passed through it, 0\.4 would rest there\)/);
+    assert.match(r.out, /-\s+publish api\.tick\(n\);/);
+    assert.match(r.out, /\+\s+send api\.tick\(n\);/);
+    assert.equal(readFileSync(join(dir, 'k.swaml'), 'utf8'), v32);
+});
+
+test('0.4: --write keeps the 3.2 meaning, the result checks without errors, and a second run has nothing to migrate', async () => {
+    const dir = workspace({ 'k.swaml': v32 });
+    const r = swaml(dir, '--write', 'k.swaml');
+    assert.equal(r.status, 0, r.out);
+    const text = readFileSync(join(dir, 'k.swaml'), 'utf8');
+    for (const word of [/\brecord\b/, /\bvoid\b/, /\bpublish\b/, /\bon call\b/, /\btimes\b/, /\bidempotent\b/])
+        assert.doesNotMatch(text, word, text);
+    assert.match(text, /attribute p: P = \{ x = 1; \};/);
+    assert.match(text, /while \(n < 10, 3\) \{/);
+    assert.match(text, /on receive api\.get\(key\) get\(key\);/);
+    assert.match(text, /state Done \{ on entry \{ n = n \+ 10; \} exit; \}/);
+    // The 3.2 results: the loop stops at its limit 3, the tick carries 3, Done passes on and n ends at 113, get adds p.x.
+    const result = await run04(text, 'K::Demo');
+    assert.deepEqual(result.stores['Demo.server'].n, 113);
+    assert.deepEqual(result.stores['Demo.client'], { got: 5, ticks: 3 });
+    const again = swaml(dir, 'k.swaml');
+    assert.equal(again.status, 0, again.out);
+    assert.match(again.out, /k\.swaml: already swa\.ml 0\.4 \(it parses as 0\.4 and not as 3\.2\), nothing to migrate/);
+    // The API agrees: the migrated text is current and unchanged.
+    const api = await import('@swaml/language/migrate');
+    const twice = await api.migrateFile(text);
+    assert.ok(twice.current && twice.text === undefined, JSON.stringify(twice));
+});
+
+const region = (work, schedule = 'on start work();', send = 'wait 2ms; publish out.stop(5);') => `package R {
+  port def In { provides event stop(v: int); }
+  component def Src { port out: In; operation go() { ${send} } schedule { on start go(); } }
+  component def W {
+    reversed port input: In;
+    attribute last: int = 0;
+    ${work}
+    schedule { ${schedule} }
+  }
+  component Demo { component s: Src; component w: W; connect (s.out, w.input); }
+}
+`;
+
+test('0.4: an interruptible region becomes a state whose event line cancels the wait: the 3.2 results during and after it, and the one difference before it reported (review P7)', async () => {
+    const work = 'operation work() { last = 1; interruptible { wait 8ms; last = 99; } on receive input.stop(v) { last = v; } last = last + 1000; }';
+    // The 3.2 results, from the v0.3.3 build: a message during the wait runs the handler (1005), one after the region is
+    // discarded (1099), and one sent at the instant work is released, by an activation that runs first, is discarded
+    // (1099: no region was armed yet). 0.4 keeps that one for the state (SIF-R06), and migrate says so in a note.
+    for (const [send, expected, v032] of [['wait 2ms; publish out.stop(5);', 1005, 1005], ['wait 12ms; publish out.stop(5);', 1099, 1099], ['publish out.stop(7);', 1007, 1099]]) {
+        const dir = workspace({ 'r.swaml': region(work, undefined, send) });
+        const r = swaml(dir, '--write', 'r.swaml');
+        assert.equal(r.status, 0, r.out);
+        assert.match(r.out, /R::W\.work: interruptible region -> state Region1\n\s+note: a message on input\.stop that arrives at the instant work is released, before it reaches the region, was discarded by 3\.2 and now reaches state Region1 \(SIF-R06\)/);
+        const text = readFileSync(join(dir, 'r.swaml'), 'utf8');
+        assert.match(text, /state Region1 \{/);
+        const last = (await run04(text, 'R::Demo')).stores['Demo.w'].last;
+        assert.equal(last, expected, send);
+        assert.equal(last === v032, expected === v032, send);
+    }
+});
+
+test('0.4: a region that cannot keep its 3.2 meaning is refused at interruptible, with the reason, and nothing is written', () => {
+    const body = 'interruptible { wait 8ms; last = 99; } on receive input.stop(v) { last = v; }';
+    for (const [work, schedule, reason] of [
+        [`operation work(k: int) { ${body} }`, 'on start work(1);', /work has parameters or a result, and an operation with states has neither \(SIF-S01\)/],
+        [`operation work() { ${body} }`, 'on every 10ms work();', /work is not released by exactly one on start entry of its component/],
+        [`operation work() { wait 1ms; ${body} }`, undefined, /work waits outside the region, where 3\.2 discarded the region's message/],
+        [`operation work() { interruptible { interruptible { wait 8ms; } on receive input.stop(v) { last = 1; } } on receive input.stop(v) { last = v; } }`, undefined, /the region holds another interruptible region/],
+        [`operation work() { interruptible { wait 8ms; return; } on receive input.stop(v) { last = v; } }`, undefined, /the region returns, and return does not stand in a state \(SIF-S04\)/],
+        [`operation work() { if (last == 0) { ${body} } }`, undefined, /the region stands inside another statement/],
+    ]) {
+        const dir = workspace({ 'r.swaml': region(work, schedule) });
+        const before = readFileSync(join(dir, 'r.swaml'), 'utf8');
+        const r = swaml(dir, '--write', 'r.swaml');
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /r\.swaml:7:\d+ refused: /);
+        assert.match(r.out, reason);
+        assert.match(r.out, /docs\/MIGRATION_0_4\.md/);
+        assert.match(r.out, /No file written/);
+        assert.equal(readFileSync(join(dir, 'r.swaml'), 'utf8'), before);
+    }
+});
+
+test('0.4: errors of a migrated text that does not validate are given at positions of the file (review E-2), and the refusal says every file or none (E-1)', () => {
+    const dir = workspace({ 'e2.swaml': 'package T {\n  datatype P { a: int; }\n  component Demo { attribute r: P = record P { a = 1; }; attribute x: int = true; }\n}\n' });
+    const r = swaml(dir, '--write', 'e2.swaml');
+    assert.equal(r.status, 1, r.out);
+    // true is at column 77 of the file; the migrated text has it 9 columns earlier, after { a = 1; }.
+    assert.match(r.out, /e2\.swaml: the migrated text does not validate, nothing written \(positions of the file\)\n {2}3:77 SW2002 Expected int, received bool\./);
+    assert.match(r.out, /No file written: swaml migrate writes every file given or none\..*migrated one at a time/s);
+    assert.match(readFileSync(join(dir, 'e2.swaml'), 'utf8'), /record P/);
+});
+
+test('0.4: a migrated array of values in braces is formatted canonically, [{ … }] (review C-1)', () => {
+    const dir = workspace({ 'c1.swaml': 'package T {\n  datatype P {\n    a: int;\n  }\n  component Demo {\n    attribute r: P[2] = [record P {\n      a = 1;\n    }, record P {\n      a = 2;\n    }];\n  }\n}\n' });
+    assert.equal(swaml(dir, '--write', 'c1.swaml').status, 0);
+    assert.match(readFileSync(join(dir, 'c1.swaml'), 'utf8'), /attribute r: P\[2\] = \[\{\n {6}a = 1;\n {4}\}, \{/);
+    const check = (() => { try { return { status: 0, out: execFileSync(process.execPath, [cli, '--check-format', 'c1.swaml'], { cwd: dir, encoding: 'utf8' }) }; } catch (e) { return { status: e.status, out: String(e.stdout) + String(e.stderr) }; } })();
+    assert.equal(check.status, 0, check.out);
 });

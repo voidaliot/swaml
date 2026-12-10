@@ -21,7 +21,7 @@ package Classic {
     attribute target: real = 21.0;
     operation regulate(measured: real) {
       var power: real = (target - measured) * 0.1;
-      publish command.set(power);
+      send command.set(power);
     }
     schedule {
       on receive reading.temperature(t) regulate(t) deadline 5ms;

@@ -11,7 +11,7 @@ import * as a from '../../src/language/generated/ast.js';
 const routed = (cases: string) => `package Test {
   import Swaml::Views;
   port def P { provides event ping(); }
-  component def Sender { port p: P; operation emit() { publish p.ping(); } schedule { on start emit(); } }
+  component def Sender { port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } }
   component def Receiver { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } }
   component def Idle { }
   requirement R { }

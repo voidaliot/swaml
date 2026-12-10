@@ -394,7 +394,7 @@ package DoorEcu::Interfaces {
     provides event report(fault: FaultId, failed: bool);
   }
   port def DtcAccess {
-    provides idempotent operation readStatus(fault: FaultId) returns DtcStatus;
+    provides operation readStatus(fault: FaultId) returns DtcStatus;
     provides operation clearAll() returns uint;
   }
   port def CalibrationBlock {
@@ -576,7 +576,7 @@ package DoorEcu {
     const attribute supplyMvPerBit: uint = 5;
     const attribute bridgeTripMa: uint = 30000 /** H-bridge overcurrent trip, below the 32 A stall current. */;
     const attribute supplyHysteresisMv: uint = 100;
-    attribute raw: PinInputs = record PinInputs {
+    attribute raw: PinInputs = {
       hallCount = 200;
       currentRaw = 0;
       supplyRaw = 2700;
@@ -588,7 +588,7 @@ package DoorEcu {
     attribute currentMa: uint = 0;
     attribute supplyMv: uint = 13500;
     attribute reportedSupplyMv: uint = 0;
-    attribute reportedLatch: LatchSample = record LatchSample {
+    attribute reportedLatch: LatchSample = {
       primary = true;
       secondary = true;
     };
@@ -600,27 +600,27 @@ package DoorEcu {
       /** Conversion complete: convert, trip the bridge at overcurrent, report a latch edge as local activity or wake-up. */
       if (sample.latchPrimary != raw.latchPrimary) {
         sleeping = false;
-        publish wake.request(WakeSource.localInput);
+        send wake.request(WakeSource.localInput);
       }
       raw = sample;
       currentMa = sample.currentRaw * currentMaPerBit;
       supplyMv = sample.supplyRaw * supplyMvPerBit;
       if (currentMa >= bridgeTripMa) {
         trips = trips + 1;
-        publish trip.tripped();
-        publish diag.report(FaultId.motorOvercurrent, true);
+        send trip.tripped();
+        send diag.report(FaultId.motorOvercurrent, true);
       }
     }
     operation distribute() {
       /** After acquire: window feedback for every conversion, slow signals on change only. */
-      send window.feedback(record WindowFeedback {
+      send window.feedback({
         positionCounts = raw.hallCount; currentMa = currentMa; supplyMv = supplyMv;
       });
       if (supplyMv + supplyHysteresisMv <= reportedSupplyMv or supplyMv >= reportedSupplyMv + supplyHysteresisMv) {
         reportedSupplyMv = supplyMv;
         send supply.supplyMv(supplyMv);
       }
-      var latchNow: LatchSample = record LatchSample {
+      var latchNow: LatchSample = {
         primary = raw.latchPrimary;
         secondary = raw.latchSecondary;
       };
@@ -633,14 +633,14 @@ package DoorEcu {
         send lockSense.lockSwitchLocked(reportedLockSwitch);
       }
       if (raw.foldEndStop and not lastFoldEndStop) {
-        publish mirrorSense.foldEndStop();
+        send mirrorSense.foldEndStop();
       }
       lastFoldEndStop = raw.foldEndStop;
     }
     operation onLinWake() {
       if (sleeping) {
         sleeping = false;
-        publish wake.request(WakeSource.lin);
+        send wake.request(WakeSource.lin);
       }
     }
     operation onMode(current: PowerMode) {
@@ -668,7 +668,7 @@ package DoorEcu {
     reversed port courtesyLamp: LampPwm;
     reversed port trip: BridgeTrip;
     reversed port modeIn: ModeBroadcast;
-    attribute bridge: MotorCommand = record MotorCommand {
+    attribute bridge: MotorCommand = {
       direction = MotorDirection.stop;
       dutyPercent = 0;
     };
@@ -677,7 +677,7 @@ package DoorEcu {
     attribute puddleDuty: uint = 0;
     attribute courtesyDuty: uint = 0;
     operation stopBridge() {
-      send outputs.windowBridge(record MotorCommand {
+      send outputs.windowBridge({
         direction = MotorDirection.stop; dutyPercent = 0;
       });
     }
@@ -776,10 +776,10 @@ package DoorEcu {
     operation indication() {
       /** Every received frame is bus activity; the first one while asleep is a CAN wake-up. */
       frames = frames + 1;
-      publish nm.frameReceived();
+      send nm.frameReceived();
       if (sleeping and not wakeRequested) {
         wakeRequested = true;
-        publish wake.request(WakeSource.can);
+        send wake.request(WakeSource.can);
       }
     }
     operation rxVehicleStatus(pdu: VehicleStatusPdu) {
@@ -788,26 +788,26 @@ package DoorEcu {
     }
     operation rxCrash(severity: uint) {
       if (severity >= crashSeverityThreshold) {
-        publish crash.crashUnlock();
+        send crash.crashUnlock();
       }
       indication();
     }
     operation rxCentralLock(request: LockRequest) {
       indication();
-      publish lockRequests.request(request);
+      send lockRequests.request(request);
     }
     operation rxComfortClose() {
       indication();
-      publish windowRequests.request(WindowRequest.autoUp);
+      send windowRequests.request(WindowRequest.autoUp);
     }
     operation txDoorStatus(pdu: DoorStatusPdu) {
       send can.doorStatus(pdu);
     }
     operation txLockStatus(current: LockState) {
-      publish can.lockStatus(current);
+      send can.lockStatus(current);
     }
     operation txRemoteMirror(direction: MirrorRequest) {
-      publish can.remoteMirror(direction);
+      send can.remoteMirror(direction);
     }
     operation onMode(current: PowerMode) {
       sleeping = current == PowerMode.sleep;
@@ -841,7 +841,7 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     const attribute rxTimeoutMs: uint = 500;
     const attribute txPeriodMs: uint = 100;
-    attribute pending: VehicleStatusPdu = record VehicleStatusPdu {
+    attribute pending: VehicleStatusPdu = {
       speedKph = 0.0;
       ignitionOn = false;
       rolling = 0;
@@ -853,7 +853,7 @@ package DoorEcu {
     attribute rxAgeMs: uint = 0;
     attribute timedOut: bool = false;
     attribute timeouts: uint = 0;
-    attribute lastSignals: VehicleSignals = record VehicleSignals {
+    attribute lastSignals: VehicleSignals = {
       speedKph = 0.0;
       speedValid = false;
       ignitionOn = false;
@@ -863,7 +863,7 @@ package DoorEcu {
     attribute framesSent: uint = 0;
     attribute doorAjar: bool = false;
     attribute locked: bool = false;
-    attribute windowState: WindowStatus = record WindowStatus {
+    attribute windowState: WindowStatus = {
       positionCounts = 200;
       pinchActive = false;
       learned = false;
@@ -900,7 +900,7 @@ package DoorEcu {
           rxSeen = true;
           rxAgeMs = 0;
           timedOut = false;
-          lastSignals = record VehicleSignals {
+          lastSignals = {
             speedKph = pending.speedKph;
             speedValid = true;
             ignitionOn = pending.ignitionOn;
@@ -917,7 +917,7 @@ package DoorEcu {
       if (rxAgeMs >= rxTimeoutMs) {
         timedOut = true;
         timeouts = timeouts + 1;
-        lastSignals = record VehicleSignals {
+        lastSignals = {
           speedKph = 0.0;
           speedValid = false;
           ignitionOn = lastSignals.ignitionOn;
@@ -935,7 +935,7 @@ package DoorEcu {
         txTimerMs = 0;
         txAlive = (txAlive + 1) % 16;
         framesSent = framesSent + 1;
-        send tx.doorStatus(record DoorStatusPdu {
+        send tx.doorStatus({
           ajar = doorAjar; locked = locked; windowCounts = windowState.positionCounts; pinchActive = windowState.pinchActive; powerMode = powerMode; alive = txAlive;
         });
       }
@@ -943,9 +943,9 @@ package DoorEcu {
     operation reportDiagnostics() {
       /** 100 ms: VehicleStatus timeout monitor and the alive checkpoint. */
       if (rxSeen and networkActive()) {
-        publish diag.report(FaultId.canTimeout, timedOut);
+        send diag.report(FaultId.canTimeout, timedOut);
       }
-      publish alive.checkpoint(SupervisedEntity.communication);
+      send alive.checkpoint(SupervisedEntity.communication);
     }
     schedule {
       on receive rx.vehicleStatus(pdu) storePdu(pdu);
@@ -972,8 +972,8 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     const attribute substituteAfter: uint = 5;
     const attribute faultAfter: uint = 3;
-    attribute response: LinResponse = record LinResponse {
-      switches = record SwitchFrame {
+    attribute response: LinResponse = {
+      switches = {
         window = WindowRequest.neutral;
         lock = LockRequest.none;
         mirror = MirrorRequest.none;
@@ -996,7 +996,7 @@ package DoorEcu {
     operation missSlot() {
       missed = missed + 1;
       if (missed >= substituteAfter) {
-        publish frames.frame(record SwitchFrame {
+        send frames.frame({
           window = WindowRequest.neutral; lock = LockRequest.none; mirror = MirrorRequest.none; side = MirrorSide.driver; fold = FoldRequest.none; mirrorHeat = false;
         });
       }
@@ -1010,7 +1010,7 @@ package DoorEcu {
         if (received and response.valid and response.alive != lastAlive) {
           missed = 0;
           lastAlive = response.alive;
-          publish frames.frame(response.switches);
+          send frames.frame(response.switches);
         } else {
           missSlot();
         }
@@ -1018,9 +1018,9 @@ package DoorEcu {
       received = false;
       polls = polls + 1;
       if (polls % 5 == 0) {
-        publish alive.checkpoint(SupervisedEntity.linInterface);
+        send alive.checkpoint(SupervisedEntity.linInterface);
       }
-      publish bus.header();
+      send bus.header();
     }
     operation onMode(current: PowerMode) {
       sleeping = current == PowerMode.sleep;
@@ -1030,7 +1030,7 @@ package DoorEcu {
     }
     operation reportDiagnostics() {
       if (not sleeping) {
-        publish diag.report(FaultId.linNoResponse, missed >= faultAfter);
+        send diag.report(FaultId.linNoResponse, missed >= faultAfter);
       }
     }
     schedule {
@@ -1056,44 +1056,44 @@ package DoorEcu {
     const attribute failedThreshold: int = 127;
     const attribute passedThreshold: int = -128;
     attribute counters: int[6] = [0, 0, 0, 0, 0, 0];
-    attribute statuses: DtcStatus[6] = [record DtcStatus {
+    attribute statuses: DtcStatus[6] = [{
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       testFailedThisCycle = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
     }];
-    attribute permission: FunctionPermission = record FunctionPermission {
+    attribute permission: FunctionPermission = {
       windowMotion = true;
       oneTouch = true;
     };
@@ -1132,7 +1132,7 @@ package DoorEcu {
         hallConfirmed = hall.confirmed;
         send hall.hallConfirmed(hallConfirmed);
       }
-      var next: FunctionPermission = record FunctionPermission {
+      var next: FunctionPermission = {
         windowMotion = not supply.testFailed and not overcurrent.confirmed;
         oneTouch = not hall.confirmed;
       };
@@ -1141,7 +1141,7 @@ package DoorEcu {
         permission = next;
         send fim.permission(next);
         if (withdrawn) {
-          publish fim.motionInhibited();
+          send fim.motionInhibited();
         }
       }
     }
@@ -1165,12 +1165,12 @@ package DoorEcu {
       withCounter(index, counter);
       var status: DtcStatus = statuses[index];
       if (counter >= failedThreshold and not status.testFailed) {
-        withStatus(index, record DtcStatus {
+        withStatus(index, {
           testFailed = true; testFailedThisCycle = true; pending = true; confirmed = true; occurrences = status.occurrences + 1;
         });
       }
       if (counter <= 0 and status.testFailed) {
-        withStatus(index, record DtcStatus {
+        withStatus(index, {
           testFailed = false; testFailedThisCycle = status.testFailedThisCycle; pending = status.pending; confirmed = status.confirmed; occurrences = status.occurrences;
         });
       }
@@ -1188,7 +1188,7 @@ package DoorEcu {
           cleared = cleared + 1;
         }
       }
-      var empty: DtcStatus = record DtcStatus {
+      var empty: DtcStatus = {
         testFailed = false;
         testFailedThisCycle = false;
         pending = false;
@@ -1203,8 +1203,8 @@ package DoorEcu {
     schedule {
       on start publishPermission();
       on receive events.report(fault, failed) report(fault, failed) deadline 2ms;
-      on call access.readStatus(fault) readStatus(fault) concurrent;
-      on call access.clearAll() clearAll() deadline 10ms;
+      on receive access.readStatus(fault) readStatus(fault) concurrent;
+      on receive access.clearAll() clearAll() deadline 10ms;
     }
   }
   component def Dcm {
@@ -1228,7 +1228,7 @@ package DoorEcu {
     const attribute didWindowCounts: uint = 64770 /** 0xFD02 */;
     const attribute didLearned: uint = 64771 /** 0xFD03 */;
     attribute supplyMv: uint = 13500;
-    attribute windowState: WindowStatus = record WindowStatus {
+    attribute windowState: WindowStatus = {
       positionCounts = 200;
       pinchActive = false;
       learned = false;
@@ -1285,9 +1285,9 @@ package DoorEcu {
       windowState = status;
     }
     schedule {
-      on call service.readDtcStatus(dtc) readDtcStatus(dtc) deadline 50ms;
-      on call service.clearDtcs() clearDtcs() deadline 50ms;
-      on call service.readData(did) readData(did) concurrent;
+      on receive service.readDtcStatus(dtc) readDtcStatus(dtc) deadline 50ms;
+      on receive service.clearDtcs() clearDtcs() deadline 50ms;
+      on receive service.readData(did) readData(did) concurrent;
       on receive supply.supplyMv(mv) storeSupply(mv);
       on receive window.windowStatus(status) storeWindow(status);
     }
@@ -1301,7 +1301,7 @@ package DoorEcu {
      */
     port calibration: CalibrationBlock;
     port control: NvmJobs;
-    attribute nvBlock: WindowCalibration = record WindowCalibration {
+    attribute nvBlock: WindowCalibration = {
       closedCounts = 0;
       openCounts = 1000;
       softStopCounts = 6;
@@ -1310,7 +1310,7 @@ package DoorEcu {
       learned = false;
     }
     /** Content of the emulated data flash, kept across the modeled power cycles. */;
-    attribute ramMirror: WindowCalibration = record WindowCalibration {
+    attribute ramMirror: WindowCalibration = {
       closedCounts = 0;
       openCounts = 1000;
       softStopCounts = 6;
@@ -1337,32 +1337,55 @@ package DoorEcu {
       dirty = true;
     }
     operation writeAllJob() {
-      /** Write every dirty block; the data flash program time is 4 ms. */
-      writing = true;
-      interruptible {
-        wait 4ms;
-        if (flashHangs) {
-          wait 300ms;
+      /** Write every dirty block on request; the data flash program time is 4 ms. A cancel ends the write at once. */
+      state Idle {
+        on receive control.writeAll() {
+          writing = true;
+          to Programming;
         }
-        writeAllRequests = writeAllRequests + 1;
-        if (dirty) {
-          nvBlock = ramMirror;
-          dirty = false;
-          writeCycles = writeCycles + 1;
-        }
-        writing = false;
-        publish control.writeAllDone(true);
-      } on receive control.cancelWriteAll() {
-        if (writing) {
-          cancelled = cancelled + 1;
-        }
-        writing = false;
       }
+      state Programming {
+        after 4ms {
+          if (flashHangs) to Hanging;
+          finishWriteAll();
+          to Idle;
+        }
+        on receive control.cancelWriteAll() {
+          cancelWriteAll();
+          to Idle;
+        }
+      }
+      state Hanging {
+        after 300ms {
+          finishWriteAll();
+          to Idle;
+        }
+        on receive control.cancelWriteAll() {
+          cancelWriteAll();
+          to Idle;
+        }
+      }
+    }
+    operation finishWriteAll() {
+      writeAllRequests = writeAllRequests + 1;
+      if (dirty) {
+        nvBlock = ramMirror;
+        dirty = false;
+        writeCycles = writeCycles + 1;
+      }
+      writing = false;
+      send control.writeAllDone(true);
+    }
+    operation cancelWriteAll() {
+      if (writing) {
+        cancelled = cancelled + 1;
+      }
+      writing = false;
     }
     schedule {
       on start readAll();
       on receive calibration.store(block) store(block);
-      on receive control.writeAll() writeAllJob() deadline 500ms;
+      on start writeAllJob();
     }
   }
   component def WdgM {
@@ -1471,7 +1494,7 @@ package DoorEcu {
     attribute shutdownsAborted: uint = 0;
     operation announce(next: PowerMode) {
       current = next;
-      publish modeOut.changed(next);
+      send modeOut.changed(next);
     }
     operation control() {
       state startup {
@@ -1537,11 +1560,11 @@ package DoorEcu {
          */
         on entry {
           announce(PowerMode.shutdown);
-          publish nvm.writeAll();
+          send nvm.writeAll();
         }
         after 200ms {
           nvmStored = false;
-          publish nvm.cancelWriteAll();
+          send nvm.cancelWriteAll();
           exit;
         }
         on receive nvm.writeAllDone(ok) {
@@ -1550,14 +1573,14 @@ package DoorEcu {
         }
         on receive bus.frameReceived() {
           shutdownsAborted = shutdownsAborted + 1;
-          publish nvm.cancelWriteAll();
+          send nvm.cancelWriteAll();
           announce(PowerMode.readySleep);
           to readySleep;
         }
         on receive wake.request(source) {
           lastWake = source;
           shutdownsAborted = shutdownsAborted + 1;
-          publish nvm.cancelWriteAll();
+          send nvm.cancelWriteAll();
           to postRun;
         }
       }
@@ -1603,7 +1626,7 @@ package DoorEcu {
     port heater: HeaterRequest;
     port remoteMirror: RemoteMirror;
     const attribute stableFrames: uint = 2;
-    attribute candidate: SwitchFrame = record SwitchFrame {
+    attribute candidate: SwitchFrame = {
       window = WindowRequest.neutral;
       lock = LockRequest.none;
       mirror = MirrorRequest.none;
@@ -1611,7 +1634,7 @@ package DoorEcu {
       fold = FoldRequest.none;
       mirrorHeat = false;
     };
-    attribute debounced: SwitchFrame = record SwitchFrame {
+    attribute debounced: SwitchFrame = {
       window = WindowRequest.neutral;
       lock = LockRequest.none;
       mirror = MirrorRequest.none;
@@ -1622,23 +1645,23 @@ package DoorEcu {
     attribute stableCount: uint = 0;
     operation publishChanges(previous: SwitchFrame, next: SwitchFrame) {
       if (next.window != previous.window) {
-        publish window.request(next.window);
+        send window.request(next.window);
       }
       if (next.lock != previous.lock and next.lock != LockRequest.none) {
-        publish lock.request(next.lock);
+        send lock.request(next.lock);
       }
       if (next.mirror != previous.mirror) {
         if (next.side == MirrorSide.driver) {
-          publish mirror.adjust(next.mirror);
+          send mirror.adjust(next.mirror);
         } else {
-          publish remoteMirror.adjust(next.mirror);
+          send remoteMirror.adjust(next.mirror);
         }
       }
       if (next.fold != previous.fold and next.fold != FoldRequest.none) {
-        publish mirror.fold(next.fold);
+        send mirror.fold(next.fold);
       }
       if (next.mirrorHeat != previous.mirrorHeat) {
-        publish heater.heat(next.mirrorHeat);
+        send heater.heat(next.mirrorHeat);
       }
     }
     operation debounce(frame: SwitchFrame) {
@@ -1665,11 +1688,11 @@ package DoorEcu {
     port door: DoorState;
     port alive: AliveSupervision;
     const attribute stableSamples: uint = 3;
-    attribute sample: LatchSample = record LatchSample {
+    attribute sample: LatchSample = {
       primary = true;
       secondary = true;
     };
-    attribute candidate: LatchSample = record LatchSample {
+    attribute candidate: LatchSample = {
       primary = true;
       secondary = true;
     };
@@ -1692,7 +1715,7 @@ package DoorEcu {
     operation debounce() {
       cycles = cycles + 1;
       if (cycles % 5 == 0) {
-        publish alive.checkpoint(SupervisedEntity.latchMonitor);
+        send alive.checkpoint(SupervisedEntity.latchMonitor);
       }
       if (sample == candidate) {
         if (stableCount < stableSamples) {
@@ -1746,8 +1769,8 @@ package DoorEcu {
       undervoltage = lowSamples >= qualifySamples;
     }
     operation report() {
-      publish diag.report(FaultId.supplyUndervoltage, undervoltage);
-      publish alive.checkpoint(SupervisedEntity.supplyMonitor);
+      send diag.report(FaultId.supplyUndervoltage, undervoltage);
+      send alive.checkpoint(SupervisedEntity.supplyMonitor);
     }
     schedule {
       on receive supply.supplyMv(mv) store(mv);
@@ -1797,7 +1820,7 @@ package DoorEcu {
     const attribute hallStuckSamples: uint = 5;
     const attribute degradedLimitMa: uint = 9000 /** Absolute current limit of the degraded close under a confirmed Hall fault. */;
     const attribute startStuckSamples: uint = 2 /** During blanking: no Hall pulse for 20 ms after a start while closing is an obstacle. */;
-    attribute cal: WindowCalibration = record WindowCalibration {
+    attribute cal: WindowCalibration = {
       closedCounts = 0;
       openCounts = 1000;
       softStopCounts = 6;
@@ -1828,13 +1851,13 @@ package DoorEcu {
     operation motionEnded() {
       /** End of a motion: Hall monitor result and the window status for Com and the diagnostic services. */
       if (runSamples > blankingSamples and not hallFaultSeen) {
-        publish diag.report(FaultId.hallSensor, false);
+        send diag.report(FaultId.hallSensor, false);
         if (not pinchActive and stuckSamples == 0) {
           learnedRunningMa = referenceMa;
         }
       }
       hallFaultSeen = false;
-      send status.windowStatus(record WindowStatus {
+      send status.windowStatus({
         positionCounts = position; pinchActive = pinchActive; learned = cal.learned;
       });
     }
@@ -1858,7 +1881,7 @@ package DoorEcu {
     operation confirmClosedStop() {
       /** Normalization: the first complete close marks the calibration as learned and requests an NVRAM write. */
       if (not cal.learned) {
-        cal = record WindowCalibration {
+        cal = {
           closedCounts = cal.closedCounts;
           openCounts = cal.openCounts;
           softStopCounts = cal.softStopCounts;
@@ -1866,7 +1889,7 @@ package DoorEcu {
           pinchDeltaMa = cal.pinchDeltaMa;
           learned = true;
         };
-        publish calibration.store(cal);
+        send calibration.store(cal);
       }
     }
     operation pinch() {
@@ -1875,7 +1898,7 @@ package DoorEcu {
       pinchActive = true;
       pinchPosition = position;
       pinchEvents = pinchEvents + 1;
-      publish events.pinchDetected();
+      send events.pinchDetected();
     }
     operation evaluate(sample: WindowFeedback) {
       /**
@@ -1894,12 +1917,12 @@ package DoorEcu {
       runSamples = runSamples + 1;
       if (direction == MotorDirection.up and position <= cal.closedCounts + cal.softStopCounts) {
         confirmClosedStop();
-        publish events.endPosition(true);
+        send events.endPosition(true);
         return;
       }
       if (direction == MotorDirection.down and position + cal.softStopCounts >= cal.openCounts) {
         reversing = false;
-        publish events.endPosition(false);
+        send events.endPosition(false);
         return;
       }
       var moved: bool = position != lastPosition;
@@ -1938,23 +1961,23 @@ package DoorEcu {
       } else {
         if (reversing and position >= pinchPosition + reversalCounts) {
           reversing = false;
-          publish events.reversalComplete();
+          send events.reversalComplete();
           return;
         }
         if (stalled and loaded) {
-          publish events.obstructed();
+          send events.obstructed();
           return;
         }
       }
       if (stalled) {
         if (not powered) {
-          publish events.motionStalled();
+          send events.motionStalled();
           return;
         }
         if (not hallFaultSeen) {
           hallFaultSeen = true;
-          publish diag.report(FaultId.hallSensor, true);
-          publish events.sensorFault();
+          send diag.report(FaultId.hallSensor, true);
+          send events.sensorFault();
         }
         return;
       }
@@ -1970,7 +1993,7 @@ package DoorEcu {
        */
       if (not loaded and not hallFaultSeen) {
         hallFaultSeen = true;
-        publish diag.report(FaultId.hallSensor, true);
+        send diag.report(FaultId.hallSensor, true);
       }
       pinch();
     }
@@ -1988,7 +2011,7 @@ package DoorEcu {
       var delta: int = currentMa - referenceMa;
       if (delta > cal.pinchDeltaMa or currentMa > degradedLimitMa) {
         degradedStops = degradedStops + 1;
-        publish events.obstructed();
+        send events.obstructed();
       }
     }
     operation storeHall(confirmed: bool) {
@@ -1997,7 +2020,7 @@ package DoorEcu {
     operation heartbeat() {
       /** 100 ms alarm on the event task: heartbeat of the anti-pinch path only (window and lock do not contribute). */
       if (not hung) {
-        publish alive.checkpoint(SupervisedEntity.antiPinchPath);
+        send alive.checkpoint(SupervisedEntity.antiPinchPath);
       }
     }
     operation simulateHang() {
@@ -2026,7 +2049,7 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     port motor: WindowMotorPort;
     const attribute dutyPercent: uint = 100;
-    attribute permission: FunctionPermission = record FunctionPermission {
+    attribute permission: FunctionPermission = {
       windowMotion = true;
       oneTouch = true;
     };
@@ -2042,7 +2065,7 @@ package DoorEcu {
       if (direction != MotorDirection.stop) {
         duty = dutyPercent;
       }
-      send motor.windowMotor(record MotorCommand {
+      send motor.windowMotor({
         direction = direction; dutyPercent = duty;
       });
     }
@@ -2277,10 +2300,10 @@ package DoorEcu {
     attribute lockCycles: uint = 0;
     operation announce(next: LockState) {
       locked = next == LockState.locked;
-      publish status.changed(next);
+      send status.changed(next);
     }
     operation checkFeedback(expectLocked: bool) {
-      publish diag.report(FaultId.lockActuator, switchLocked != expectLocked);
+      send diag.report(FaultId.lockActuator, switchLocked != expectLocked);
     }
     operation control() {
       state unlocked {
@@ -2406,7 +2429,7 @@ package DoorEcu {
       if (direction == MirrorRequest.down) {
         vertical = -1;
       }
-      send drive.mirrorMotors(record MirrorDrive {
+      send drive.mirrorMotors({
         horizontal = horizontal; vertical = vertical;
       });
     }
@@ -2759,8 +2782,8 @@ package DoorEcu {
       alive = (alive + 1) % 256;
       idleTicks = 0;
       busAsleep = false;
-      publish bus.response(record LinResponse {
-        switches = record SwitchFrame {
+      send bus.response({
+        switches = {
           window = window; lock = lock; mirror = mirror; side = side; fold = fold; mirrorHeat = mirrorHeat;
         }; alive = alive; valid = true;
       });
@@ -2768,7 +2791,7 @@ package DoorEcu {
     operation contactChanged() {
       if (busAsleep and connected) {
         wakePulses = wakePulses + 1;
-        publish wake.wakeup();
+        send wake.wakeup();
       }
     }
     operation onWindow(value: WindowRequest) {
@@ -2834,7 +2857,7 @@ package DoorEcu {
     const attribute openCounts: real = 1000.0;
     attribute position: real = 200.0 /** Initially open by about 90 mm. */;
     attribute newtonPerMs: real = 2.0 /** Obstacle stiffness: force rise per millisecond of blocked travel. */;
-    attribute motor: MotorCommand = record MotorCommand {
+    attribute motor: MotorCommand = {
       direction = MotorDirection.stop;
       dutyPercent = 0;
     };
@@ -2856,7 +2879,7 @@ package DoorEcu {
     attribute foldDrive: FoldRequest = FoldRequest.none;
     attribute foldMs: uint = 0;
     attribute mirrorFolded: bool = false;
-    attribute mirrorMotors: MirrorDrive = record MirrorDrive {
+    attribute mirrorMotors: MirrorDrive = {
       horizontal = 0;
       vertical = 0;
     };
@@ -2865,7 +2888,7 @@ package DoorEcu {
     attribute courtesyPercent: uint = 0;
     attribute supplyMv: uint = 13500;
     attribute changed: bool = true;
-    attribute lastSample: PinInputs = record PinInputs {
+    attribute lastSample: PinInputs = {
       hallCount = 0;
       currentRaw = 0;
       supplyRaw = 0;
@@ -3007,7 +3030,7 @@ package DoorEcu {
       if (hallFrozen) {
         hall = frozenHall;
       }
-      var sample: PinInputs = record PinInputs {
+      var sample: PinInputs = {
         hallCount = hall;
         currentRaw = trunc(min(currentMa / 10.0, 4095.0));
         supplyRaw = trunc(supplyMv / 5.0);
@@ -3254,7 +3277,7 @@ package DoorEcu {
     } or after 400ms {
       fail "the door did not unlock";
     }
-    publish bcm.bus.centralLock(LockRequest.lock);
+    send bcm.bus.centralLock(LockRequest.lock);
     on receive bcm.bus.lockStatus(reported) {
       assert reported == LockState.locked;
     } or after 400ms {
@@ -3263,7 +3286,7 @@ package DoorEcu {
   }
   use case 'Close the window with one touch' of dcu {
     /** With the ignition on, a single tap of the one-touch detent closes the window; DoorStatusFL reports the closed position. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send driver.contacts.window(WindowRequest.autoUp);
@@ -3271,7 +3294,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.neutral);
     for (var cycle: uint = 1; cycle <= 10; cycle = cycle + 1) {
       wait 100ms;
-      send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+      send bcm.bus.vehicleStatus({
         speedKph = 0.0; ignitionOn = true; rolling = cycle;
       });
     }
@@ -3298,13 +3321,13 @@ package DoorEcu {
   }
   use case 'Wake on door handle' of dcu {
     /** The ECU sleeps after ignition off and bus silence; opening the door wakes it and the door status reports the open door. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 1;
     });
     wait 1700ms;
     send passenger.body.innerHandle(true);
     var reported: bool = false;
-    until (reported, 5 times) {
+    until (reported, 5) {
       on receive bcm.bus.doorStatus(status) {
         reported = status.ajar and status.powerMode == PowerMode.postRun;
       } or after 300ms {
@@ -3315,12 +3338,12 @@ package DoorEcu {
   }
   use case 'Comfort close from the key fob' of dcu {
     /** A long press on the key fob makes the body control module request a comfort close over CAN. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
-    publish bcm.bus.comfortClose();
+    send bcm.bus.comfortClose();
     var closed: bool = false;
-    until (closed, 15 times) {
+    until (closed, 15) {
       on receive bcm.bus.doorStatus(status) {
         closed = status.windowCounts <= 6;
       } or after 200ms {
@@ -3354,7 +3377,7 @@ package DoorEcu {
      * One-touch close with a hand in the opening 68 mm below the closed position: the window
      * reverses before 100 N, opens by the reversal distance and reports the pinch.
      */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send passenger.body.handInWindow(true);
@@ -3363,7 +3386,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.neutral);
     for (var cycle: uint = 1; cycle <= 9; cycle = cycle + 1) {
       wait 100ms;
-      send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+      send bcm.bus.vehicleStatus({
         speedKph = 0.0; ignitionOn = true; rolling = cycle;
       });
     }
@@ -3388,7 +3411,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60 times) {
+    until (dcu.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 100ms;
@@ -3408,7 +3431,7 @@ package DoorEcu {
   }
   test 'One-touch close learns the closed stop' of dcu {
     /** A complete one-touch close stops at the soft stop and learns the closed position for NVRAM. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send driver.contacts.window(WindowRequest.autoUp);
@@ -3416,7 +3439,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.neutral);
     for (var cycle: uint = 1; cycle <= 10; cycle = cycle + 1) {
       wait 100ms;
-      send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+      send bcm.bus.vehicleStatus({
         speedKph = 0.0; ignitionOn = true; rolling = cycle;
       });
     }
@@ -3433,14 +3456,14 @@ package DoorEcu {
      * A crash signal starts the unlock pulse of a door locked by the key fob within 10 ms
      * and inhibits auto-lock afterwards; the mirror fold started by the lock is reversed.
      */
-    publish bcm.bus.centralLock(LockRequest.lock);
+    send bcm.bus.centralLock(LockRequest.lock);
     on receive bcm.bus.lockStatus(reported) {
       assert reported == LockState.locked;
     } or after 400ms {
       fail "the door did not lock";
     }
     assert door.boltLocked;
-    publish bcm.bus.crash(3);
+    send bcm.bus.crash(3);
     wait 10ms;
     assert door.lockDrive == LockDrive.unlockPulse;
     on receive bcm.bus.lockStatus(reported) {
@@ -3449,11 +3472,11 @@ package DoorEcu {
       fail "no crash unlock";
     }
     assert dcu.lock.crashLatched and not door.boltLocked;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 40.0; ignitionOn = true; rolling = 1;
     });
     wait 100ms;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 42.0; ignitionOn = true; rolling = 2;
     });
     wait 600ms;
@@ -3462,16 +3485,16 @@ package DoorEcu {
   }
   test 'Auto-lock by speed' of dcu {
     /** The door locks once when the speed passes 15 km/h and the mirror folds; unlocking with the panel unfolds it. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 5.0; ignitionOn = true; rolling = 1;
     });
     wait 100ms;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 12.0; ignitionOn = true; rolling = 2;
     });
     wait 100ms;
     assert not dcu.lock.locked;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 18.0; ignitionOn = true; rolling = 3;
     });
     on receive bcm.bus.lockStatus(reported) {
@@ -3497,15 +3520,15 @@ package DoorEcu {
      * speed is substituted as invalid, the timeout is confirmed in the fault memory and
      * auto-lock acts again once valid frames return.
      */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 8.0; ignitionOn = true; rolling = 1;
     });
     wait 100ms;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 9.0; ignitionOn = true; rolling = 2;
     });
     wait 200ms;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 9.0; ignitionOn = true; rolling = 2;
     });
     wait 290ms;
@@ -3517,7 +3540,7 @@ package DoorEcu {
     wait 300ms;
     var status: DtcStatus = tester.uds.readDtcStatus(12664967);
     assert status.confirmed and status.testFailed;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 20.0; ignitionOn = true; rolling = 3;
     });
     wait 30ms;
@@ -3536,12 +3559,12 @@ package DoorEcu {
      * without a failed window.
      */
     send passenger.body.innerHandle(true);
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 1;
     });
     wait 100ms;
     assert dcu.ecuMode.current == PowerMode.run;
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 2;
     });
     wait 100ms;
@@ -3565,12 +3588,12 @@ package DoorEcu {
   }
   test 'Bus keeps the ECU awake after ignition off' of dcu {
     /** While the body control module keeps sending after ignition off, the ECU stays in ready-sleep; 500 ms after the bus falls silent it sleeps. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     wait 100ms;
     for (var cycle: uint = 1; cycle <= 20; cycle = cycle + 1) {
-      send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+      send bcm.bus.vehicleStatus({
         speedKph = 0.0; ignitionOn = false; rolling = cycle % 16;
       });
       wait 100ms;
@@ -3600,7 +3623,7 @@ package DoorEcu {
      */
     send supply.terminal.batteryMv(8000);
     var counters: int[6] = dcu.dem.counters;
-    until (counters[3] > 0, 50 times) {
+    until (counters[3] > 0, 50) {
       wait 10ms;
       counters = dcu.dem.counters;
     }
@@ -3627,7 +3650,7 @@ package DoorEcu {
   }
   test 'Undervoltage stops a moving window' of dcu {
     /** The supply drops to 8 V while the window opens with the switch held: the window stops although the switch is still pressed. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send driver.contacts.window(WindowRequest.manualDown);
@@ -3664,7 +3687,7 @@ package DoorEcu {
   }
   test 'Courtesy light afterglow' of dcu {
     /** Opening the door lights both lamps with a soft start; after closing, the courtesy lamp stays on for the afterglow. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send passenger.body.innerHandle(true);
@@ -3685,7 +3708,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60 times) {
+    until (dcu.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 150ms;
@@ -3697,11 +3720,11 @@ package DoorEcu {
   }
   test 'Close starting against an obstacle' of dcu {
     /** The window stops 63 mm open, a hand is put in the gap and a one-touch close starts against it: no Hall pulse during the start blanking is a pinch, reversed before 100 N. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send driver.contacts.window(WindowRequest.manualUp);
-    until (door.position <= 140.0, 100 times) {
+    until (door.position <= 140.0, 100) {
       wait 10ms;
     }
     send driver.contacts.window(WindowRequest.neutral);
@@ -3733,7 +3756,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60 times) {
+    until (dcu.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 150ms;
@@ -3744,7 +3767,7 @@ package DoorEcu {
   }
   test 'Reversal distance at minimum supply' of dcu {
     /** At 9.2 V, just above the undervoltage threshold, the pinch reversal still opens the full 125 mm before it ends. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send supply.terminal.batteryMv(9200);
@@ -3752,13 +3775,13 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60 times) {
+    until (dcu.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     var at: uint = dcu.antiPinch.pinchPosition;
     for (var cycle: uint = 1; cycle <= 12; cycle = cycle + 1) {
       wait 100ms;
-      send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+      send bcm.bus.vehicleStatus({
         speedKph = 0.0; ignitionOn = true; rolling = cycle;
       });
     }
@@ -3771,14 +3794,14 @@ package DoorEcu {
      * A frame during the write-all aborts the shutdown and cancels the NVRAM job; a door
      * opening during the next, slow write-all aborts it again into post-run.
      */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 1;
     });
     wait 1500ms;
-    until (dcu.ecuMode.current == PowerMode.shutdown, 100 times) {
+    until (dcu.ecuMode.current == PowerMode.shutdown, 100) {
       wait 1ms;
     }
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 2;
     });
     wait 2ms;
@@ -3786,7 +3809,7 @@ package DoorEcu {
     wait 10ms;
     assert dcu.nvm.cancelled == 1 and dcu.nvm.writeAllRequests == 0 and dcu.ecuMode.sleeps == 0;
     dcu.nvm.hangFlash();
-    until (dcu.ecuMode.current == PowerMode.shutdown, 600 times) {
+    until (dcu.ecuMode.current == PowerMode.shutdown, 600) {
       wait 1ms;
     }
     send passenger.body.innerHandle(true);
@@ -3798,7 +3821,7 @@ package DoorEcu {
     /** The data flash answers too slowly: 200 ms after shutdown entry the ECU cancels the write-all and sleeps, recording that NVRAM was not stored. */
     dcu.nvm.hangFlash();
     wait 1500ms;
-    until (dcu.ecuMode.current == PowerMode.shutdown, 100 times) {
+    until (dcu.ecuMode.current == PowerMode.shutdown, 100) {
       wait 1ms;
     }
     wait 150ms;
@@ -3841,7 +3864,7 @@ package DoorEcu {
   }
   test 'Switch panel lost' of dcu {
     /** The panel connector is unplugged while the driver holds the window switch: from the fifth missed slot the switches are neutral, the window stops and the LIN fault is confirmed. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send driver.contacts.window(WindowRequest.manualDown);
@@ -3883,7 +3906,7 @@ package DoorEcu {
      * then the window closes in degraded mode while the switch is held and stops at the
      * seal by current, without further reversals.
      */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     door.freezeHall(true);
@@ -3899,7 +3922,7 @@ package DoorEcu {
   }
   test 'Frozen Hall, one-touch falls back to held close' of dcu {
     /** With a frozen Hall counter one-touch is inhibited after the first attempt; holding the one-touch detent closes the window. */
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     door.freezeHall(true);
@@ -3958,11 +3981,11 @@ package DoorEcu {
   test 'Lock actuator fault' of dcu {
     /** A jammed lock bolt makes two lock pulses fail their position check; the lock actuator code is confirmed. */
     door.jamLockActuator(true);
-    publish bcm.bus.centralLock(LockRequest.lock);
+    send bcm.bus.centralLock(LockRequest.lock);
     wait 300ms;
-    publish bcm.bus.centralLock(LockRequest.unlock);
+    send bcm.bus.centralLock(LockRequest.unlock);
     wait 300ms;
-    publish bcm.bus.centralLock(LockRequest.lock);
+    send bcm.bus.centralLock(LockRequest.lock);
     wait 300ms;
     assert not door.boltLocked and dcu.lock.lockCycles == 3;
     var status: DtcStatus = tester.uds.readDtcStatus(10096647);

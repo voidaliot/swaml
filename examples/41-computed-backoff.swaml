@@ -131,7 +131,7 @@ package Backoff {
   test 'Timeout doubles after a loss' of requester {
     /** The first 10 ms timeout expires at 10 ms; the second wait lasts 20 ms, so an acknowledgement at 25 ms is taken. */
     wait 25ms;
-    publish peer.acks.ack(1);
+    send peer.acks.ack(1);
     wait 1ms;
     assert requester.lost == 1 and requester.timeoutMs == 20 and requester.ackedAt == 25000000;
   }

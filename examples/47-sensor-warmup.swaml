@@ -19,7 +19,7 @@ package SensorWarmup {
     attribute readyAtNs: uint = 0;
     operation drive(percent: uint) {
       power = percent;
-      publish heater.power(percent);
+      send heater.power(percent);
     }
     operation control() {
       while (true) {
@@ -82,11 +82,11 @@ package SensorWarmup {
   test 'Ready at the deadline' of sensor {
     /** Full power until 10 ms, then half power. The reading at 20 ms is hot enough, but the sensor is ready only at the 30 ms deadline. */
     wait 5ms;
-    publish exhaust.toSensor.reading(100);
+    send exhaust.toSensor.reading(100);
     wait 10ms;
     assert sensor.power == 50 and sensor.attempts == 1;
     wait 5ms;
-    publish exhaust.toSensor.reading(400);
+    send exhaust.toSensor.reading(400);
     wait 5ms;
     assert sensor.readyAtNs == 0;
     wait 10ms;
@@ -95,25 +95,25 @@ package SensorWarmup {
   test 'Too cold at the deadline' of sensor {
     /** At 30 ms the last reading is 100: a fault, heater off. A hot reading at 35 ms changes nothing, because fault does not read the probe. The retry starts heating at 80 ms; a hot reading at 90 ms makes the sensor ready at its deadline, 110 ms. */
     wait 5ms;
-    publish exhaust.toSensor.reading(100);
+    send exhaust.toSensor.reading(100);
     wait 30ms;
-    publish exhaust.toSensor.reading(400);
+    send exhaust.toSensor.reading(400);
     wait 5ms;
     assert sensor.faults == 1 and sensor.power == 0 and sensor.celsius == 100;
     wait 50ms;
-    publish exhaust.toSensor.reading(400);
+    send exhaust.toSensor.reading(400);
     wait 25ms;
     assert sensor.attempts == 2 and sensor.readyAtNs == 110000000;
   }
   test 'Cooling heats again' of sensor {
     /** Ready at 30 ms. A reading of 320 at 40 ms is below readiness but not below the cool limit: the sensor stays ready. A reading of 280 at 50 ms starts heating again at full power. */
-    publish exhaust.toSensor.reading(400);
+    send exhaust.toSensor.reading(400);
     wait 40ms;
-    publish exhaust.toSensor.reading(320);
+    send exhaust.toSensor.reading(320);
     wait 5ms;
     assert sensor.power == 20 and sensor.attempts == 1;
     wait 5ms;
-    publish exhaust.toSensor.reading(280);
+    send exhaust.toSensor.reading(280);
     wait 1ms;
     assert sensor.power == 100 and sensor.attempts == 2;
   }

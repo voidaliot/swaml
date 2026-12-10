@@ -14,17 +14,20 @@ export function largeModel(count: number): string {
     // A line comment before an attribute ${i}.
     attribute last: int = - ${i} /** Leaf documentation ${i}. */;
     attribute values: int[3] =[1, -2, 3];
-    attribute pair: Pair = record Pair { left = 1; right = -(2 + ${i}); };
+    attribute pair: Pair = { left = 1; right = -(2 + ${i}); };
     /* A block comment ${i}. */
     operation pick() returns int[3] {
       return[last, - last, 0]; // trailing line comment ${i}
     }
     operation work() {
-      interruptible {
-        wait 8ms;
-        last = values[0] + (pair.left);
-      } on receive input.message(value) {
-        last = value;
+      state Region1 {
+        after 8ms {
+          last = values[0] + (pair.left);
+          exit;
+        } on receive input.message(value) {
+          last = value;
+          exit;
+        }
       }
     }
     operation lamp() {
@@ -48,6 +51,7 @@ export function largeModel(count: number): string {
         after 3ms exit;
       }
       state Done {
+        exit;
       }
     }
     schedule {

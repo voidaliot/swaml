@@ -129,7 +129,7 @@ package WindowLifter {
       }
     }
     operation report() {
-      publish bus.windowStatus(position.counts, reversals > 0);
+      send bus.windowStatus(position.counts, reversals > 0);
     }
     schedule {
       on every 10ms control() deadline 2ms;

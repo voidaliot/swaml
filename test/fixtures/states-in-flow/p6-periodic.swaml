@@ -39,7 +39,7 @@ package Periodic {
     attribute answered: uint = 0;
     operation step() {
       state running {
-        on receive diag.query() { answered = answered + 1; publish diag.travel(travel); }
+        on receive diag.query() { answered = answered + 1; send diag.travel(travel); }
         state idle {
           on entry { send motor.drive(MotorDirection.stop); }
           if (switch.position == SwitchPos.up and travel < fullTravel) { exit; }
@@ -189,14 +189,14 @@ package Periodic {
     wait 25ms;
     send bench.switch.position(SwitchPos.up);
     for (var i: uint = 0; i < 8; i = i + 1) {
-      publish bench.diag.query();
+      send bench.diag.query();
       wait 10ms;
     }
     send bench.sense.current(5000);
-    publish bench.diag.query();
+    send bench.diag.query();
     wait 10ms;
     send bench.sense.current(0);
-    publish bench.diag.query();
+    send bench.diag.query();
     wait 30ms;
     assert window.answered == 10;
   }
@@ -229,13 +229,13 @@ package Periodic {
     wait 20ms;
   }
   test 'Messages between releases' of messages {
-    publish bench.toMessages.m(1);
-    publish bench.toMessages.m(2);
-    publish bench.toMessages.n();
-    publish bench.toMessages.m(3);
-    publish bench.toMessages.done();
-    publish bench.toMessages.m(4);
-    publish bench.toMessages.n();
+    send bench.toMessages.m(1);
+    send bench.toMessages.m(2);
+    send bench.toMessages.n();
+    send bench.toMessages.m(3);
+    send bench.toMessages.done();
+    send bench.toMessages.m(4);
+    send bench.toMessages.n();
     wait 75ms;
   }
 }

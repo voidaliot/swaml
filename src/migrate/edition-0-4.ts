@@ -1,0 +1,275 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/**
+ * swaml migrate, 3.2 to 0.4 (docs/MIGRATION_0_4.md): rewrites the forms 0.4 removes (KWR-D01) on the concrete syntax
+ * of the kept 3.2 grammar and writes exit; in every state that 3.2 passed through (RST-S01, issue #77). Portable: no
+ * host I/O. Every rewrite is a token edit of the source, so comments, layout and every other token are kept:
+ *
+ * - record T { f = v; } -> { f = v; } (KWR-S02: the type comes from the place; a place without one is reported by the
+ *   validation of the migrated text, KWR-D02);
+ * - returns void -> nothing; publish -> send; on call -> on receive; while/until (c, n times) -> (c, n); idempotent ->
+ *   nothing;
+ * - interruptible { B } on receive p.m(x) { H } -> a state whose event line on receive p.m(x) { H exit; } leaves it and
+ *   whose timers run the statements between the waits of B, where that keeps the 3.2 meaning of every message that
+ *   arrives while the operation runs; refused otherwise. One difference stays and is reported with the region (note):
+ *   a message that arrives at the instant the operation is released, before its activation reaches the region, was
+ *   discarded by 3.2 (no region was armed yet) and is kept for the state by 0.4 (SIF-R06), whose arrival takes it;
+ * - a state with nothing to look at (a 3.2 named step) gets exit; as its last item, with the edit the SW2024 quick fix makes.
+ */
+import { AstUtils, GrammarUtils, EmptyFileSystem, type AstNode } from 'langium';
+import { createServicesForGrammar } from 'langium/grammar';
+import { createSwamlServices } from '../language/swaml-module.js';
+import { SwamlValueConverter } from '../language/swaml-syntax.js';
+import { exitInsertion, hasNothingToLookAt } from '../language/semantic.js';
+import type { RemovedForm } from '../language/swaml-document-builder.js';
+import * as a from '../language/generated/ast.js';
+import { GRAMMAR_3_2 } from './grammar-3-2.js';
+
+/** A parse result of either grammar. */
+export type Parsed = { value: any; lexerErrors: unknown[]; parserErrors: unknown[] };
+let kept: Promise<(text: string) => Parsed> | undefined;
+/** The parser of the kept 3.2 grammar (test/fixtures/compatibility-3-2/swaml-3.2.langium), built once per process. */
+export function parser3_2(): Promise<(text: string) => Parsed> {
+    kept ??= (async () => {
+        const services = await createServicesForGrammar({ grammar: GRAMMAR_3_2, module: { parser: { ValueConverter: () => new SwamlValueConverter() } } } as any);
+        return (text: string) => (services as any).parser.LangiumParser.parse(text) as Parsed;
+    })();
+    return kept;
+}
+const current = (() => { let s: ReturnType<typeof createSwamlServices>['Swaml'] | undefined; return () => (s ??= createSwamlServices(EmptyFileSystem).Swaml); })();
+/** The parse of text with the current (0.4) grammar. */
+export const parse0_4 = (text: string): Parsed => current().parser.LangiumParser.parse(text) as Parsed;
+
+/** The result of one 3.2 source migrated to 0.4. Offsets are offsets of the source given. */
+export interface Edition04Migration {
+    /** The migrated text, or undefined when a region is refused. */
+    text?: string;
+    /** Every removed form rewritten, at its removed word. */
+    forms: { form: RemovedForm; offset: number }[];
+    /** Every state that gets exit; (3.2 passed through it), at its name. */
+    exits: { offset: number; state: string; operation: string }[];
+    /**
+     * Every interruptible region rewritten, at interruptible, with the states written for it (none when it never waited)
+     * and the note on the one 3.2 behaviour the states do not keep, when they wait (see the module comment).
+     */
+    regions: { offset: number; operation: string; states: string[]; note?: string }[];
+    /** Why a region cannot be migrated, at interruptible. */
+    refused: { offset: number; reason: string }[];
+    /**
+     * With text: maps an offset of text to the source. A position inside or at the start of rewritten or inserted text
+     * maps to the start of what it replaced, and every other position to the same character of the source.
+     */
+    toSource?: (offset: number) => number;
+}
+type Edit = { start: number; end: number; text: string };
+/** Offsets of the text after edits (sorted, on one text) mapped back to that text, as Edition04Migration.toSource. */
+function mapBack(edits: readonly Edit[]): (offset: number) => number {
+    return offset => {
+        let delta = 0;
+        for (const e of edits) {
+            const at = e.start + delta;
+            if (offset < at)
+                break;
+            if (offset === at || offset < at + e.text.length)
+                return e.start;
+            delta += e.text.length - (e.end - e.start);
+        }
+        return offset - delta;
+    };
+}
+const kw = (n: AstNode, word: string, index?: number) => GrammarUtils.findNodeForKeyword(n.$cstNode, word, index);
+const end = (n: AstNode) => n.$cstNode!.end, start = (n: AstNode) => n.$cstNode!.offset;
+/** The text of source[from, to) with the edits inside it applied; edits must not cross the bounds. */
+function piece(source: string, from: number, to: number, edits: readonly Edit[]): string {
+    let out = '', at = from;
+    for (const e of edits.filter(x => x.start >= from && x.end <= to).sort((x, y) => x.start - y.start)) {
+        out += source.slice(at, e.start) + e.text;
+        at = e.end;
+    }
+    return out + source.slice(at, to);
+}
+/** Statement text re-indented to indent: blank lines at both ends dropped, the common indentation of the rest replaced. */
+function reindent(text: string, indent: string): string[] {
+    const lines = text.split('\n').map(l => l.replace(/[ \t]+$/, ''));
+    while (lines.length && !lines[0].trim())
+        lines.shift();
+    while (lines.length && !lines.at(-1)!.trim())
+        lines.pop();
+    // The first line starts after a boundary such as { or wait …;: its own indentation is not part of the block's.
+    const first = lines.length ? lines[0].trimStart() : '';
+    const rest = lines.slice(1), common = Math.min(...rest.filter(l => l.trim()).map(l => /^[ \t]*/.exec(l)![0].length), Infinity);
+    return lines.length ? [indent + first, ...rest.map(l => l.trim() ? indent + l.slice(Number.isFinite(common) ? common : 0) : '')] : [];
+}
+
+/** Whether a statement or expression may suspend: a wait, receive, state, parallel, region, remote call or a local call that may. */
+function suspends(n: AstNode, model: AstNode, seen = new Set<AstNode>()): boolean {
+    for (const x of [n, ...AstUtils.streamAllContents(n)]) {
+        const t = (x as any).$type as string;
+        if (['Wait', 'Receive', 'Interruptible', 'StateStep', 'Parallel'].includes(t))
+            return true;
+        if (t === 'CallExpression') {
+            const target = (x as any).target as string;
+            if (target.includes('.'))
+                return true;
+            // A local call suspends when any operation of that name in the source may: conservative, so a region is never
+            // rewritten on a wrong guess; a name the source does not declare is a library operation, which never suspends.
+            for (const op of AstUtils.streamAllContents(model).filter(o => (o as any).$type === 'Operation' && (o as any).name === target))
+                if (!seen.has(op) && (seen.add(op), (op as any).body && suspends((op as any).body, model, seen)))
+                    return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * The 0.4 text of one interruptible region, or why it cannot be written so that it keeps its 3.2 meaning. The region
+ * stands in the flow of a parameterless operation without result released by its one on start entry, which does not
+ * suspend outside the region; its body suspends only at waits written in it directly and its handler never suspends.
+ * Then the 3.2 region and the 0.4 states take the same messages at the same instants once the operation runs: a message
+ * delivered while the region waits ends it and runs the handler in both, and one delivered after it is discarded in
+ * both. A message delivered at the instant of the release but before the activation reaches the region (another
+ * activation of that instant sent it first) is the one difference: 3.2 discarded it, as no region was armed, while 0.4
+ * keeps it for the state (SIF-R06), whose arrival look takes it. It is reported as the region's note, never silently.
+ */
+function region(r: any, source: string, edits: readonly Edit[], model: AstNode, index: number): { edit: Edit; states: string[]; operation: string } | { reason: string } {
+    const body = r.$container, op = body?.$container;
+    if (body?.$type !== 'OperationBody' || op?.$type !== 'Operation')
+        return { reason: 'the region stands inside another statement; 0.4 states stand in the flow of their operation, so rewrite it by hand (docs/MIGRATION_0_4.md)' };
+    const name = op.name as string;
+    if (op.parameters.length || op.result)
+        return { reason: `${name} has parameters or a result, and an operation with states has neither (SIF-S01); rewrite the region by hand (docs/MIGRATION_0_4.md)` };
+    const owner = op.$container, entries = AstUtils.streamAllContents(owner).filter((e: any) => e.$type === 'ScheduleEntry' && e.operation === name).toArray() as any[];
+    if (entries.length !== 1 || entries[0].kind !== 'start' || entries[0].concurrent || entries[0].guard)
+        return { reason: `${name} is not released by exactly one on start entry of its component, so a message before or after the region would reach its states where 3.2 discarded it; rewrite the region by hand (docs/MIGRATION_0_4.md)` };
+    const others = body.statements.filter((s: any) => s !== r);
+    if (others.some((s: any) => suspends(s, model)))
+        return { reason: `${name} waits outside the region, where 3.2 discarded the region's message and 0.4 keeps it for the state; rewrite the region by hand (docs/MIGRATION_0_4.md)` };
+    const statements = r.body.statements as any[], waits = statements.filter(s => s.$type === 'Wait');
+    if (statements.some(s => s.$type !== 'Wait' && suspends(s, model)) || suspends(r.handler, model))
+        return { reason: 'the region suspends other than at a wait written directly in it, or its handler suspends; rewrite it by hand (docs/MIGRATION_0_4.md)' };
+    if ([r.body, r.handler].some(b => AstUtils.streamAllContents(b).some((x: any) => x.$type === 'Return')))
+        return { reason: 'the region returns, and return does not stand in a state (SIF-S04); rewrite it by hand (docs/MIGRATION_0_4.md)' };
+    // Layout: the indentation of the region's line and the unit of the body's lines below it.
+    const lineStart = source.lastIndexOf('\n', start(r) - 1) + 1, indent = /^[ \t]*/.exec(source.slice(lineStart))![0];
+    const inner = statements.length ? /^[ \t]*/.exec(source.slice(source.lastIndexOf('\n', start(statements[0]) - 1) + 1))![0] : '';
+    const unit = inner.length > indent.length && inner.startsWith(indent) ? inner.slice(indent.length) : '  ';
+    // The statements between the waits: segment i runs after wait i (segment 0 before the first wait).
+    const open = kw(r.body, '{')!.end, close = kw(r.body, '}')!.offset;
+    const bounds = [open, ...waits.flatMap(w => [start(w), end(w)]), close];
+    const segments = Array.from({ length: waits.length + 1 }, (_, i) => piece(source, bounds[2 * i], bounds[2 * i + 1], edits));
+    const delay = (w: any) => source.slice(kw(w, 'wait')!.end, kw(w, ';')!.offset).trim();
+    const out: string[] = [...reindent(segments[0], indent)];
+    if (!waits.length)
+        // A region that never waits is never interrupted: its handler never ran in 3.2.
+        return { edit: { start: start(r), end: end(r), text: out.join('\n').slice(indent.length) }, states: [], operation: name };
+    const state = `Region${index}`, states = [state];
+    const handler = piece(source, kw(r.handler, '{')!.end, kw(r.handler, '}')!.offset, edits);
+    const head = source.slice(kw(r, 'on')!.offset, start(r.handler)).trim();
+    const line = (pad: string, title: string, text: string) => [`${pad}${title} {`, ...reindent(text, pad + unit), `${pad}${unit}exit;`, `${pad}}`];
+    out.push(`${indent}state ${state} {`, ...line(indent + unit, head, handler));
+    if (waits.length === 1)
+        out.push(...line(indent + unit, `after ${delay(waits[0])}`, segments[1]));
+    else
+        waits.forEach((w, i) => {
+            states.push(`${state}Step${i + 1}`);
+            out.push(`${indent}${unit}state ${state}Step${i + 1} {`, ...line(indent + unit + unit, `after ${delay(w)}`, segments[i + 1]), `${indent}${unit}}`);
+        });
+    out.push(`${indent}}`);
+    return { edit: { start: start(r), end: end(r), text: out.join('\n').slice(indent.length) }, states, operation: name };
+}
+
+/** The qualified name of the operation that holds n, for reports. */
+function operationName(n: AstNode): string {
+    const names: string[] = [];
+    for (let x: any = n; x; x = x.$container)
+        if (['Operation', 'OperationUsage', 'ComponentDef', 'ComponentUsage', 'Package'].includes(x.$type) && x.name)
+            names.unshift(x.name);
+    return names.length > 1 ? `${names[0]}::${names.slice(1).join('.')}` : names.join('');
+}
+
+/**
+ * Migrates one 3.2 (or 3.0, 3.1) source, LF line ends, that the kept 3.2 grammar parses without errors. The text is
+ * undefined when a region is refused; nothing else is refused here: the migrated text is validated by the caller, so a
+ * value in braces whose place gives no type (KWR-D02) is reported with the validation.
+ */
+export async function migrateTo0_4(source: string): Promise<Edition04Migration> {
+    const model = (await parser3_2())(source).value as AstNode;
+    const edits: Edit[] = [], forms: Edition04Migration['forms'] = [], regions: any[] = [];
+    const add = (form: RemovedForm, word: AstNode['$cstNode'], edit: Edit) => {
+        forms.push({ form, offset: word!.offset });
+        edits.push(edit);
+    };
+    for (const n of AstUtils.streamAllContents(model) as Iterable<any>) {
+        if (n.$type === 'RecordLiteral') {
+            const word = kw(n, 'record')!;
+            add('record', word, { start: word.offset, end: kw(n, '{')!.offset, text: '' });
+        }
+        else if (n.$type === 'TypeRef' && n.primitive === 'void' && n.$containerProperty === 'result') {
+            const word = kw(n, 'void')!, returns = kw(n.$container, 'returns')!;
+            const from = returns.offset - /[ \t]*$/.exec(source.slice(0, returns.offset))![0].length;
+            add('void', word, { start: from, end: word.end, text: '' });
+        }
+        else if (n.$type === 'Send' && n.kind === 'publish') {
+            const word = kw(n, 'publish')!;
+            add('publish', word, { start: word.offset, end: word.end, text: 'send' });
+        }
+        else if ((n.$type === 'ScheduleEntry' || n.$type === 'ReceiveBranch') && n.kind === 'call') {
+            const word = kw(n, 'call')!;
+            add('call', word, { start: word.offset, end: word.end, text: 'receive' });
+        }
+        else if ((n.$type === 'While' || n.$type === 'Until') && n.limit) {
+            const word = kw(n, 'times')!;
+            add('times', word, { start: word.offset - /\s*$/.exec(source.slice(0, word.offset))![0].length, end: word.end, text: '' });
+        }
+        else if (n.$type === 'PortMember' && n.idempotent) {
+            const word = kw(n, 'idempotent')!;
+            add('idempotent', word, { start: word.offset, end: word.end + /^\s*/.exec(source.slice(word.end))![0].length, text: '' });
+        }
+        else if (n.$type === 'Interruptible')
+            regions.push(n);
+    }
+    const result: Edition04Migration = { forms: forms.sort((x, y) => x.offset - y.offset), exits: [], regions: [], refused: [] };
+    // Regions, outermost only: a region inside another region is refused with it.
+    const perOperation = new Map<AstNode, number>();
+    for (const r of regions) {
+        if (AstUtils.getContainerOfType(r.$container, (x: any): x is AstNode => x.$type === 'Interruptible'))
+            continue;
+        if (AstUtils.streamAllContents(r).some((x: any) => x.$type === 'Interruptible')) {
+            result.refused.push({ offset: start(r), reason: 'the region holds another interruptible region; rewrite them by hand (docs/MIGRATION_0_4.md)' });
+            continue;
+        }
+        const op = AstUtils.getContainerOfType(r, (x: any): x is AstNode => x.$type === 'Operation' || x.$type === 'OperationUsage') ?? r;
+        const index = (perOperation.get(op) ?? 0) + 1;
+        perOperation.set(op, index);
+        const done = region(r, source, edits, model, index);
+        if ('reason' in done) {
+            result.refused.push({ offset: kw(r, 'interruptible')!.offset, reason: `${operationName(r)}: ${done.reason}` });
+            continue;
+        }
+        // The region's own edits are applied in its text; the region replaces them.
+        for (let i = edits.length - 1; i >= 0; i--)
+            if (edits[i].start >= done.edit.start && edits[i].end <= done.edit.end)
+                edits.splice(i, 1);
+        edits.push(done.edit);
+        const member = r.endpoint as string;
+        result.regions.push({ offset: kw(r, 'interruptible')!.offset, operation: operationName(r), states: done.states,
+            ...(done.states.length ? { note: `a message on ${member} that arrives at the instant ${done.operation} is released, before it reaches the region, was discarded by 3.2 and now reaches state ${done.states[0]} (SIF-R06)` } : {}) });
+        forms.push({ form: 'interruptible', offset: kw(r, 'interruptible')!.offset });
+    }
+    result.forms.sort((x, y) => x.offset - y.offset);
+    if (result.refused.length)
+        return result;
+    edits.sort((x, y) => x.start - y.start);
+    const text = piece(source, 0, source.length, edits), back = mapBack(edits);
+    // 3.2 passed through a state with nothing to look at; 0.4 rests there. exit; keeps the 3.2 meaning (RST-S01).
+    const parsed = parse0_4(text), insertions: Edit[] = [];
+    for (const s of AstUtils.streamAllContents(parsed.value as AstNode).filter(a.isStateStep))
+        if (hasNothingToLookAt(s)) {
+            const at = exitInsertion(text, start(s), end(s)), name = GrammarUtils.findNodeForProperty(s.$cstNode, 'name')!;
+            insertions.push({ start: at.offset, end: at.offset, text: at.text });
+            result.exits.push({ offset: back(name.offset), state: s.name, operation: operationName(s) });
+        }
+    result.text = piece(text, 0, text.length, insertions);
+    const inserted = mapBack(insertions);
+    result.toSource = offset => back(inserted(offset));
+    return result;
+}

@@ -511,7 +511,7 @@ test('WP3-R03 now() inside handlers after latency and fault delays reads the del
   import Swaml::Time;
   import Swaml::Qos;
   port def P { provides event e(sent: uint); }
-  component def Tx { port p: P; operation go() { wait 1ms; publish p.e(now()); } schedule { on start go(); } }
+  component def Tx { port p: P; operation go() { wait 1ms; send p.e(now()); } schedule { on start go(); } }
   component def Rx { reversed port p: P; attribute sent: uint = 0; attribute got: uint = 0;
     operation h(v: uint) { sent = v; got = now(); } schedule { on receive p.e(v) h(v); } }
   component tx: Tx;
@@ -531,7 +531,7 @@ test('WP3-R03 a concurrent activation reads live time, not its dispatch snapshot
   port def P { provides event e(dispatched: uint, before: uint, later: uint, seen: uint); }
   component def Sampler { port p: P; attribute level: uint = 0;
     operation bump() { level = level + 1; }
-    operation sample() { var before: uint = now(); var seen: uint = level; wait 3ms; publish p.e(before, before, now(), level); }
+    operation sample() { var before: uint = now(); var seen: uint = level; wait 3ms; send p.e(before, before, now(), level); }
     schedule { on every 4ms sample() concurrent; on every 1ms bump(); } }
   component def Log { reversed port p: P; attribute befores: uint[2] = [0, 0]; attribute afters: uint[2] = [0, 0]; attribute levels: uint[2] = [0, 0]; attribute n: uint = 0;
     operation h(d: uint, b: uint, x: uint, s: uint) { if (n < 2) { befores[n] = b; afters[n] = x; levels[n] = s; n = n + 1; } }
@@ -621,7 +621,7 @@ test('WP3-S01 now() is allowed in every other expression: statements, receive an
     }
     schedule { on receive p.e(v) h(v); on every 1ms watch() concurrent; on every 2ms arg(now()); on start machine(); }
   }
-  component def Env { port p: P; port q: P; operation go() { publish p.e(now()); publish q.e(now()); } schedule { on start go(); } }
+  component def Env { port p: P; port q: P; operation go() { send p.e(now()); send q.e(now()); } schedule { on start go(); } }
   component env: Env;
   component demo: D;
   connect (env.p, demo.p);

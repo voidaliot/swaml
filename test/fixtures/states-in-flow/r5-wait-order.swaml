@@ -22,9 +22,9 @@ package B2 {
   connect (bench.out, c.in);
   associate bench to 'T';
   test 'T' of c {
-    publish bench.out.go();
+    send bench.out.go();
     wait 1ms;
-    publish bench.out.m(5);
+    send bench.out.m(5);
     wait 5ms;
     assert c.log == 12;
   }

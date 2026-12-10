@@ -17,14 +17,14 @@ const bank = (members = '', extra = '') => `package Banking {
     reversed port panel: Panel;
     port link: BankLink;
     component dispenser: Dispenser;
-    operation serve(amount: uint) { var ok: bool = link.authorize(amount); if (ok) { publish panel.cashOut(amount); } }
+    operation serve(amount: uint) { var ok: bool = link.authorize(amount); if (ok) { send panel.cashOut(amount); } }
     schedule { on receive panel.cashRequested(amount) serve(amount); }
   }
   component def Dispenser { }
   component def BankHost {
     reversed port link: BankLink;
     operation authorize(amount: uint) returns bool { return amount <= 500; }
-    schedule { on call link.authorize(amount) authorize(amount); }
+    schedule { on receive link.authorize(amount) authorize(amount); }
   }
   component atm: ATM;
   component customer: Customer;
@@ -64,14 +64,14 @@ test('closure is per package: an unconnected top-level port is reported with its
     assert.ok(found.includes('Unconnected required port atm.link in package Banking.'), JSON.stringify(found));
     assert.ok(found.includes('Unconnected required port bank.link in package Banking.'), JSON.stringify(found));
 });
-test('an optional top-level port may stay open', () => valid(`package Test { port def P { provides event ping(); } component def A { optional port p: P; operation emit() { publish p.ping(); } schedule { on start emit(); } } component a: A; }`));
+test('an optional top-level port may stay open', () => valid(`package Test { port def P { provides event ping(); } component def A { optional port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } } component a: A; }`));
 test('a required top-level port with a requires operation needs exactly one peer', async () => {
     const found = await messages(bank(`component bank2: BankHost; connect (customer.panel, atm.panel); connect (atm.link, bank.link); connect (atm.link, bank2.link);`), 'SW2004');
     assert.ok(found.includes('Port atm.link requires exactly one peer after forwarding.'), JSON.stringify(found));
 });
 test('a package connection reaches a part through boundary forwarding', () => valid(`package Test {
   port def P { provides event ping(); }
-  component def Source { port p: P; operation emit() { publish p.ping(); } schedule { on start emit(); } }
+  component def Source { port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } }
   component def Sink { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } }
   component def Shell { reversed port p: P; component inner: Sink; connect (p, inner.p); }
   component source: Source;
@@ -81,7 +81,7 @@ test('a package connection reaches a part through boundary forwarding', () => va
 test('duplicate connections after forwarding resolution are rejected across the package', async () => {
     const found = await messages(`package Test {
   port def P { provides event ping(); }
-  component def Source { port p: P; operation emit() { publish p.ping(); } schedule { on start emit(); } }
+  component def Source { port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } }
   component def Sink { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } }
   component source: Source;
   component sink: Sink;
@@ -103,10 +103,10 @@ test('occurrences cannot be connected across packages', async () => {
     const found = r.docs[1].diagnostics?.filter(d => d.code === 'SW2004').map(d => String(d.message)) ?? [];
     assert.ok(found.some(m => /Occurrences cannot be connected across packages: atm is not declared in package Other/.test(m)), JSON.stringify(found));
 });
-test('closure inside a component is unchanged', () => invalid(`package Test { port def P { provides event ping(); } component def A { port p: P; operation emit() { publish p.ping(); } } component def B { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } } component Demo { component a: A; component b: B; } }`, 'SW2004'));
-test('a package connection with at least once delivery needs idempotent provided operations', async () => {
+test('closure inside a component is unchanged', () => invalid(`package Test { port def P { provides event ping(); } component def A { port p: P; operation emit() { send p.ping(); } } component def B { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } } component Demo { component a: A; component b: B; } }`, 'SW2004'));
+test('a package connection with at least once delivery needs no idempotent provided operations (0.4, KWR-S04)', async () => {
     const policy = 'qos def Retry: Swaml::Qos::Default { delivery = Swaml::Qos::Delivery.atLeastOnce; ordering = Swaml::Qos::Ordering.fifo; capacity = 4; overflow = Swaml::Qos::Overflow.reject; requestTimeout = 1s; }';
-    assert.ok((await messages(bank(`${policy} connect (customer.panel, atm.panel); connect: Retry (atm.link, bank.link);`), 'SW2013')).some(m => m.includes('idempotent')));
+    assert.ok(!(await messages(bank(`${policy} connect (customer.panel, atm.panel); connect: Retry (atm.link, bank.link);`), 'SW2013')).some(m => m.includes('idempotent')));
 });
 test('package connection names share the package namespace and cannot redefine', async () => {
     await invalid(bank('connect atm (customer.panel, atm.panel); connect (atm.link, bank.link);'), 'SW2001');
@@ -244,7 +244,7 @@ test('durations in policies and timeouts still parse beside names', () => valid(
   qos def Fast: Default { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.reject; requestTimeout = 5 ms; }
   port def P { provides event ping(); }
   component def Sink { reversed port p: P; attribute s: int = 0; operation take() { on receive p.ping() { s = 1; } or after 2 s { s = 2; } } schedule { on start take(); } }
-  component def Source { port p: P; operation emit() { publish p.ping(); } schedule { on every 1 s emit() deadline 10 ms; } }
+  component def Source { port p: P; operation emit() { send p.ping(); } schedule { on every 1 s emit() deadline 10 ms; } }
   component sink: Sink;
   component source: Source;
   connect: Fast (source.p, sink.p);
@@ -284,7 +284,7 @@ test('go to definition from a package connection end and a link', async () => {
     assert.equal(r.doc.textDocument.offsetAt(probe!.targetSelectionRange.start), source.indexOf('Probe of'));
 });
 test('a cyclic top-level occurrence does not suspend closure for the others', async () => {
-    const r = await parse(`package Test { port def P { provides event ping(); } component def Loop { component inner: Loop; } component def A { port p: P; operation emit() { publish p.ping(); } } component loop: Loop; component a: A; }`);
+    const r = await parse(`package Test { port def P { provides event ping(); } component def Loop { component inner: Loop; } component def A { port p: P; operation emit() { send p.ping(); } } component loop: Loop; component a: A; }`);
     const found = r.errors.map(e => `${e.code} ${String(e.message)}`);
     assert.ok(found.includes('SW2003 Component containment must be finite and acyclic.'), JSON.stringify(found));
     assert.ok(found.includes('SW2004 Unconnected required port a.p in package Test.'), JSON.stringify(found));

@@ -51,17 +51,17 @@ package EventMemory {
     const attribute passedThreshold: int = -4;
     attribute reports: uint = 0;
     attribute counters: int[3] = [0, 0, 0];
-    attribute statuses: DtcStatus[3] = [record DtcStatus {
+    attribute statuses: DtcStatus[3] = [{
       testFailed = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       pending = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       pending = false;
       confirmed = false;
@@ -98,12 +98,12 @@ package EventMemory {
       withCounter(index, counter);
       var status: DtcStatus = statuses[index];
       if (counter >= failedThreshold and not status.testFailed) {
-        withStatus(index, record DtcStatus {
+        withStatus(index, {
           testFailed = true; pending = true; confirmed = true; occurrences = status.occurrences + 1;
         });
       }
       if (counter <= 0 and status.testFailed) {
-        withStatus(index, record DtcStatus {
+        withStatus(index, {
           testFailed = false; pending = status.pending; confirmed = status.confirmed; occurrences = status.occurrences;
         });
       }
@@ -140,15 +140,15 @@ package EventMemory {
   connect (monitor.output, placed.input);
   test 'Same memory either way' of placed {
     /** Two failed voltage reports confirm the fault, one failed motor report leaves it pending, and three passed voltage reports heal the voltage counter. */
-    publish monitor.output.report(Fault.voltage, true);
-    publish monitor.output.report(Fault.voltage, true);
-    publish monitor.output.report(Fault.motor, true);
+    send monitor.output.report(Fault.voltage, true);
+    send monitor.output.report(Fault.voltage, true);
+    send monitor.output.report(Fault.motor, true);
     wait 1ms;
     assert placed.counters[0] == 4 and placed.statuses[0].confirmed and placed.statuses[0].occurrences == 1;
     assert placed.counters[1] == 2 and not placed.statuses[1].testFailed;
-    publish monitor.output.report(Fault.voltage, false);
-    publish monitor.output.report(Fault.voltage, false);
-    publish monitor.output.report(Fault.voltage, false);
+    send monitor.output.report(Fault.voltage, false);
+    send monitor.output.report(Fault.voltage, false);
+    send monitor.output.report(Fault.voltage, false);
     wait 1ms;
     assert placed.counters[0] == -4 and not placed.statuses[0].testFailed and placed.statuses[0].confirmed;
     assert rebuilt.reports == placed.reports and rebuilt.counters == placed.counters and rebuilt.statuses == placed.statuses;

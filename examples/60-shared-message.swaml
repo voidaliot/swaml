@@ -57,19 +57,19 @@ package SharedMessage {
   associate car to 'Both parts get off', 'Only the light sees the door';
   test 'Both parts get off' of body {
     /** One off() at 2 ms: the state that holds the parts counts it once, the light part and the door part both react, and since both parts then end, awake is left as by exit and asleep is reached again. */
-    publish car.vehicle.wake();
+    send car.vehicle.wake();
     wait 1ms;
-    publish car.vehicle.doorOpened();
+    send car.vehicle.doorOpened();
     wait 1ms;
     assert body.lightOn and not body.locked;
-    publish car.vehicle.off();
+    send car.vehicle.off();
     wait 1ms;
     assert not body.lightOn and body.locked and body.offs == 1;
   }
   test 'Only the light sees the door' of body {
-    publish car.vehicle.wake();
+    send car.vehicle.wake();
     wait 1ms;
-    publish car.vehicle.doorOpened();
+    send car.vehicle.doorOpened();
     wait 1ms;
     assert body.lightOn and not body.locked and body.offs == 0;
   }

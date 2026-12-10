@@ -354,8 +354,11 @@ test('ADD-S01 deeper parts are addressed by nesting additions; each level adds t
     assert.deepEqual(occurrences(find(r.model, 'top')).map(o => o.path), ['top', 'top.middle', 'top.middle.leaf']);
     assert.equal(partDefinition(find(r.model, 'top.middle'))?.name, 'Middle');
     assert.deepEqual(simulate([r.model], 'Deep', { untilNs: 40_000_000 }).stores['top.middle.leaf'], { n: 6, m: 2 });
-    // A new name inside an addition is a new part and needs a definition, as every child usage.
-    assert.ok((await errors(`package Deep { component def Leaf { } component def Top { component leaf: Leaf; } component top: Top { component leaf { component extra { } } } }`)).includes('SW2003 A child usage requires a component definition.'));
+    // A new name inside an addition is a new part: up to 3.2 it needed a definition (SW2003); from 0.4 it is an inline
+    // part (INL-S01) of the addition, and one written without a body still needs a definition (INL-D03).
+    const inline = await valid(`package Deep { component def Leaf { } component def Top { component leaf: Leaf; } component top: Top { component leaf { component extra { attribute k: int = 3; } } } }`);
+    assert.deepEqual(occurrences(find(inline.model, 'top')).map(o => o.path), ['top', 'top.leaf', 'top.leaf.extra']);
+    assert.ok((await errors(`package Deep { component def Leaf { } component def Top { component leaf: Leaf; } component top: Top { component leaf { component extra; } } }`)).includes('SW2003 Component extra needs a definition or a body: write component extra: Def; or component extra { … } (INL-D03).'));
 });
 
 test('ADD-S01 additions in specializations combine with additions in their usages', async () => {
@@ -418,7 +421,7 @@ test('ADD-R01 an addition keeps its part in place: adding an operation does not 
 test('ADD-S07 an addition may add ports and the instance may connect them; the single-owner rules apply to the combined part', async () => {
     const r = await valid(`package Ports {
   port def Tick { provides event tick(); }
-  component def Source { operation emit() { publish out.tick(); } schedule { on every 5ms emit(); } port out: Tick; }
+  component def Source { operation emit() { send out.tick(); } schedule { on every 5ms emit(); } port out: Tick; }
   component def Sink { attribute n: uint = 0; }
   component def Box { component src: Source; component sink: Sink; }
   component box: Box {

@@ -1,0 +1,93 @@
+package 'Cash Machine' {
+  import Swaml::Views;
+  port def Panel {
+    provides event cardInserted(cardId: string);
+    provides event cashRequested(amount: uint);
+    requires event cashDispensed(amount: uint);
+  }
+  port def Authorization {
+    requires operation authorize(cardId: string, amount: uint) returns bool;
+  }
+  component def Customer {
+    /** Actor: a bank customer at the machine. Interface-only: the use cases act through its panel. */
+    port panel: Panel;
+  }
+  component def 'ATM Controller' {
+    /** The system under consideration: the subject of the machine's use cases. */
+    reversed port panel: Panel;
+    port bank: Authorization;
+    attribute card: string = "";
+    operation remember(cardId: string) {
+      card = cardId;
+    }
+    operation withdraw(amount: uint) {
+      var approved: bool = bank.authorize(card, amount);
+      if (approved) {
+        publish panel.cashDispensed(amount);
+      }
+    }
+    schedule {
+      on receive panel.cardInserted(cardId) remember(cardId);
+      on receive panel.cashRequested(amount) withdraw(amount);
+    }
+  }
+  component def Bank {
+    /** Actor: the card issuer's authorization service. */
+    reversed port link: Authorization;
+    operation authorize(cardId: string, amount: uint) returns bool {
+      return amount <= 500;
+    }
+    schedule {
+      on call link.authorize(cardId, amount) authorize(cardId, amount);
+    }
+  }
+  requirement 'Cash limit' {
+    /** A single withdrawal never exceeds the limit. */
+    attribute limit: uint = 500;
+  }
+  component customer: Customer;
+  component atm: 'ATM Controller';
+  component bank: Bank;
+  connect (customer.panel, atm.panel);
+  connect (atm.bank, bank.link);
+  use case 'Withdraw cash' of atm {
+    /** The customer inserts a card, asks for cash and receives it. */
+    publish customer.panel.cardInserted("4711");
+    publish customer.panel.cashRequested(100);
+    on receive customer.panel.cashDispensed(amount) {
+      assert amount == 100;
+    } or after 2s {
+      fail "no cash dispensed";
+    }
+  }
+  use case Authenticate of atm {
+    /** The machine reads the card before any transaction. */
+    publish customer.panel.cardInserted("4711");
+  }
+  use case 'Print receipt' of atm {
+    /** A receipt may follow a withdrawal. */
+  }
+  test 'Limit honoured' of atm {
+    /** A request above the limit is refused by the bank: no cash, and the card stays known. */
+    publish customer.panel.cardInserted("4711");
+    publish customer.panel.cashRequested(600);
+    on receive customer.panel.cashDispensed(amount) {
+      fail "cash above the limit";
+    } or after 1s {
+    }
+    assert atm.card == "4711";
+  }
+  use case 'Open a branch' {
+    /** A use case without of states intent before its subject is chosen. */
+  }
+  associate customer to 'Withdraw cash';
+  associate bank to 'Withdraw cash';
+  associate customer to Authenticate;
+  associate customer to 'Print receipt';
+  associate customer to 'Limit honoured';
+  associate bank to 'Limit honoured';
+  satisfy 'Cash limit' by Bank;
+  verify 'Cash limit' by 'Limit honoured';
+  view 'use cases': Case of 'Cash Machine';
+  view withdrawal: Sequence of 'Withdraw cash';
+}

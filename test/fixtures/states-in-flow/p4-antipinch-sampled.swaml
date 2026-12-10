@@ -54,7 +54,7 @@ package AntiPinchSampled {
   connect (lifter.motor, bench.motor);
   associate bench to 'Q1 5000 at 100 ms', 'Q2 halt then 5000 at one instant', 'Q3 already 5000 on arrival', 'Q5 5000 exactly at 8 s', 'Flip 5000 then 3000 at one instant', 'Flip 5000 then 3000 one ns apart';
   test 'Q1 5000 at 100 ms' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100ms;
     send bench.sense.current(5000);
     wait 1ms;
@@ -62,33 +62,33 @@ package AntiPinchSampled {
     wait 500ms;
   }
   test 'Q2 halt then 5000 at one instant' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100ms;
-    publish bench.requests.request(WindowRequest.halt);
+    send bench.requests.request(WindowRequest.halt);
     send bench.sense.current(5000);
     wait 500ms;
   }
   test 'Q3 already 5000 on arrival' of lifter {
     send bench.sense.current(5000);
     wait 10ms;
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 500ms;
   }
   test 'Q5 5000 exactly at 8 s' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 8s;
     send bench.sense.current(5000);
     wait 500ms;
   }
   test 'Flip 5000 then 3000 at one instant' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100ms;
     send bench.sense.current(5000);
     send bench.sense.current(3000);
     wait 500ms;
   }
   test 'Flip 5000 then 3000 one ns apart' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100ms;
     send bench.sense.current(5000);
     wait 1ns;

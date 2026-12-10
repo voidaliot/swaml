@@ -1,8 +1,8 @@
-# swa.ml 3.2 usage guide
+# swa.ml 0.4 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 3.2, the current edition: the 3.0 language with `parallel` (3.1) and additive usages (3.2). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 3.2 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.1, 3.0, 2.2 and 2.1 references remain frozen; a 2.2 source with a state machine is rewritten with [swaml migrate](TOOLING.md#migrating-22-state-machines).
+This guide describes swa.ml 0.4, the edition of release 0.4.0, which follows 3.2: the 3.0 language with `parallel` (3.1), additive usages (3.2), states that rest, inline parts and fewer words (0.4; [release notes](RELEASE_0_4_0.md)). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 0.4 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.2, 3.1, 3.0, 2.2 and 2.1 references remain frozen; a 3.2 source, and a 2.2 source with a state machine, is rewritten with [swaml migrate](TOOLING.md#migrating-32-sources-to-04).
 
 ## A first model
 
@@ -82,7 +82,7 @@ package AddGuide {
 
 Use const attribute for a fixed per-occurrence configuration value, attribute for mutable component state, var for lexical activation data and typed parameters/results for copied calls. Requirements own immutable attributes. Never read another component's private state by a dotted path.
 
-Primitive types are bool, byte, uint, int, real and string; arrays have fixed extents. Define nominal records with datatype and enums with enum. Construct records with every field, as in record Reading { value = 2.5; unit = "C"; }. Access an enum with Mode.active, or a qualified package name if a local value shadows Mode. Check [the values example](../examples/05-values-and-flow.swaml) for a complete model. Numeric overflow, division by zero and dynamic invalid indexes fail at runtime; narrowing real to int uses the checked Math conversions.
+Primitive types are bool, byte, uint, int, real and string; arrays have fixed extents. Define nominal records with datatype and enums with enum. Construct records with every field in braces, as in attribute last: Reading = { value = 2.5; unit = "C"; };: the value takes its type from its place, and from 0.4 the word `record` before it is gone. Access an enum with Mode.active, or a qualified package name if a local value shadows Mode. Check [the values example](../examples/05-values-and-flow.swaml) for a complete model. Numeric overflow, division by zero and dynamic invalid indexes fail at runtime; narrowing real to int uses the checked Math conversions.
 
 ## Compute with operations
 
@@ -105,7 +105,7 @@ package OperationGuide {
 }
 ```
 
-A declaration has parentheses and optional returns; a usage has a type and inherits its signature. Its optional body replaces the whole definition body. Nested operations come first and never capture the outer operation's parameters/locals. Pass values explicitly. Component operations may read/write their own attributes. Package definitions can use only parameters/nested operations. Calls are expressions; void calls are statements; a value result cannot be discarded. Out arguments name mutable compatible cells and copy back only after success. Recursion and overloading are absent.
+A declaration has parentheses and optional returns; a usage has a type and inherits its signature. Its optional body replaces the whole definition body. Nested operations come first and never capture the outer operation's parameters/locals. Pass values explicitly. Component operations may read/write their own attributes. Package definitions can use only parameters/nested operations. Calls are expressions; a call of an operation without `returns` is a statement; a value result cannot be discarded. Out arguments name mutable compatible cells and copy back only after success. Recursion and overloading are absent.
 
 Import Swaml::Math explicitly for abs/min/max/floor/round/trunc/length/concat. From 3.0, import Swaml::Numeric for minInt/maxInt/clampInt/clamp and the correctly rounded sqrt, Swaml::Text for intText/realText/boolText (realText(v, decimals) rounds ties away from zero and fails with Bounds above 15 decimals or from 1e21) and Swaml::Time for now(), the logical time in nanoseconds, which reads state and is not allowed in attribute initializers ([square root](../examples/38-square-root.swaml), [logical clock](../examples/39-logical-clock.swaml) and [number text](../examples/40-number-text.swaml) examples). View, QoS, CallFailure and Platform libraries are also loaded and explicitly imported when using their short names. Do not invent host built-ins or assume an arbitrary library exists.
 
@@ -113,13 +113,13 @@ Import Swaml::Math explicitly for abs/min/max/floor/round/trunc/length/concat. F
 
 [The hello model](../examples/01-hello.swaml) is the smallest complete routed example. A port definition declares provides event message(value: string). Sender owns a port of that type and emits with publish. Receiver uses reversed port, making that member requires, and binds it once in on receive. The root connects the two child ports.
 
-Use provides/requires on each member, rather than assigning a role to the whole port. send updates a provided attribute; publish emits a provided event; p.operation(args) calls a required operation. Port definitions may differ if their members match structurally by name and compatible type. Records/enums remain nominal. A boundary-to-child same-direction connection forwards the boundary without queue/latency; it cannot have a policy or local handler.
+Use provides/requires on each member, rather than assigning a role to the whole port. send updates a provided attribute and emits a provided event (0.4 has no `publish`); p.operation(args) calls a required operation. Port definitions may differ if their members match structurally by name and compatible type. Records/enums remain nominal. A boundary-to-child same-direction connection forwards the boundary without queue/latency; it cannot have a policy or local handler.
 
-A bare connect uses Swaml::Qos::Default: atMostOnce, fifo, capacity 16, reject, request timeout 1s. Select a named complete policy with connect link: Reliable (a.p, b.p). Reliable requests need an idempotent provided operation. Attributes retain the latest pending value regardless of event/request buffering. Nonoptional ports of every concrete root must resolve to a connection. optional only waives that port's closure requirement.
+A bare connect uses Swaml::Qos::Default: atMostOnce, fifo, capacity 16, reject, request timeout 1s. Select a named complete policy with connect link: Reliable (a.p, b.p). Reliable delivers at least once, so a request may be served twice: a provided operation behind it must tolerate that, since 0.4 has no `idempotent` mark (KWR-S04). Attributes retain the latest pending value regardless of event/request buffering. Nonoptional ports of every concrete root must resolve to a connection. optional only waives that port's closure requirement.
 
 ## Serve and request a value
 
-See [the service example](../examples/07-client-server.swaml). The provider binds its provided operation through on call api.get(k) get(k). The consumer calls its own required member and usually chooses an explicit fallback:
+See [the service example](../examples/07-client-server.swaml). The provider serves its provided operation through the schedule entry on receive api.get(k) get(k). The consumer calls its own required member and usually chooses an explicit fallback:
 
 ```text
 last = try(api.get(1), -1.0);
@@ -129,23 +129,23 @@ Timeout comes from the route policy. A bare failing call fails the activation; t
 
 ## Schedule and suspend deliberately
 
-on start runs once; on every D runs periodically; on receive binds an incoming event/attribute; on call serves a provided operation; after op runs after successful whole same-owner completion. One operation may have several entries, but the same trigger/operation pair cannot appear twice in one block. After dependencies are acyclic and release fresh parameterless void activations, with no forwarded arguments or result. [The chaining example](../examples/25-function-completion.swaml) shows this distinction.
+on start runs once; on every D runs periodically; on receive binds an incoming event or attribute, or serves a provided operation (0.4 writes `on receive` where 3.2 wrote `on call`); after op runs after successful whole same-owner completion. One operation may have several entries, but the same trigger/operation pair cannot appear twice in one block. After dependencies are acyclic and release fresh parameterless activations without a result, with no forwarded arguments. [The chaining example](../examples/25-function-completion.swaml) shows this distinction.
 
 wait, requests and receive statements release the component's serial lock. Another activation can change attributes before resumption. Recheck conditions after resuming before writing state. A concurrent entry cannot write state, even through a helper or out argument, and always reads its dispatch snapshot. Entry deadlines include suspension/backlog; an every entry defaults to its period. WCET belongs to target binding/evidence.
 
 From 3.0 a duration literal such as 250ms is a uint value in nanoseconds, so durations can be computed. Write them in parentheses: wait (delayMs * 1ms);, or after (ackTimeoutMs * 1ms) { … }, a state timer after (pulseMs * 1ms) to locked; (evaluated when the state's on entry finishes) and on every (periodMs * 1ms) poll() deadline (periodMs * 1ms / 2);. A period or deadline uses only literals, const attributes, arithmetic with exact integral division, comparisons and the conditional, and is evaluated for each occurrence, so a usage that redefines periodMs gets its own period. Multiply by a unit: after (pulseMs) would count nanoseconds (warning SW2016). A computed delay that is not positive fails with DurationRange, which try catches ([computed backoff](../examples/41-computed-backoff.swaml), [lock pulse](../examples/42-lock-pulse.swaml) and [derived period](../examples/43-derived-period.swaml) examples).
 
-while tests first; until tests after its body. An optional n times limit evaluates once and exits normally. Counted for and copied-array for in have lexical loop scopes. [The loop model](../examples/18-control-loops.swaml) covers every form. Unbounded loops are permitted but a finite run has a step budget/deadline.
+while tests first; until tests after its body. An optional limit, `while (c, n)`, evaluates once and exits normally after n iterations. Counted for and copied-array for in have lexical loop scopes. [The loop model](../examples/18-control-loops.swaml) covers every form. Unbounded loops are permitted but a finite run has a step budget/deadline.
 
 ## Receive and interrupt
 
-[Receive statements](../examples/21-receive-and-try.swaml) wait for one of several explicitly bound inputs or a timeout, keeping early input queued. An [interruptible region](../examples/19-interruptible-function.swaml) is armed only during its body/callees and transfers within the same activation, preserving committed effects. Inactive region input is discarded observably; heed SW2012.
+[Receive statements](../examples/21-receive-and-try.swaml) wait for one of several explicitly bound inputs or a timeout, keeping early input queued. To cancel work when a message arrives, write the work as a [state](../examples/19-interruptible-function.swaml) whose event line names the message and leaves it: leaving cancels what waits in the state and keeps committed effects. 0.4 has no interrupt regions; `swaml migrate` rewrites a 3.2 `interruptible` region as such a state where that keeps its meaning ([migration guide](MIGRATION_0_4.md)).
 
 ## Model behaviour over time with states
 
 A state is a step of an operation's flow, like a call or an `if`. The flow reaches `state s { … }`, runs its `on entry` once and stays there, waiting. Each time something happens to the state (it is reached, a message it names arrives, its timer runs out, a value its statements read is written by another activation or updated by a delivery, or, in a periodic machine, a release comes), it **looks** at what is inside its braces again, top to bottom: the line of what happened runs (`on receive p.m(x) { … }` for that message, `after D { … }` once D has passed since the state was reached), and every other statement runs. `if` checks now and never waits. The look stops at the first `exit;`, which leaves the state and goes on with what is written next, or `to s;`, which goes to state `s`; `on exit` runs on the way out. Only these two may drop their braces: `after 30ms exit;` means `after 30ms { exit; }`.
 
-A message that a waiting state does not name is dropped. When something must be remembered until a state can act on it, keep it in a variable. An operation with states is parameterless and void and has exactly one schedule entry: `on start` (a waiting machine, which waits between looks) or `on every P` (a periodic machine). It is never called.
+A message that a waiting state does not name is dropped. When something must be remembered until a state can act on it, keep it in a variable. An operation with states has no parameters and no result and has exactly one schedule entry: `on start` (a waiting machine, which waits between looks) or `on every P` (a periodic machine). It is never called.
 
 **A state is a step.** The seat heater waits in `idle` and keeps the requested boost in a local; the decision after `idle` chooses whether `boosting` comes before `heating`, and the loop goes back to `idle`.
 
@@ -197,19 +197,19 @@ package SeatHeater {
   connect (seat.toHeater, heater.panel);
   associate seat to 'Boost, then heat', 'Off is dropped while boosting';
   test 'Boost, then heat' of heater {
-    publish seat.toHeater.pressed(true);
+    send seat.toHeater.pressed(true);
     wait 1ms;
     assert heater.level == 3;
     wait 30ms;
     assert heater.level == 1;
-    publish seat.toHeater.off();
+    send seat.toHeater.off();
     wait 1ms;
     assert heater.level == 0;
   }
   test 'Off is dropped while boosting' of heater {
-    publish seat.toHeater.pressed(true);
+    send seat.toHeater.pressed(true);
     wait 10ms;
-    publish seat.toHeater.off();
+    send seat.toHeater.off();
     wait 25ms;
     assert heater.level == 1;
   }
@@ -270,17 +270,17 @@ package Washer {
   connect (steering.toWasher, washer.stalk);
   associate steering to 'Release stops spraying and wiping', 'The parent timer ends a long wash';
   test 'Release stops spraying and wiping' of washer {
-    publish steering.toWasher.pull();
+    send steering.toWasher.pull();
     wait 25ms;
     assert not washer.pump and washer.wipes == 1;
     wait 10ms;
     assert washer.pump;
-    publish steering.toWasher.release();
+    send steering.toWasher.release();
     wait 1ms;
     assert not washer.pump and washer.wipes == 1;
   }
   test 'The parent timer ends a long wash' of washer {
-    publish steering.toWasher.pull();
+    send steering.toWasher.pull();
     wait 95ms;
     assert washer.pump and washer.wipes == 3;
     wait 10ms;
@@ -420,7 +420,7 @@ Requirements, satisfy and test/verify record intent. [The traceability example](
 
 A package is a closed context. Declare the system and its surroundings as top-level component occurrences and join their ports with package connections, connect (customer.panel, atm.panel);. Write use case Name of subject { … } or test Name of subject { … } in the package; the subject is its focal top-level occurrence. A case without statements records intent only and may omit of; a script requires of. Script-driven actors and stubs are interface-only components, component def Customer { port panel: Panel; }, which need no implementation; associate customer to 'Withdraw cash'; records participation. satisfy Requirement by design; claims a component definition or occurrence path of the package, and verify Requirement by Test; links a test. [The use case example](../examples/28-use-cases.swaml) shows these package links and quoted names.
 
-A case body may continue after its documentation with statements acting through its associated interface-only actors: publish customer.panel.cashRequested(100); and on receive customer.panel.cashDispensed(amount) { assert amount == 100; } or after 2s { fail "no cash"; }. A script can answer a stub request with on call bank.link.authorize(amount) { return false; }. Both use cases and tests may call operations of their primary subject, such as var amount: int = atm.withdraw(20);. The operation runs in the subject's own context and may communicate, receive and wait; the case resumes when it returns. A test may additionally inspect private attributes and call eligible helpers on explicitly associated same-package roots and single parts. Use cases cannot inspect private state or directly call those extra owners. Association does not create components or permit impersonating an active collaborator's ports.
+A case body may continue after its documentation with statements acting through its associated interface-only actors: send customer.panel.cashRequested(100); and on receive customer.panel.cashDispensed(amount) { assert amount == 100; } or after 2s { fail "no cash"; }. A script can answer a stub request with on receive bank.link.authorize(amount) { return false; }. Both use cases and tests may call operations of their primary subject, such as var amount: int = atm.withdraw(20);. The operation runs in the subject's own context and may communicate, receive and wait; the case resumes when it returns. A test may additionally inspect private attributes and call eligible helpers on explicitly associated same-package roots and single parts. Use cases cannot inspect private state or directly call those extra owners. Association does not create components or permit impersonating an active collaborator's ports.
 
 Subject calls are sequential. An event emitted by the subject can stay queued for a later actor receive, as in the [subject-call example](../examples/31-case-subject-calls.swaml). If the subject instead waits for a reply from an actor, a later reply branch in the same blocked case cannot run. Give that actor independent behavior, or start the subject with an actor event before handling its reply. An operation with states is never called by a case; it runs from its own schedule entry. Suspended calls use a whole initializer, assignment or statement; immediate calls may still appear in expressions.
 

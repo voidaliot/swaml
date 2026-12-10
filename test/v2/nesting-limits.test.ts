@@ -35,8 +35,13 @@ const members = (doc: LangiumDocument) => (doc.parseResult.value as Model).packa
 const packages = (doc: LangiumDocument) => ((doc.parseResult.value as Model).packages ?? []).map(p => p.name);
 const elements = (doc: LangiumDocument) => ((doc.parseResult.value as Model).packages?.[0]?.elements ?? []).map(e => (e as { name?: string }).name);
 
-/** A component whose operation run holds statement, followed by valid members and a second package. */
-const file = (statement: string, extra = '') => `package P {
+/**
+ * A component whose operation run holds statement, followed by valid members and a second package. The forms are
+ * written in the 2.2 to 3.2 spelling of a value in braces, record T { … }, which the kept 2.2 grammar parses (legacy);
+ * the current text writes each as { … }, typed by its place (0.4, KWR-S02), with the same brackets.
+ */
+const spell04 = (text: string) => text.replace(/\brecord [A-Za-z]\w* \{/gu, '{');
+const file = (statement: string, extra = '', legacy = false) => (legacy ? (t: string) => t : spell04)(`package P {
   datatype R { v: int; }
   datatype S { v: int; }
   ${extra}
@@ -57,7 +62,7 @@ const file = (statement: string, extra = '') => `package P {
   component Demo: D;
 }
 package After { component def E { } }
-`;
+`);
 const datatypes = (depth: number) => Array.from({ length: depth + 1 }, (_, i) => i === 0 ? 'datatype T0 { v: int; }' : `datatype T${i} { n: T${i - 1}; }`).join('\n  ');
 const recordLiteral = (depth: number) => { let s = 'record T0 { v = 1; }'; for (let i = 1; i <= depth; i++) s = `record T${i} { n = ${s}; }`; return s; };
 /** Each nesting form at a depth: the statement and any declarations it needs. */
@@ -74,7 +79,7 @@ const forms: Record<string, (depth: number) => [string, string?]> = {
     'record literals inside calls': d => { let e = '1'; for (let i = 0; i < d; i++) e = `g2(record S { v = ${e}; })`; return [`x = ${e};`]; },
     'calls inside indexes': d => { let e = '0'; for (let i = 0; i < d; i++) e = `a[g(${e})]`; return [`x = ${e};`]; },
 };
-const source = (form: string, depth: number) => { const [statement, extra] = forms[form](depth); return file(statement, extra); };
+const source = (form: string, depth: number, legacy = false) => { const [statement, extra] = forms[form](depth); return file(statement, extra, legacy); };
 
 // The deepest nesting the 3.1.0 build (213f583) parses through the document builder on Node.js 26.12.0 with the
 // default stack, the highest of a fresh process, a process warmed with the same form and a process that built other
@@ -96,7 +101,7 @@ const VALID_FORMS = new Set(['parentheses', 'indexes', 'calls', 'record literals
 // an empirical floor of 3.1.0's share of it, less 3% for differences between Node.js releases: on Node.js 22 it reaches
 // about 0.91 of the 2.2 depth (a floor of 0.86), and the extra rule call per level that this test guards against cost about 14%.
 const ELSE_SHARE_FLOOR = 290 / 327 * 0.97;
-const nestedElse = (depth: number) => file(`${'if (x == 0) { x = 1; } else { '.repeat(depth)}x = 2;${' }'.repeat(depth)}`);
+const nestedElse = (depth: number, legacy = false) => file(`${'if (x == 0) { x = 1; } else { '.repeat(depth)}x = 2;${' }'.repeat(depth)}`, '', legacy);
 const elseIfChain = (depth: number) => file(`${'if (x == 0) { x = 1; } else '.repeat(depth)}{ x = 2; }`);
 const ELSE_NESTING = 40;
 test('SIF-G01 nested else { if … } and an else if chain parse and validate, with the same statement identities (review F1)', async () => {
@@ -184,13 +189,13 @@ test('WP2-D05 (a) nesting beyond the limit stops only its statement, fast, with 
 });
 
 test('WP2-D05 (a) unclosed brackets through record literals fail fast (review N3); the statement extends to its first mismatched bracket', async () => {
-    const started = performance.now(), doc = await built(current(), file(`r = ${'f(record R { v = '.repeat(1200)}`));
+    const started = performance.now(), doc = await built(current(), file(`r = ${'f({ v = '.repeat(1200)}`));
     assert.ok(performance.now() - started < 1000, 'within 1 s');
     const found = errors(doc);
     assert.equal(found[0].code, 'SW2013');
     assert.equal(found[0].message, `${BRACKET_NESTING_MESSAGE}; this statement is not parsed. Split the expression into local variables.`);
     // The 201st open bracket is the ( of the 101st f(.
-    assert.deepEqual([found[0].range.start.line, found[0].range.start.character], [13, 6 + 4 + 100 * 'f(record R { v = '.length + 1]);
+    assert.deepEqual([found[0].range.start.line, found[0].range.start.character], [13, 6 + 4 + 100 * 'f({ v = '.length + 1]);
     // The open ( and { pair up with the brackets of the members that follow, so the statement only ends at the ; of
     // component Demo: D;, where a ( is innermost. The members before run survive; later and the closing } of D are
     // part of the dropped statement, so Demo becomes a member of D. The package After survives.
@@ -294,7 +299,7 @@ test('WP2-D05, SIF-G01 valid nesting parses at least as deep as under the kept 2
     guardParserStack(kept.parser.LangiumParser);
     const shared = current();
     // Each form, and the nested else { if … } of SIF-G01 (review F1), whose 3.0 else if chain must go as deep.
-    const texts: Record<string, (depth: number) => string> = { ...Object.fromEntries(Object.keys(forms).map(form => [form, (depth: number) => source(form, depth)])), 'nested else { if … }': nestedElse };
+    const texts: Record<string, (depth: number, legacy?: boolean) => string> = { ...Object.fromEntries(Object.keys(forms).map(form => [form, (depth: number, legacy?: boolean) => source(form, depth, legacy)])), 'nested else { if … }': nestedElse };
     // What parses at that depth also validates: no errors, and both else spellings name every statement alike.
     const validated = async (text: string, form: string) => {
         const doc = await built(shared, text);
@@ -303,7 +308,7 @@ test('WP2-D05, SIF-G01 valid nesting parses at least as deep as under the kept 2
         return AstUtils.streamAst(doc.parseResult.value).filter(n => n.$containerProperty === 'statements').map(n => statementIdentity(n)!).toArray();
     };
     for (const [form, text] of Object.entries(texts)) {
-        const parses = async (s: Shared, depth: number, of = text) => { const doc = await built(s, of(depth), false, s === shared ? '.swaml' : kept.LanguageMetaData.fileExtensions[0]); return syntaxErrors(doc) === 0; };
+        const parses = async (s: Shared, depth: number, of = text) => { const doc = await built(s, of(depth, s !== shared), false, s === shared ? '.swaml' : kept.LanguageMetaData.fileExtensions[0]); return syntaxErrors(doc) === 0; };
         let low = 10, high = 400;
         while (high - low > 1) {
             const mid = (low + high) >> 1;

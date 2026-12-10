@@ -9,7 +9,7 @@ const indexExpressions = (n: a.ReferenceExpression | a.Assign): a.Expression[] =
  *
  * The analysis follows the statements of one activation in execution order. A value carries the component
  * attributes it was derived from, split into fresh reads and reads made before a later suspension (stale).
- * Suspension (wait, receive, an interrupt handler's entry, a request or a call to a suspending operation)
+ * Suspension (wait, receive, a request or a call to a suspending operation)
  * turns every fresh derivation held in locals, pending operands and enclosing conditions stale. Conditions
  * guard what they enclose, and an `if` whose branch returns or fails guards the rest of its block.
  *
@@ -152,8 +152,6 @@ class Analysis {
     returned?: Value;
     /** The writes of an operation being summarised; undefined when its own writes are checked directly. */
     private readonly records?: Map<string, { value: Value, guards: Value[], targets: Set<string> }>;
-    /** Flows at each suspension inside the protected bodies of the enclosing interrupt regions. */
-    private readonly collectors: Flow[][] = [];
     /** Flows at each exit; or to S; run by the looks of the enclosing states (SIF-R09). */
     private readonly leaves: { flow: Flow; node: a.Exit | a.Jump }[][] = [];
     /**
@@ -171,8 +169,6 @@ class Analysis {
     private suspend(flow: Flow): void {
         this.suspensions++;
         flow.suspend();
-        for (const c of this.collectors)
-            c.push(flow.copy());
     }
     private write(node: AstNode, value: Value, guards: readonly Value[], targets: Iterable<string> = ['']): void {
         if (this.records) {
@@ -471,7 +467,7 @@ class Analysis {
             // What follows the state runs only after a leave: the flows at the leaves (aged by the suspensions of their look),
             // joined, with the join of their conditions, go through on exit. The conditions of the exit; leaves (a jump goes
             // on at its target, not here), aged by a suspension in on exit, then guard the on entry of a state written next.
-            // A state that is never left by a statement here (a named step, or left by a parent) goes on as looked.
+            // A state that is never left by a statement here (one with nothing to look at, or left by a parent) goes on as looked.
             const extra = (l: Flow) => l.guards.slice(depth), joined = (gs: Value[]) => gs.reduce<Value | undefined>((x, g) => x ? join(x, g) : g, undefined);
             const flows = leaves.length ? leaves.map(l => l.flow) : [looked.copy()];
             const left = flows.slice(1).reduce((x, y) => { x.merge(y); return x; }, flows[0].copy());
@@ -500,27 +496,6 @@ class Analysis {
             const result = outcomes[0] ?? flow;
             outcomes.slice(1).forEach(o => result.merge(o));
             return result;
-        }
-        else if (a.isInterruptible(s)) {
-            // The handler runs when input arrives while the protected body is suspended: its entry state is
-            // the join over every suspension in the body.
-            const collected: Flow[] = [];
-            this.collectors.push(collected);
-            let protectedEnd: Flow;
-            try {
-                protectedEnd = this.block(s.body, flow.copy());
-            }
-            finally {
-                this.collectors.pop();
-            }
-            const handler = flow.copy();
-            if (collected.length)
-                collected.forEach(c => handler.merge(c));
-            handler.suspend();
-            s.bindings.forEach(n => handler.locals.set(n, none()));
-            const handled = this.block(s.handler, handler);
-            protectedEnd.merge(handled);
-            return protectedEnd;
         }
         return flow;
     }

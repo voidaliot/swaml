@@ -48,7 +48,7 @@ test('F09 enum head and literal have exact separate targets despite repeated nam
 });
 
 test('F10 a package connection end renames with the imported port definition it reaches',async()=>{
-    const library='package Library{port def P{provides event ping();}component def A{port link:P;operation go(){publish link.ping();}schedule{on start go();}}component def B{reversed port link:P;operation take(){}schedule{on receive link.ping() take();}}}';
+    const library='package Library{port def P{provides event ping();}component def A{port link:P;operation go(){send link.ping();}schedule{on start go();}}component def B{reversed port link:P;operation take(){}schedule{on receive link.ping() take();}}}';
     const application='package Test{import Library;component first:A;component second:B;connect route(first.link,second.link);}';
     const r=await workspace([library,application]);
     assert.deepEqual(r.docs.flatMap(d=>d.diagnostics?.filter(x=>x.severity===1)??[]),[]);

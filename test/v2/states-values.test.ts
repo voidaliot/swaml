@@ -94,7 +94,7 @@ test('SIF-R07 wakes are writes, not changes: an equal value written by another a
         if (x > 5) exit;
         on receive in.k() exit;
       }
-    }`, 'publish bench.out.go(); wait 1ms; publish bench.out.go(); wait 1ms; assert m.y == 3;');
+    }`, 'send bench.out.go(); wait 1ms; send bench.out.go(); wait 1ms; assert m.y == 3;');
     pass(r, 'equal writes');
     assert.deepEqual(wakes(r).map(w => [w.ms, w.cause, w.attributes]), [[0, 'write', ['x']], [1, 'write', ['x']]]);
 });
@@ -107,7 +107,7 @@ test('SIF-R07 the read set holds the statements standing in the state, not its e
         on receive in.k() { if (x > 5) exit; }
         n = n + 1;
       }
-    }`, 'publish bench.out.go(); wait 1ms; assert m.n == 1;', 'x = 9;');
+    }`, 'send bench.out.go(); wait 1ms; assert m.n == 1;', 'x = 9;');
     pass(r, 'no wake');
     assert.deepEqual(wakes(r), []);
 });
@@ -122,7 +122,7 @@ test('SIF-R07 a parent\'s statements belong to the read set of the states inside
         }
       }
       state done { on entry { n = 1; } }
-    }`, 'publish bench.out.go(); wait 1ms; assert m.n == 1 and m.y == 1;', 'x = 9;');
+    }`, 'send bench.out.go(); wait 1ms; assert m.n == 1 and m.y == 1;', 'x = 9;');
     pass(r, 'parent condition');
     const other = await one(`run() {
       state s {
@@ -130,7 +130,7 @@ test('SIF-R07 a parent\'s statements belong to the read set of the states inside
         n = n + 1;
         on receive in.k() exit;
       }
-    }`, 'publish bench.out.go(); wait 1ms; assert m.n == 1;', 'x = 9;');
+    }`, 'send bench.out.go(); wait 1ms; assert m.n == 1;', 'x = 9;');
     pass(other, 'x is not read');
 });
 
@@ -156,7 +156,7 @@ test('SIF-R05 step 3 the message picked when the wait begins is taken at its end
       state s {
         y = y + 1;
         if (x > 5) exit;
-        on receive in.k() { wait 5ms; publish out.m(1); }
+        on receive in.k() { wait 5ms; send out.m(1); }
         on receive back.m(v) { z = z + v; }
       }
     }
@@ -169,9 +169,9 @@ test('SIF-R05 step 3 the message picked when the wait begins is taken at its end
   connect (m.out, m.back);
   associate bench to 'T';
   test 'T' of m {
-    publish bench.out.k();
+    send bench.out.k();
     wait 2ms;
-    publish bench.out.go();
+    send bench.out.go();
     wait 10ms;
     assert m.y == 3 and m.z == 1;
   }
@@ -203,7 +203,7 @@ test('SIF-R07 a pending wake records the cause of the first write that made it p
         if (x > 50) exit;
         on receive in.k() { wait 5ms; }
       }
-    }`, 'publish bench.out.k(); wait 1ms; publish bench.out.go(); wait 1ms; publish bench.out.go(); wait 10ms;', 'x = x + 1;');
+    }`, 'send bench.out.k(); wait 1ms; send bench.out.go(); wait 1ms; send bench.out.go(); wait 10ms;', 'x = x + 1;');
     const w = wakes(r);
     assert.equal(w.length, 1, JSON.stringify(w));
     assert.equal(w[0].pending, true);
@@ -219,7 +219,7 @@ test('SIF-R08 a write to a local of the look causes no re-look; a timer that ran
         on receive in.m(v) { t = v; }
         on receive in.k() exit;
       }
-    }`, 'publish bench.out.m(4); wait 1ms; assert m.y == 2;');
+    }`, 'send bench.out.m(4); wait 1ms; assert m.y == 2;');
     pass(look, 'no re-look for a look local');
     assert.deepEqual(wakes(look), []);
     const timer = await one(`run() {
@@ -229,7 +229,7 @@ test('SIF-R08 a write to a local of the look causes no re-look; a timer that ran
         after 10ms { x = x + 1; }
         on receive in.k() exit;
       }
-    }`, 'publish bench.out.m(1); wait 40ms; assert m.y == 2 and m.x == 1;');
+    }`, 'send bench.out.m(1); wait 40ms; assert m.y == 2 and m.x == 1;');
     pass(timer, 're-look without the timer, then a timer look');
 });
 
@@ -253,7 +253,7 @@ test('SIF-R08 only a statement written before the line looks again: a statement 
         y = y + n;
         on receive in.k() exit;
       }
-    }`, 'publish bench.out.m(4); wait 1ms; assert m.y == 4;');
+    }`, 'send bench.out.m(4); wait 1ms; assert m.y == 4;');
     pass(r, 'statement after the line');
     assert.deepEqual(wakes(r), []);
     // A local of the flow counts as a name the machine reads; a local of the line's block or of the look does not.
@@ -265,7 +265,7 @@ test('SIF-R08 only a statement written before the line looks again: a statement 
         on receive in.m(v) { var t: uint = v; seen = t; copy = t; }
       }
       y = seen;
-    }`, 'publish bench.out.m(2); wait 1ms; assert m.y == 2;');
+    }`, 'send bench.out.m(2); wait 1ms; assert m.y == 2;');
     pass(local, 'flow local');
     assert.deepEqual(wakes(local).map(w => w.names), [['seen']]);
 });
@@ -300,16 +300,16 @@ test('a zero-time loop through while (true) ends at the step limit; the same loo
       while (true) {
         state a { if (ready) exit; }
       }
-    }`, 'publish bench.out.k(); wait 1ms;', 'n = 1;');
+    }`, 'send bench.out.k(); wait 1ms;', 'n = 1;');
     assert.deepEqual([r.result, r.reason], ['inconclusive', 'limit']);
     assert.equal(trace(r).find(e => e.kind === 'violation')!.message, 'StepLimit: the run reached maxSteps = 200000 at 0ns; activations that ran at this instant: m.run (state a), Unit::T.');
     const bounded = await one(`run() {
       state z { on receive in.k() { ready = true; exit; } }
-      while (true, 3 times) {
+      while (true, 3) {
         state a { if (ready) exit; }
       }
       y = 1;
-    }`, 'publish bench.out.k(); wait 1ms; assert m.y == 1;', 'n = 1;');
+    }`, 'send bench.out.k(); wait 1ms; assert m.y == 1;', 'n = 1;');
     pass(bounded, 'bounded loop');
 });
 
@@ -322,7 +322,7 @@ test('a cycle of states that leave each other is not an error: a state in while 
           exit;
         }
       }
-    }`, 'publish bench.out.k(); wait 95ms; assert m.n == 10;');
+    }`, 'send bench.out.k(); wait 95ms; assert m.n == 10;');
     pass(r, 'blink');
 });
 

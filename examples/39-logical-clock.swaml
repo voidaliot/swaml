@@ -75,7 +75,7 @@ package ReceptionAge {
     var age: uint = fast.ageNs();
     assert age == 50000000 and now() == 50000000;
     wait 10ms;
-    publish gateway.toFast.frame(1);
+    send gateway.toFast.frame(1);
     wait 90ms;
     assert fast.frames == 1 and fast.lastRxNs == 60000000 and not fast.timedOutByClock;
     wait 10ms;

@@ -17,7 +17,7 @@ const keywords = JSON.parse(readFileSync(new URL('spec/keywords.json', root), 'u
 const word = (keyword: string) => new RegExp(`(^|[^A-Za-z_'"])${keyword}($|[^A-Za-z0-9_'"])`);
 
 test('every keyword has its own plain summary', () => {
-    assert.equal(keywords.length, 87);
+    assert.equal(keywords.length, 80);
     const seen = new Map<string, string>();
     for (const entry of keywords) {
         const summary = entry.summary ?? '';
@@ -55,7 +55,7 @@ test('every keyword example is used and valid', () => {
         const byKeyword = new Map<string, string[]>();
         for (const d of report.diagnostics) {
             const keyword = [...files].find(([file]) => fileURLToPath(d.uri).toLowerCase() === file.toLowerCase())?.[1] ?? d.uri;
-            byKeyword.set(keyword, [...byKeyword.get(keyword) ?? [], `${d.severity === 1 ? 'error' : 'warning'} ${d.code}: ${d.message}`]);
+            byKeyword.set(keyword, [...byKeyword.get(keyword) ?? [], `${d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'information'} ${d.code}: ${d.message}`]);
         }
         for (const entry of keywords)
             assert.deepEqual(byKeyword.get(entry.keyword) ?? [], (help[entry.keyword].warnings ?? []).map(code => byKeyword.get(entry.keyword)?.find(m => m.startsWith(`warning ${code}:`)) ?? `warning ${code}`), `${entry.keyword} example`);

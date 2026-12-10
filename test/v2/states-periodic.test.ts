@@ -201,7 +201,7 @@ test('SIF-R15 input between releases stays queued, also before the first release
         on receive in.m(v) { x = x * 10 + v; }
         on receive in.n() { y = y + 1; }
       }
-    }`, 'publish bench.out.m(1); publish bench.out.n(); publish bench.out.m(2); wait 45ms; assert m.x == 12 and m.y == 1;');
+    }`, 'send bench.out.m(1); send bench.out.n(); send bench.out.m(2); wait 45ms; assert m.x == 12 and m.y == 1;');
     pass(r, 'one per release');
     // The arrival look at 10 ms has no message; the releases at 20, 30 and 40 ms take m(1), n() and m(2).
     assert.deepEqual(writes(r, 'm.x'), ['20ms 1', '40ms 12']);
@@ -331,15 +331,26 @@ test('SIF-R17 a periodic machine that failed discards its input (inactiveOwner),
     }
 });
 
-test('SIF-R16 a named step counts for the bound within one release: a pulse in while (true) runs once per release (review 4 P5)', async () => {
+test('SIF-R16 a state that exits at once counts for the bound within one release: a pulse in while (true) runs once per release (review 4 P5)', async () => {
     const r = await one(`step() {
       while (true) {
-        state pulse { on entry { x = x + 1; } }
+        state pulse { on entry { x = x + 1; } exit; }
       }
     }`, 'wait 45ms; assert m.x == 5;');
     pass(r, 'one pulse per release');
     assert.ok(!trace(r).some(e => e.kind === 'violation'));
     assert.deepEqual(states(r, 'm.step').slice(0, 3), ['10ms state pulse', '10ms state pulse held', '20ms state pulse held']);
+});
+
+test('SIF-R16 (0.4, issue #77) a state with nothing to look at in while (true) rests after its first entry: the releases after it only look', async () => {
+    const r = await one(`step() {
+      while (true) {
+        state pulse { on entry { x = x + 1; } }
+      }
+    }`, 'wait 45ms; assert m.x == 1;');
+    pass(r, 'one entry, then rest');
+    assert.ok(!trace(r).some(e => e.kind === 'violation'));
+    assert.deepEqual(states(r, 'm.step'), ['10ms state pulse']);
 });
 
 test('SIF-R17 after a periodic end machines has no state until the next release reaches one (kills review 4 R5)', async () => {

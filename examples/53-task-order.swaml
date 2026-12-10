@@ -97,8 +97,8 @@ package TaskOrder {
   test 'The interrupt stores the edge and flags it' of app {
     /** smooth at 10 ms copies the edge stored at 5 ms. */
     wait 5ms;
-    publish sensor.a.edge(8);
-    publish sensor.b.edge(6);
+    send sensor.a.edge(8);
+    send sensor.b.edge(6);
     wait 10ms;
     assert app.left.raw == 8 and app.left.flagged == 1 and app.left.filtered == 8;
     assert app.right.filtered == 6;

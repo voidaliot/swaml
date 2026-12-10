@@ -1,7 +1,7 @@
 package Commerce {
   import Swaml::Qos;
   port def Catalog {
-    provides idempotent operation get(key: int) returns real;
+    provides operation get(key: int) returns real;
     provides event changed(key: int);
   }
   component def Store {
@@ -12,10 +12,10 @@ package Commerce {
       return value;
     }
     operation announce() {
-      publish api.changed(1);
+      send api.changed(1);
     }
     schedule {
-      on call api.get(k) get(k);
+      on receive api.get(k) get(k);
       on start announce();
     }
   }

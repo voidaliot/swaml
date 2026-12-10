@@ -74,7 +74,7 @@ test('simultaneous events keep phase order, then the order in which they were sc
     attribute n: int = 0;
     operation tick() {
       n = n + 1;
-      publish feed.ev(n);
+      send feed.ev(n);
     }
     schedule {
       on every 1ms tick();
@@ -85,7 +85,7 @@ test('simultaneous events keep phase order, then the order in which they were sc
     attribute last: int = 0;
     attribute missed: int = 0;
     operation listen() {
-      while (true, 3 times) {
+      while (true, 3) {
         on receive feed.ev(v) {
           last = v;
         } or after 1ms {

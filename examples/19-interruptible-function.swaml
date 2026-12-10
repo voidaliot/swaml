@@ -6,7 +6,7 @@ package Interrupts {
     port output: Messages;
     operation emit() {
       wait 2ms;
-      publish output.message(5);
+      send output.message(5);
     }
     schedule {
       on start emit();
@@ -16,11 +16,15 @@ package Interrupts {
     reversed port input: Messages;
     attribute last: int = 0;
     operation work() {
-      interruptible {
-        wait 8ms;
-        last = 99;
-      } on receive input.message(value) {
-        last = value;
+      state Region1 {
+        on receive input.message(value) {
+          last = value;
+          exit;
+        }
+        after 8ms {
+          last = 99;
+          exit;
+        }
       }
     }
     schedule {

@@ -23,9 +23,9 @@ const wrap = (body: string) => `package Test {
   }
   component Demo: D;
 }`;
-const statuses = '[record Status { confirmed = false; occurrences = 0; }, record Status { confirmed = false; occurrences = 0; }, record Status { confirmed = false; occurrences = 0; }]';
-const log = (tag: string) => `record Log { statuses = ${statuses}; tag = "${tag}"; }`;
-const fleet = `record Fleet { logs = [${log('a')}, ${log('b')}]; count = 0; }`;
+const statuses = '[{ confirmed = false; occurrences = 0; }, { confirmed = false; occurrences = 0; }, { confirmed = false; occurrences = 0; }]';
+const log = (tag: string) => `{ statuses = ${statuses}; tag = "${tag}"; }`;
+const fleet = `{ logs = [${log('a')}, ${log('b')}]; count = 0; }`;
 const errors = async (source: string) => (await parse(source)).errors.map(e => [e.code, e.message]);
 const writes = (trace: { kind: string }[]) => trace.filter(t => t.kind === 'write') as unknown as { subject: string; scope: string; value: unknown; place?: string; source?: string }[];
 
@@ -94,7 +94,7 @@ const typing = (line: string) => `package Test {
   datatype S { n: int; xs: int[2]; }
   component def D {
     attribute a: int[3] = [1, 2, 3];
-    attribute r: S = record S { n = 1; xs = [1, 2]; };
+    attribute r: S = { n = 1; xs = [1, 2]; };
     attribute out1: int = 0;
     operation run() {
       out1 = 1;
@@ -139,7 +139,7 @@ test('WP1-G03 an incomplete indexed test path keeps the rest of its package', as
 
 test('WP1-S05 WP1-D01 WP1-S01 place roots: mutable locals, out parameters and non-const attributes only', async () => {
     const body = (statement: string) => wrap(`port p: Ping; component kid: Kid; attribute xs: Status[3] = ${statuses}; const attribute limits: int[2] = [1, 2];
-      operation emit() { publish p.ping(); }
+      operation emit() { send p.ping(); }
       operation f(v: Status[3], out o: Status[3]) { o = v; ${statement} } schedule { on start emit(); }`).replace('package Test {', 'package Test { port def Ping { provides event ping(); } component def Kid { attribute n: int = 0; }').replace('component Demo: D;', 'component Demo: D; component sink { reversed port p: Ping; operation take() { } schedule { on receive p.ping() take(); } } connect (Demo.p, sink.p);');
     await valid(body('xs[0].confirmed = true; o[1].occurrences = 2; var local: Status[3] = v; local[2].confirmed = true;'));
     for (const [statement, message] of [
@@ -238,7 +238,7 @@ const twins = (statements: string, kind = 'test', associate = 'associate backend
   port def Alerts { provides event raised(id: int); }
   component def Twin {
     attribute link: bool = false;
-    attribute snapshot: Snapshot = record Snapshot { speed = 0; ids = [0, 0]; };
+    attribute snapshot: Snapshot = { speed = 0; ids = [0, 0]; };
     operation join(id: int) { link = true; snapshot.ids[1] = id; }
     operation currentView() returns Snapshot { return snapshot; }
     operation slow() { wait 1ms; }
@@ -372,8 +372,8 @@ test('values are copies: a read yields a copy and a place write never aliases (W
 
 test('concurrent activations read selectors from their dispatch snapshot and cannot write places (WP1-S05, WP1-R04)', async () => {
     const r = await run(`package Test { datatype Status { confirmed: bool; occurrences: int; } port def P { provides event value(v: int); }
-      component def Source { attribute statuses: Status[2] = [record Status { confirmed = false; occurrences = 1; }, record Status { confirmed = false; occurrences = 2; }]; port p: P;
-        operation watch() { wait 5ms; publish p.value(statuses[1].occurrences); }
+      component def Source { attribute statuses: Status[2] = [{ confirmed = false; occurrences = 1; }, { confirmed = false; occurrences = 2; }]; port p: P;
+        operation watch() { wait 5ms; send p.value(statuses[1].occurrences); }
         operation change() { wait 1ms; statuses[1].occurrences = 70; }
         schedule { on start watch() concurrent; on start change(); } }
       component def Sink { reversed port p: P; attribute n: int = 0; operation take(v: int) { n = v; } schedule { on receive p.value(v) take(v); } }
@@ -388,7 +388,7 @@ test('case scripts assign places rooted in their own locals and on call out bind
   datatype Reading { value: int; flags: bool[2]; }
   port def Probe { provides operation sample(out r: Reading); }
   component def Unit { port probe: Probe reversed; attribute last: int = 0;
-    operation poll() { var r: Reading = record Reading { value = 0; flags = [false, false]; }; probe.sample(r); last = r.value + (if1(r.flags[1])); }
+    operation poll() { var r: Reading = { value = 0; flags = [false, false]; }; probe.sample(r); last = r.value + (if1(r.flags[1])); }
     operation if1(b: bool) returns int { if (b) { return 100; } return 0; }
     schedule { on start poll(); } }
   component def Sensor { port probe: Probe; }
@@ -396,9 +396,9 @@ test('case scripts assign places rooted in their own locals and on call out bind
   component sensor: Sensor;
   connect (unit.probe, sensor.probe);
   test Sampled of unit {
-    var readings: Reading[2] = [record Reading { value = 1; flags = [false, false]; }, record Reading { value = 2; flags = [false, false]; }];
+    var readings: Reading[2] = [{ value = 1; flags = [false, false]; }, { value = 2; flags = [false, false]; }];
     readings[1].flags[1] = true;
-    on call sensor.probe.sample(r) { r = readings[0]; r.value = readings[1].value + 40; r.flags[1] = readings[1].flags[1]; }
+    on receive sensor.probe.sample(r) { r = readings[0]; r.value = readings[1].value + 40; r.flags[1] = readings[1].flags[1]; }
     wait 1ms;
     assert unit.last == 142;
   }
@@ -429,14 +429,14 @@ test('an unassigned out value read through a field is the runtime failure Type, 
   datatype Reading { value: int; flags: bool[2]; }
   port def Probe { provides operation sample(out r: Reading); }
   component def Unit { reversed port probe: Probe; attribute last: int = 0;
-    operation poll() { var r: Reading = record Reading { value = 0; flags = [false, false]; }; probe.sample(r); last = r.value; }
+    operation poll() { var r: Reading = { value = 0; flags = [false, false]; }; probe.sample(r); last = r.value; }
     schedule { on start poll(); } }
   component def Sensor { port probe: Probe; }
   component unit: Unit;
   component sensor: Sensor;
   connect (unit.probe, sensor.probe);
   test Unanswered of unit {
-    on call sensor.probe.sample(r) { }
+    on receive sensor.probe.sample(r) { }
     wait 1ms;
     assert unit.last == 0;
   }
@@ -452,11 +452,13 @@ test('an unassigned out value read through a field is the runtime failure Type, 
 // ---------------------------------------------------------------- tools
 
 test('WP1-M03 the formatter prints places and selectors without spaces inside the path', async () => {
-    const services = createSwamlServices(EmptyFileSystem), source = `package Test { datatype S { f: int; } component def D { attribute a : S [ 2 ] = [ record S { f = 1; }, record S { f = 2; } ] ; operation f ( ) { var i : int = 0 ; a [ i ] . f = a [ 1 ] . f + 1 ; a [ 0 ] = a [ i ] ; } } }`;
+    const services = createSwamlServices(EmptyFileSystem), source = `package Test { datatype S { f: int; } component def D { attribute a : S [ 2 ] = [ { f = 1; }, { f = 2; } ] ; operation f ( ) { var i : int = 0 ; a [ i ] . f = a [ 1 ] . f + 1 ; a [ 0 ] = a [ i ] ; } } }`;
     const doc = await parseHelper<a.Model>(services.Swaml)(source);
     const formatted = formatDocument(doc);
     assert.ok(formatted.includes('a[i].f = a[1].f + 1;'), formatted);
     assert.ok(formatted.includes('a[0] = a[i];'), formatted);
+    // A value in braces attaches to the bracket that opens its array (0.4, review C-1).
+    assert.ok(formatted.includes('attribute a: S[2] = [{'), formatted);
     const again = await parseHelper<a.Model>(services.Swaml)(formatted);
     assert.equal(formatDocument(again), formatted);
 });
@@ -502,7 +504,7 @@ test('WP1-D04 WP1-D06 messages name the failing segment and print literal indexe
 });
 
 test('WP1-R04 a read takes its root first, then evaluates and applies each selector in turn; a place reads its root last (review F4)', async () => {
-    const r = await run(wrap(`attribute a: int[3] = [1, 2, 3]; attribute ss: Status[2] = [record Status { confirmed = false; occurrences = 1; }, record Status { confirmed = false; occurrences = 2; }];
+    const r = await run(wrap(`attribute a: int[3] = [1, 2, 3]; attribute ss: Status[2] = [{ confirmed = false; occurrences = 1; }, { confirmed = false; occurrences = 2; }];
       attribute read1: int = 0; attribute read2: int = 0;
       operation reset() returns int { a = [10, 20, 30]; return 0; }
       operation bump() returns int { ss[0].occurrences = 50; return 0; }

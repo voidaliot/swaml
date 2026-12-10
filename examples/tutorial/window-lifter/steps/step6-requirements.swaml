@@ -129,7 +129,7 @@ package WindowLifter {
       }
     }
     operation report() {
-      publish bus.windowStatus(position.counts, reversals > 0);
+      send bus.windowStatus(position.counts, reversals > 0);
     }
     schedule {
       on every 10ms control() deadline 2ms;
@@ -233,9 +233,9 @@ package WindowLifter {
   }
   use case 'Close with one touch' of ecu {
     /** The driver taps auto-up and lets go; the body controller sees the glass moving without a pinch. */
-    publish driver.switch.pressed(Command.autoUp);
+    send driver.switch.pressed(Command.autoUp);
     wait 50ms;
-    publish driver.switch.pressed(Command.none);
+    send driver.switch.pressed(Command.none);
     on receive body.bus.windowStatus(position, pinched) {
       assert position < 400 and not pinched;
     } or after 200ms {
@@ -244,9 +244,9 @@ package WindowLifter {
   }
   use case 'Close manually' of ecu {
     /** The driver holds up for 300 ms; the glass moves while the switch is held. */
-    publish driver.switch.pressed(Command.up);
+    send driver.switch.pressed(Command.up);
     wait 300ms;
-    publish driver.switch.pressed(Command.none);
+    send driver.switch.pressed(Command.none);
     on receive body.bus.windowStatus(position, pinched) {
       assert position < 400;
     } or after 200ms {
@@ -254,27 +254,27 @@ package WindowLifter {
     }
   }
   test 'Auto-up closes fully' of ecu {
-    publish driver.switch.pressed(Command.autoUp);
+    send driver.switch.pressed(Command.autoUp);
     wait 30ms;
-    publish driver.switch.pressed(Command.none);
+    send driver.switch.pressed(Command.none);
     wait 1200ms;
     assert window.position == 0 and ecu.controller.reversals == 0;
   }
   test 'Pinch reverses within 100 ms' of ecu {
     /** A hand at 200 counts stalls the glass; the PWM turns negative within 100 ms of the stall. */
     send passenger.hand.at(200);
-    publish driver.switch.pressed(Command.autoUp);
+    send driver.switch.pressed(Command.autoUp);
     wait 30ms;
-    publish driver.switch.pressed(Command.none);
+    send driver.switch.pressed(Command.none);
     wait 485ms;
     assert window.position == 200 and ecu.controller.reversals == 0;
     wait 100ms;
     assert window.position > 200 and ecu.controller.reversals == 1;
   }
   test 'Manual closing stops on release' of ecu {
-    publish driver.switch.pressed(Command.up);
+    send driver.switch.pressed(Command.up);
     wait 200ms;
-    publish driver.switch.pressed(Command.none);
+    send driver.switch.pressed(Command.none);
     wait 50ms;
     var stopped: uint = window.position;
     wait 100ms;

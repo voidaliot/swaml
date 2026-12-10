@@ -7,7 +7,7 @@ package SubjectCalls {
     operation advance() returns int {
       count = count + 1;
       wait 1ns;
-      publish status.changed(count);
+      send status.changed(count);
       return count;
     }
   }

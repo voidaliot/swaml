@@ -4,14 +4,14 @@ package AssociatedIntegration {
   component def Source {
     port output: Values;
     attribute sent: bool = false;
-    operation emit() { sent = true; publish output.value(0); }
+    operation emit() { sent = true; send output.value(0); }
     schedule { on start emit(); }
   }
   component def Cell {
     reversed port input: Values;
     optional port output: Values;
     attribute last: int = -1;
-    operation accept(n: int) { last = n + 1; publish output.value(last); }
+    operation accept(n: int) { last = n + 1; send output.value(last); }
     schedule { on receive input.value(n) accept(n); }
   }
   component source: Source;

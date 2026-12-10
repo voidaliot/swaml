@@ -25,7 +25,7 @@ package LinMasterGating {
     reversed port bus: LinBus;
     reversed port mode: ModeState;
     port frames: SwitchFrames;
-    attribute response: LinResponse = record LinResponse {
+    attribute response: LinResponse = {
       switches = 0;
       alive = 256;
     };
@@ -45,7 +45,7 @@ package LinMasterGating {
         if (received and response.alive != lastAlive) {
           missed = 0;
           lastAlive = response.alive;
-          publish frames.frame(response.switches);
+          send frames.frame(response.switches);
         } else {
           missed = missed + 1;
         }
@@ -53,7 +53,7 @@ package LinMasterGating {
       received = false;
       headers = headers + 1;
       lastSlotNs = now();
-      publish bus.header(16);
+      send bus.header(16);
     }
     operation checkpoint() {
       /** The alive supervision checkpoint of the slot, awake or asleep. */
@@ -88,7 +88,7 @@ package LinMasterGating {
   test 'Headers every slot while awake' of lin {
     /** Slots at 20, 40 and 60 ms; the response to the first header is published at the second slot. */
     wait 25ms;
-    publish slave.bus.response(record LinResponse { switches = 5; alive = 1; });
+    send slave.bus.response({ switches = 5; alive = 1; });
     wait 40ms;
     assert lin.headers == 3 and lin.checkpoints == 3 and lin.lastSlotNs == 60000000;
     assert lin.lastAlive == 1 and lin.missed == 1;
@@ -103,11 +103,11 @@ package LinMasterGating {
   test 'Responses while asleep are dropped' of lin {
     /** A response at 25 ms is evaluated at 40 ms. The response at 50 ms arrives while asleep and is discarded, so after waking at 70 ms the slot at 80 ms counts a missed response instead of publishing a stale one. */
     wait 25ms;
-    publish slave.bus.response(record LinResponse { switches = 5; alive = 1; });
+    send slave.bus.response({ switches = 5; alive = 1; });
     wait 20ms;
     send ecu.mode.current(PowerMode.sleep);
     wait 5ms;
-    publish slave.bus.response(record LinResponse { switches = 9; alive = 2; });
+    send slave.bus.response({ switches = 9; alive = 2; });
     wait 20ms;
     send ecu.mode.current(PowerMode.run);
     wait 15ms;

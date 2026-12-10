@@ -16,6 +16,7 @@ package States {
         after 3ms exit;
       }
       state Done {
+        exit;
       }
     }
     schedule {

@@ -1,8 +1,8 @@
-# swa.ml 3.2 keyword reference
+# swa.ml 0.4 keyword reference
 
-Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 20 contextual words remain legal names outside their positions. call appears in the on call schedule trigger and in on call branches of case scripts.
+Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 19 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
 
-[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [call](#keyword-call) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [idempotent](#keyword-idempotent) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [include](#keyword-include) · [int](#keyword-int) · [interruptible](#keyword-interruptible) · [kind](#keyword-kind) · [ms](#keyword-ms) · [name](#keyword-name) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [path](#keyword-path) · [port](#keyword-port) · [provides](#keyword-provides) · [publish](#keyword-publish) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [record](#keyword-record) · [recursive](#keyword-recursive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [times](#keyword-times) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [view](#keyword-view) · [void](#keyword-void) · [wait](#keyword-wait) · [where](#keyword-where) · [while](#keyword-while)
+[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [include](#keyword-include) · [int](#keyword-int) · [kind](#keyword-kind) · [ms](#keyword-ms) · [name](#keyword-name) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [path](#keyword-path) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [recursive](#keyword-recursive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [view](#keyword-view) · [wait](#keyword-wait) · [where](#keyword-where) · [while](#keyword-while)
 
 ## Keyword: after
 
@@ -67,14 +67,6 @@ Used in typed copied values; see its grammar contexts and normative constraints.
 **Context:** Typed copied values. **Grammar:** TypeRef. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: call
-
-Serves a provided operation as an on call schedule trigger, or answers a request at an actor port as an on call branch of a case script.
-
-**Context:** Schedule entry and successful chaining. **Grammar:** ScheduleEntry, ReceiveBranch. **Name use:** reserved.
-
-[Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: case
 
@@ -228,14 +220,6 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: idempotent
-
-Used in directed port members; see its grammar contexts and normative constraints.
-
-**Context:** Directed port members. **Grammar:** PortMember. **Name use:** reserved.
-
-[Normative rule](spec/02-communication.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: if
 
 Starts a decision: an if statement, whose else may be followed by another if (else if, SIF-G01), a whole-expression conditional (WP2-G01), or (from 3.0) the release guard of an every, receive or after schedule entry (WP7-S01).
@@ -275,14 +259,6 @@ Used in typed copied values; see its grammar contexts and normative constraints.
 **Context:** Typed copied values. **Grammar:** TypeRef. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: interruptible
-
-Used in armed interrupt and cancellation; see its grammar contexts and normative constraints.
-
-**Context:** Armed interrupt and cancellation. **Grammar:** Interruptible. **Name use:** reserved.
-
-[Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: kind
 
@@ -334,9 +310,9 @@ Used in use cases, tests and associations; see its grammar contexts and normativ
 
 ## Keyword: on
 
-Starts a schedule trigger (on start, on every, on receive, on call), an action or event line of a state (on entry, on exit, on receive), a receive statement, an on call branch of a case script or an interrupt handler, or the target of a deployment or deploy statement.
+Starts a schedule trigger (on start, on every, on receive, which serves a provided operation when its member is an operation), an action or event line of a state (on entry, on exit, on receive), a receive statement, an on receive branch of a case script, which answers a request when its member is an operation (0.4, KWR-S01), or the target of a deployment or deploy statement.
 
-**Context:** States as steps of the flow. **Grammar:** ScheduleEntry, EventLine, Receive, Interruptible, StateAction, Deployment, Placement. **Name use:** reserved.
+**Context:** States as steps of the flow. **Grammar:** ScheduleEntry, EventLine, Receive, StateAction, Deployment, Placement. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -412,14 +388,6 @@ Offers an attribute/event or implements an operation member.
 
 [Normative rule](spec/02-communication.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: publish
-
-Used in directed port members; see its grammar contexts and normative constraints.
-
-**Context:** Directed port members. **Grammar:** Send. **Name use:** reserved.
-
-[Normative rule](spec/02-communication.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: qos
 
 Used in policy-bearing connection; see its grammar contexts and normative constraints.
@@ -440,17 +408,9 @@ Used in typed copied values; see its grammar contexts and normative constraints.
 
 Used in suspending wait and receive; see its grammar contexts and normative constraints.
 
-**Context:** Suspending wait and receive. **Grammar:** ScheduleEntry, EventLine, ReceiveBranch, Interruptible. **Name use:** reserved.
+**Context:** Suspending wait and receive. **Grammar:** ScheduleEntry, EventLine, ReceiveBranch. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: record
-
-Used in typed copied values; see its grammar contexts and normative constraints.
-
-**Context:** Typed copied values. **Grammar:** RecordLiteral. **Name use:** reserved.
-
-[Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: recursive
 
@@ -494,7 +454,7 @@ Used in expression calls and copied out values; see its grammar contexts and nor
 
 ## Keyword: returns
 
-Declares the result type; omitted result is void.
+Declares the result type; an operation without returns has no result.
 
 **Context:** Operations and nested ownership. **Grammar:** PortMember, Operation. **Name use:** reserved.
 
@@ -558,7 +518,7 @@ Used in schedule entry and successful chaining; see its grammar contexts and nor
 
 ## Keyword: state
 
-Declares a state, a step of an operation's flow that runs on entry once and looks at its items each time something happens to it (chapter 3.6).
+Declares a state, a step of an operation's flow that runs on entry once, looks at its items each time something happens to it and rests until exit; or to S; leaves it (0.4, RST-S01, chapter 3.6).
 
 **Context:** States as steps of the flow. **Grammar:** StateStep, Name. **Name use:** contextual.
 
@@ -579,14 +539,6 @@ Declares a test: a package member that may name a top-level subject occurrence w
 **Context:** Use cases, tests and associations. **Grammar:** CaseKind, Name. **Name use:** contextual.
 
 [Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: times
-
-Introduces a once-evaluated uint loop limit.
-
-**Context:** Loops and copied iteration. **Grammar:** While, Until, Name. **Name use:** contextual.
-
-[Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: to
 
@@ -667,14 +619,6 @@ Used in seven library view definitions; see its grammar contexts and normative c
 **Context:** Seven library view definitions. **Grammar:** ViewDef, View, Name. **Name use:** contextual.
 
 [Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: void
-
-Used in typed copied values; see its grammar contexts and normative constraints.
-
-**Context:** Typed copied values. **Grammar:** TypeRef. **Name use:** reserved.
-
-[Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: wait
 

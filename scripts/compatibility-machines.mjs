@@ -24,7 +24,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { canonicalJson, comparedTrace, containsMachine, execute, fixtureDirectory, loader, recordedSource, root, sha256, sourceSha256, subjectsOf } from './compatibility-2-2.mjs';
+import { canonicalJson, comparedTrace, containsMachine, execute, fixtureDirectory, loader, migrator, recordedSource, root, sha256, sourceSha256, subjectsOf } from './compatibility-2-2.mjs';
 import { SETS } from './compatibility-2-2-extended.mjs';
 import { migrateSource, migrationTools } from './migrate-machines.mjs';
 
@@ -35,6 +35,12 @@ const EXTENDED_OPTIONS = { untilNs: 100000000 };
  * Gate C: the one accepted difference, by result id, with the reason. Its final store and the order of its observations
  * (which serve the two members in another order) may differ; its verdict, status, machines and per-kind counts are compared.
  */
+/**
+ * swa.ml 0.4: a migrated 2.2 machine is read as swaml migrate writes it for 0.4 (N2 of scripts/compatibility-2-2.mjs). The
+ * 2.2 machines that also hold an interruptible region are excluded and named here: 0.4 rewrites the region as states or
+ * refuses it, and gate D compares their hand-migrated sources with the 0.3.3 recording.
+ */
+const MACHINE_REGIONS = ['examples/showcase/autosar-adaptive-v2x-telemetry.swaml', 'examples/showcase/autosar-classic-door-controller.swaml'];
 const ACCEPTED = { stores: { 'ext models-wp5.json r10 input for two members queued while the machine is busy: the queue created first is served first, the 2.2 queue walk (runs) run': 'r10: input for two members queued while the machine is busy is served in delivery order (2.2 served the queue created first)' } };
 
 const normalized = (trace, map) => {
@@ -140,8 +146,8 @@ async function record() {
 }
 
 async function check() {
-    const { parse, identity } = await migrationTools(), load = await loader(), fixture = JSON.parse(readFileSync(fixtureFile, 'utf8'));
-    const rows = { missing: [], refused: [], verdict: [], stores: [], status: [], machines: [], kinds: [], order: [] }, accepted = [], seen = new Set();
+    const { parse, identity } = await migrationTools(), load = await loader(), fixture = JSON.parse(readFileSync(fixtureFile, 'utf8')), migrate04 = await migrator();
+    const rows = { missing: [], refused: [], verdict: [], stores: [], status: [], machines: [], kinds: [], order: [] }, accepted = [], seen = new Set(), regions = new Set(), skipped = new Set();
     let same = 0;
     for (const s of await subjects(parse)) {
         const migrated = migrateSource(s.text, parse, identity);
@@ -149,7 +155,14 @@ async function check() {
             rows.refused.push(`${s.kind === 'corpus' ? s.subject.model : `${s.set} ${s.model.name}`}: ${migrated.refused.join('; ')}`);
             continue;
         }
-        for await (const [id, result] of results(s, migrated.text, load)) {
+        const edition04 = await migrate04(migrated.text), label = s.kind === 'corpus' ? s.subject.model : `${s.set} ${s.model.name}`;
+        if (edition04.regions.length) {
+            regions.add(label);
+            for (const id of Object.keys(fixture.entries).filter(id => s.kind === 'corpus' ? id.endsWith(` of ${s.subject.model}`) : id.startsWith(`ext ${s.set} ${s.model.name} `)))
+                skipped.add(id);
+            continue;
+        }
+        for await (const [id, result] of results(s, s.kind === 'corpus' ? migrated.text : edition04.text, load)) {
             seen.add(id);
             const expected = fixture.entries[id], actual = summary(result, migrated.map);
             if (!expected) {
@@ -182,12 +195,14 @@ async function check() {
         }
     }
     for (const id of Object.keys(fixture.entries))
-        if (!seen.has(id))
+        if (!seen.has(id) && !skipped.has(id))
             rows.missing.push(`${id}: recorded, not run`);
+    if (JSON.stringify([...regions].sort()) !== JSON.stringify([...MACHINE_REGIONS].sort()))
+        rows.refused.push(`the machines with an interruptible region are ${JSON.stringify([...regions].sort())}, pinned ${JSON.stringify(MACHINE_REGIONS)} (MACHINE_REGIONS)`);
     const failures = Object.entries(rows).flatMap(([k, v]) => v.map(x => `${k}: ${x}`));
     const missingAccepted = Object.keys(ACCEPTED.stores).filter(id => !accepted.includes(id));
     failures.push(...missingAccepted.map(id => `accepted: ${id} no longer differs; remove it from ACCEPTED (gate C)`));
-    return { failures, report: `Gate B (2.2 machines after migration): ${same} of ${Object.keys(fixture.entries).length} results identical after mapping identities, ${accepted.length} accepted difference of store and order (r10, gate C); ${failures.length} other differences.` };
+    return { failures, report: `Gate B (2.2 machines after migration to 3.0 and 0.4): ${same} of ${Object.keys(fixture.entries).length - skipped.size} results identical after mapping identities, ${accepted.length} accepted difference of store and order (r10, gate C); ${failures.length} other differences. Excluded, machines with an interruptible region (gate D): ${skipped.size} results of ${regions.size} sources (${[...regions].sort().join(', ')}).` };
 }
 
 /**
@@ -201,7 +216,7 @@ async function check() {
  * is no scheduling step, which moves a publish before or after a state change) are pinned so.
  */
 export async function acceptedDifferences({ write = false, dir = join(root, 'test', 'fixtures', 'compatibility-2-2', 'accepted') } = {}) {
-    const tools = await migrationTools(), failures = [], now = [];
+    const tools = await migrationTools(), failures = [], now = [], migrate04 = await migrator();
     const list = JSON.parse(readFileSync(join(dir, 'accepted.json'), 'utf8')).models;
     const recorded = JSON.parse(readFileSync(join(dir, 'recorded-2.2.json'), 'utf8')).results;
     const files = readdirSync(dir).filter(f => f.endsWith('.swaml')).sort(), named = list.map(m => m.file).sort();
@@ -214,7 +229,8 @@ export async function acceptedDifferences({ write = false, dir = join(root, 'tes
     for (const old of recorded) {
         const migrated = migrateSource(readFileSync(join(dir, old.file), 'utf8'), tools.parse, tools.identity);
         const { Swaml } = createSwamlServices(EmptyFileSystem);
-        const doc = await parseHelper(Swaml)(migrated.text, { validation: true, documentUri: `file:///accepted/${old.file}` });
+        // Read as swaml migrate writes it for 0.4 (N2).
+        const doc = await parseHelper(Swaml)((await migrate04(migrated.text)).text, { validation: true, documentUri: `file:///accepted/${old.file}` });
         const r = simulate([doc.parseResult.value], old.target, { untilNs: 80e6, maxSteps: 200000 });
         now.push({ file: old.file, status: r.status, stores: r.stores, order: r.trace.filter(e => ['write', 'publish', 'discardInput'].includes(e.kind)).map(e => `${e.timeNs} ${e.kind} ${e.subject}`) });
     }

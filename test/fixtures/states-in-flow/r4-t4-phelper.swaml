@@ -9,7 +9,7 @@ package T4 {
     operation step() { state s { on entry { helper(); } x = x + 1; } }
     schedule { on every 10ms step(); }
   }
-  component def S { reversed port q: Q; operation get() returns uint { return 1; } schedule { on call q.get() get(); } }
+  component def S { reversed port q: Q; operation get() returns uint { return 1; } schedule { on receive q.get() get(); } }
   component m: M;
   component s: S;
   connect (m.q, s.q);

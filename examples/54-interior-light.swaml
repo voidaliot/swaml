@@ -61,9 +61,9 @@ package InteriorLight {
   associate body to 'Courtesy light after a key wake', 'A door opening restarts the courtesy time', 'A crash wake keeps the light on', 'Sleep ends the courtesy light at once';
   test 'Courtesy light after a key wake' of light {
     /** A door opening before the wake is dropped while asleep waits. The key wake at 1 ms lights the courtesy light until 21 ms; then the light sleeps again. */
-    publish body.toDoor.opened();
+    send body.toDoor.opened();
     wait 1ms;
-    publish body.toPower.wake(WakeReason.key);
+    send body.toPower.wake(WakeReason.key);
     wait 10ms;
     assert light.lit and light.wakes == 1;
     wait 9500us;
@@ -73,18 +73,18 @@ package InteriorLight {
   }
   test 'Sleep ends the courtesy light at once' of light {
     /** A sleep request during the courtesy time leaves courtesy at once (its sleep line), not at the end of its 20 ms. */
-    publish body.toPower.wake(WakeReason.key);
+    send body.toPower.wake(WakeReason.key);
     wait 5ms;
     assert light.lit;
-    publish body.toPower.sleep();
+    send body.toPower.sleep();
     wait 1ms;
     assert not light.lit and light.wakes == 1 and light.courtesyStarts == 1;
   }
   test 'A door opening restarts the courtesy time' of light {
     /** Key wake at 0 ms, door opened at 15 ms: courtesy is entered again and lights until 35 ms. */
-    publish body.toPower.wake(WakeReason.key);
+    send body.toPower.wake(WakeReason.key);
     wait 15ms;
-    publish body.toDoor.opened();
+    send body.toDoor.opened();
     wait 15ms;
     assert light.lit and light.courtesyStarts == 2;
     wait 10ms;
@@ -92,15 +92,15 @@ package InteriorLight {
   }
   test 'A crash wake keeps the light on' of light {
     /** The crash light has no timer: it stays on until sleep, and door openings are dropped. A key wake afterwards gives the courtesy light again. */
-    publish body.toPower.wake(WakeReason.crash);
+    send body.toPower.wake(WakeReason.crash);
     wait 100ms;
-    publish body.toDoor.opened();
+    send body.toDoor.opened();
     wait 1ms;
     assert light.lit and light.courtesyStarts == 0;
-    publish body.toPower.sleep();
+    send body.toPower.sleep();
     wait 1ms;
     assert not light.lit;
-    publish body.toPower.wake(WakeReason.key);
+    send body.toPower.wake(WakeReason.key);
     wait 1ms;
     assert light.lit and light.wakes == 2 and light.courtesyStarts == 1;
   }

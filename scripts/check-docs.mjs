@@ -11,8 +11,10 @@ let snippets=0,links=0;const current=[];
 for(const file of (await walk(root)).filter(f=>f.endsWith('.md'))){const text=await readFile(file,'utf8');for(const m of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)){let path=m[1].split('#')[0].replace(/^<|>$/g,'');if(!path||/^[a-z]+:/i.test(path))continue;await stat(resolve(dirname(file),decodeURIComponent(path))).catch(()=>{throw Error(`Broken local link in ${file}: ${path}`)});links++;}
  const path=file.slice(root.length+1).replaceAll('\\','/');
  // Published edition references (1.x, 2.1, 2.2) hold 2.2-or-older text pinned by check-frozen-publications.mjs; 3.0 no
- // longer parses their state machines (states in the flow), so their fences are not executed here.
- if(/(?:^docs\/(?:SWAML-1\.|SWAML-2\.[012]-|MIGRATION_1_|RELEASE_(?:1_|2_[012]|VALIDATION_2_)|REVIEW_|SPECIFICATION_AUDIT)|^docs\/decisions\/(?!0016)|^showcase\/history)/.test(path))continue;
+ // longer parses their state machines (states in the flow), so their fences are not executed here. The same holds from
+ // 0.4 for the published 3.0, 3.1 and 3.2 references, release notes and the 3.0 migration guide, whose sources use forms
+ // 0.4 removed (record, publish, on call, ...); swaml migrate rewrites them.
+ if(/(?:^docs\/(?:SWAML-1\.|SWAML-2\.[012]-|SWAML-3\.[012]-|MIGRATION_1_|MIGRATION_3_0|RELEASE_(?:1_|2_[012]|3_[012]|VALIDATION_2_)|REVIEW_|SPECIFICATION_AUDIT)|^docs\/decisions\/(?!0016)|^showcase\/history)/.test(path))continue;
  current.push(path);
  for(const m of text.matchAll(/```swaml\r?\n([\s\S]*?)```/g)){const {Swaml}=createSwamlServices(EmptyFileSystem);const doc=await parseHelper(Swaml)(m[1],{validation:true});const errors=doc.diagnostics?.filter(d=>d.severity===1)??[];if(errors.length)throw Error(`Invalid complete SWAML fence in ${path}: ${JSON.stringify(errors)}`);snippets++;}
 }

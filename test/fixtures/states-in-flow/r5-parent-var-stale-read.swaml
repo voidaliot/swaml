@@ -25,11 +25,11 @@ package B4v {
   associate bench to 'T';
   test 'T' of c {
     wait 1ms;
-    publish bench.out.m(1);
+    send bench.out.m(1);
     wait 1ms;
-    publish bench.out.k();
+    send bench.out.k();
     wait 1ms;
-    publish bench.out.m(2);
+    send bench.out.m(2);
     wait 1ms;
     assert c.x == 0;
   }

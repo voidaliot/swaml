@@ -25,6 +25,16 @@
 // Recorded sources: a fixture names the SHA-256 of every source it was recorded from. A gate always checks
 // the recorded source. When a later package deliberately changes such a file, it keeps the recorded bytes
 // at test/fixtures/compatibility-2-2/sources/<path>, where the gates look first; otherwise the gate fails.
+//
+// swa.ml 0.4 (docs/MIGRATION_0_4.md, normalization N2): 0.4 removes the 3.2 words record, void, publish, call, times,
+// idempotent and interruptible (KWR-G01) and a state rests until it is left (RST-S01), so a recorded source is read by
+// the current implementation as swaml migrate writes it, in memory (migrator). The recorded 2.2 AST is compared after N2
+// (normalize04), every position the current implementation reports (references, diagnostics, expression types and the
+// ranges in traces) is mapped back to the recorded source through the migration's edits (sourcePositions), and a
+// 0.4 port member has no idempotent field: the compared projection gives it the value its recorded source declared. A
+// source with an interruptible region is excluded and named (pinned in REGION_SOURCES): migrate rewrites the region as
+// states, which observe the cancellation differently, and gate D (scripts/compatibility-0-3-3.mjs) compares it with
+// its 0.3.3 recording.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -55,6 +65,81 @@ export const sourceSha256 = text => sha256(text.replaceAll('\r\n', '\n'));
 export function canonicalJson(value) {
     return JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v)
         ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+}
+
+// ---------------------------------------------------------------- swa.ml 0.4: recorded sources through swaml migrate
+
+/**
+ * The recorded sources the gates exclude because they hold an interruptible region (0.4 rewrites it as states, or
+ * swaml migrate refuses it; gate D compares them with 0.3.3). A gate that excludes anything else, or less, fails.
+ */
+export const REGION_SOURCES = ['examples/19-interruptible-function.swaml', 'examples/32-calibration-bench.swaml'];
+/**
+ * The current implementation's reading of a source (N2): a source that the kept 3.2 grammar parses is migrated to 0.4
+ * in memory with migrateTo0_4 (src/migrate/edition-0-4.ts), exactly as swaml migrate writes it; any other text (0.4
+ * text, or text with syntax errors) is read as written. regions lists the interruptible regions migrated or refused;
+ * text is undefined when one is refused.
+ */
+export async function migrator() {
+    const { migrateTo0_4, parser3_2 } = await import('../out/src/migrate/index.js');
+    const parse32 = await parser3_2(), cache = new Map();
+    return async source => {
+        if (!cache.has(source)) {
+            const parsed = parse32(source);
+            const migration = source.includes('\r') || parsed.lexerErrors.length || parsed.parserErrors.length
+                ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source);
+            cache.set(source, { ...migration, source, regions: [...migration.regions, ...migration.refused] });
+        }
+        return cache.get(source);
+    };
+}
+/**
+ * Positions of a migrated text mapped back to its source: an offset, a 0-based position or range, a "line:column"
+ * (1-based) reference position, and every range in a trace whose uri is the document's (library ranges stay).
+ */
+export function sourcePositions(migration) {
+    const { source, text, toSource } = migration;
+    if (!toSource || source === text)
+        return { offset: o => o, position: p => p, range: r => r, trace: t => t };
+    const starts = t => { const out = [0]; for (let i = 0; i < t.length; i++) if (t[i] === '\n') out.push(i + 1); return out; };
+    const from = starts(text), to = starts(source);
+    const positionOf = offset => { let lo = 0, hi = to.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (to[mid] <= offset) lo = mid; else hi = mid - 1; } return { line: lo, character: offset - to[lo] }; };
+    const position = p => positionOf(toSource(from[p.line] + p.character));
+    const range = r => ({ start: position(r.start), end: position(r.end) });
+    const isRange = r => r && typeof r === 'object' && r.start && r.end && typeof r.start.line === 'number';
+    const mapValue = (value, uri) => {
+        if (Array.isArray(value))
+            return value.map(v => mapValue(v, uri));
+        if (!value || typeof value !== 'object')
+            return value;
+        const out = {};
+        for (const [k, v] of Object.entries(value))
+            out[k] = k === 'range' && isRange(v) && (value.uri === undefined || value.uri === uri) ? range(v) : mapValue(v, uri);
+        return out;
+    };
+    return { offset: toSource, position, range, trace: (trace, uri) => mapValue(trace, uri) };
+}
+/**
+ * N2 on a normalized 2.2 or 3.x AST: what the 0.4 reading of the migrated source parses to. A value in braces has no
+ * written type (KWR-S02), on call is on receive (KWR-S01), publish is send (KWR-S03), returns void is no result, and a
+ * port member has no idempotent flag (KWR-S04). The other removed forms (times, interruptible) leave nothing in the AST
+ * or exclude the source.
+ */
+export function normalize04(node) {
+    if (Array.isArray(node))
+        return node.map(normalize04);
+    if (!node || typeof node !== 'object' || '$ref' in node)
+        return node;
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+        if (node.$type === 'RecordLiteral' && key === 'type' || key === 'idempotent' && node.$type === 'PortMember')
+            continue;
+        if (key === 'result' && value?.$type === 'TypeRef' && value.primitive === 'void' && Object.keys(value).length === 2)
+            continue;
+        out[key] = (key === 'kind' && value === 'call' && ['ScheduleEntry', 'ReceiveBranch'].includes(node.$type)) ? 'receive'
+            : key === 'kind' && value === 'publish' && node.$type === 'Send' ? 'send' : normalize04(value);
+    }
+    return out;
 }
 
 /** The bytes a fixture was recorded from: the workspace file, or its kept copy under sources/. */
@@ -201,11 +286,12 @@ export async function analyser() {
     const { parseHelper } = await import('langium/test');
     const { createSwamlServices } = await import('../out/src/language/swaml-module.js');
     const { expressionTypes } = await import('../out/src/language/semantic.js');
-    return async (path, text) => {
+    // positions maps the current implementation's positions back to the recorded source (sourcePositions, N2).
+    return async (path, text, positions = sourcePositions({ source: text, text })) => {
         const { Swaml } = createSwamlServices(EmptyFileSystem);
         const document = await parseHelper(Swaml)(text, { documentUri: `file:///${path}`, validation: true });
         const self = document.uri.toString();
-        const at = range => `${range.start.line + 1}:${range.start.character + 1}`;
+        const at = r => { const range = positions.range(r); return `${range.start.line + 1}:${range.start.character + 1}`; };
         const target = node => {
             const parts = [];
             for (let x = node; x?.$container; x = x.$container)
@@ -221,15 +307,20 @@ export async function analyser() {
             }
             const type = expressionTypes.get(node);
             if (type !== undefined && node.$cstNode) {
-                const key = `${node.$cstNode.offset}:${node.$cstNode.length} ${node.$type}`;
+                const start = positions.offset(node.$cstNode.offset), end = positions.offset(node.$cstNode.end);
+                const key = `${start}:${end - start} ${node.$type}`;
                 if (key in types)
                     throw Error(`${path}: two typed expressions share the key ${key}`);
                 types[key] = type;
             }
         }
-        const diagnostics = (document.diagnostics ?? []).map(d => `${['', 'error', 'warning', 'information', 'hint'][d.severity ?? 1]} ${d.code ?? '-'} ${at(d.range)}-${d.range.end.line + 1}:${d.range.end.character + 1} ${d.message}`);
+        const diagnostics = (document.diagnostics ?? []).map(d => { const r = positions.range(d.range); return `${['', 'error', 'warning', 'information', 'hint'][d.severity ?? 1]} ${d.code ?? '-'} ${r.start.line + 1}:${r.start.character + 1}-${r.end.line + 1}:${r.end.character + 1} ${d.message}`; });
         return { references, diagnostics, types };
     };
+}
+/** N2 on recorded resolution: a value in braces names no data type in 0.4 (KWR-S02), so its type reference is gone. */
+export function normalizeResolution04(recorded) {
+    return { ...recorded, references: recorded.references.filter(r => !/^\S+ RecordLiteral\.type /u.test(r)) };
 }
 
 /**
@@ -373,14 +464,19 @@ export async function projector({ full = false } = {}) {
     const { projectModel } = await import('../out/src/language/projection.js');
     const { isView } = await import('../out/src/language/generated/ast.js');
     const short = value => sha256(canonicalJson(value)).slice(0, 16);
-    return async (path, text) => {
+    // N2, for a migrated source (migration given): every projected port member gets idempotent, true for the member names
+    // the recorded source declared idempotent, as the 3.1.0 projection had it; a node's source range is mapped back to the
+    // recorded source and its code is the recorded text there; a schedule entry's code is its recorded text, and an entry
+    // written on call keeps the trigger call. Without a migration it projects as the current implementation does.
+    return async (path, text, migration) => {
         const { Swaml } = createSwamlServices(EmptyFileSystem);
         const document = await parseHelper(Swaml)(text, { documentUri: `file:///${path}`, validation: true });
         if (document.parseResult.parserErrors.length || document.parseResult.lexerErrors.length)
             return { skipped: 'parse errors' };
         const model = document.parseResult.value, out = {};
         try {
-            const { languageVersion: _ignored, ...projection } = projectModel([model]);
+            const { languageVersion: _ignored, ...projected } = projectModel([model]);
+            const projection = migration ? recordedProjection(projected, model, migration) : projected;
             const candidates = viewCandidates([model]).map(c => `${c.kind} ${c.path} ${c.definition}`);
             const views = Object.fromEntries(model.packages.flatMap(p => p.elements.filter(isView).map(v => [`${p.name}::${v.name}`, selectView(v, [model]).map(s => s.path)])));
             out.projectionSha256 = sha256(canonicalJson(projection));
@@ -399,6 +495,49 @@ export async function projector({ full = false } = {}) {
         }
         return out;
     };
+}
+
+/** N2 of a projection of a migrated source (see projector). */
+function recordedProjection(projected, model, migration) {
+    const positions = sourcePositions(migration), idempotent = idempotentMembers(migration.ast), entries = new Map();
+    const recordedText = node => migration.source.slice(positions.offset(node.$cstNode.offset), positions.offset(node.$cstNode.end));
+    const walk = node => { if (node.$type === 'ScheduleEntry') entries.set(node.$cstNode.text, recordedText(node)); for (const [key, value] of Object.entries(node)) if (!key.startsWith('$')) for (const child of Array.isArray(value) ? value : [value]) if (child && typeof child === 'object' && typeof child.$type === 'string') walk(child); };
+    walk(model);
+    const nodes = projected.nodes.map(n => {
+        const out = { ...n };
+        if (n.source?.range) {
+            const range = positions.range(n.source.range);
+            out.source = { ...n.source, range };
+            const starts = [0];
+            for (let i = 0; i < migration.source.length; i++) if (migration.source[i] === '\n') starts.push(i + 1);
+            out.code = migration.source.slice(starts[range.start.line] + range.start.character, starts[range.end.line] + range.end.character);
+        }
+        if (n.ports)
+            out.ports = n.ports.map(p => ({ ...p, members: p.members.map(m => ({ ...m, idempotent: idempotent.has(m.name) })) }));
+        if (n.schedule)
+            out.schedule = n.schedule.map(e => { const code = entries.get(e.code) ?? e.code; return { ...e, code, trigger: /^on\s+call\b/u.test(code) ? e.trigger.replace(/^receive /u, 'call ') : e.trigger }; });
+        return out;
+    });
+    return { ...projected, nodes };
+}
+/** The port member names declared idempotent in a normalized 2.2 or 3.x AST (N2 of projections). */
+export function idempotentMembers(ast) {
+    const names = new Set(), walk = node => {
+        if (Array.isArray(node))
+            return node.forEach(walk);
+        if (!node || typeof node !== 'object')
+            return;
+        if (node.$type === 'PortMember' && node.idempotent)
+            names.add(node.name);
+        Object.values(node).forEach(walk);
+    };
+    walk(ast);
+    return names;
+}
+/** The failure when the sources excluded for an interruptible region differ from REGION_SOURCES, or nothing. */
+export function regionFailure(gate, actual) {
+    const a = [...actual].sort(), p = [...REGION_SOURCES].sort();
+    return JSON.stringify(a) === JSON.stringify(p) ? [] : [`${gate}: excludes ${JSON.stringify(a.filter(x => !p.includes(x)))} beyond and misses ${JSON.stringify(p.filter(x => !a.includes(x)))} of the sources with an interruptible region (REGION_SOURCES)`];
 }
 
 function projectionDifferences(expected, actual, limit = 30) {
@@ -446,18 +585,21 @@ export async function checkAst({ writeProjections } = {}) {
     const resolution = optional('resolution.json'), projection = optional('projection.json'), amendments = optional('amendments.json')?.amendments ?? [];
     const recordedFiles = { ...Object.fromEntries(Object.entries(resolution?.files ?? {}).map(([p, f]) => [p, { sourceSha256: f.sourceSha256, ...(f.skipped ? { skipped: f.skipped } : { astSha256: f.astSha256 }) }])), ...fixture.files };
     const { grammarSha256, v22, current } = await parsers();
-    const failures = [], skipped = new Map(), compared = new Set(), identical = new Set(), excluded = new Set(), hasMachine = machineTest(v22);
+    const failures = [], skipped = new Map(), compared = new Set(), identical = new Set(), excluded = new Set(), regions = new Set(), hasMachine = machineTest(v22), migrate = await migrator();
     if (grammarSha256 !== fixture.grammarSha256)
         failures.push(`The kept 2.2 grammar changed: sha256 ${grammarSha256}, recorded ${fixture.grammarSha256}. The 2.2 grammar fixture is never edited.`);
     for (const [path, f] of Object.entries(fixture.files))
         if (resolution?.files[path] && canonicalJson([f.sourceSha256, f.astSha256 ?? null, !!f.skipped]) !== canonicalJson([resolution.files[path].sourceSha256, resolution.files[path].astSha256 ?? null, !!resolution.files[path].skipped]))
             failures.push(`${path}: ast.json and resolution.json record different source or AST digests`);
     // label names the bytes compared: the workspace path, or the kept copy of a recorded source.
-    const compare = (path, label, text, recorded) => {
+    const compare = async (path, label, text, recorded) => {
         const old = v22(text), before = failures.length;
         if (!old.errors && containsMachine(old.ast))
             return void excluded.add(path);
-        const now = current(text);
+        const migration = await migrate(text);
+        if (migration.regions.length)
+            return void regions.add(path);
+        const now = current(migration.text);
         compared.add(path);
         if (old.errors) {
             if (recorded && !recorded.skipped)
@@ -469,12 +611,13 @@ export async function checkAst({ writeProjections } = {}) {
             failures.push(`${label}: recorded as a 2.2 parse error, but the kept 2.2 grammar now parses it`);
         if (now.errors)
             return failures.push(`${label}: parses with the 2.2 grammar but not with the current grammar: ${now.errors.slice(0, 3).join('; ')}`);
-        const oldDigest = sha256(canonicalJson(old.ast)), nowDigest = sha256(canonicalJson(now.ast));
+        // The kept 2.2 grammar reproduces the recorded 3.1.0 AST; the 0.4 reading of the migrated source is that AST after N2.
+        const oldDigest = sha256(canonicalJson(old.ast)), expected = normalize04(old.ast), expectedDigest = sha256(canonicalJson(expected)), nowDigest = sha256(canonicalJson(now.ast));
         if (recorded && oldDigest !== recorded.astSha256)
             failures.push(`${label}: the kept 2.2 grammar no longer reproduces the recorded 3.1.0 AST (digest ${oldDigest}, recorded ${recorded.astSha256})`);
-        if (oldDigest !== nowDigest || recorded && nowDigest !== recorded.astSha256)
-            failures.push(`${label}: AST differs from 2.2 after N1 (2.2 digest ${oldDigest}, current ${nowDigest}${recorded ? `, recorded ${recorded.astSha256}` : ''}):\n    `
-                + (astDifferences(old.ast, now.ast).join('\n    ') || '(the kept 2.2 grammar and the current grammar agree; both differ from the recorded 3.1.0 digest, so shared parsing code such as the value converter changed; rebuild the recorded commit to see its AST)'));
+        if (expectedDigest !== nowDigest)
+            failures.push(`${label}: AST differs from 2.2 after N1 and N2 (2.2 digest ${oldDigest}, after N2 ${expectedDigest}, current ${nowDigest}${recorded ? `, recorded ${recorded.astSha256}` : ''}):\n    `
+                + astDifferences(expected, now.ast).join('\n    '));
         if (failures.length === before)
             identical.add(label);
     };
@@ -483,12 +626,12 @@ export async function checkAst({ writeProjections } = {}) {
         if (!source)
             failures.push(missingSource(path, recorded.sourceSha256));
         else
-            compare(path, source.from, source.text, recorded);
+            await compare(path, source.from, source.text, recorded);
     }
     for (const path of corpus()) {
         const text = read(path);
         if (recordedFiles[path]?.sourceSha256 !== sourceSha256(text))
-            compare(path, path, text, undefined);
+            await compare(path, path, text, undefined);
     }
     let resolved = 0, projected = 0;
     for (const [name, data] of [['resolution.json', resolution], ['projection.json', projection]]) {
@@ -504,9 +647,10 @@ export async function checkAst({ writeProjections } = {}) {
             const source = recordedSource(path, recorded.sourceSha256);
             if (!source)
                 continue; // already reported as a missing recorded source
-            if (hasMachine(source.text))
-                continue; // gate B
-            const differences = resolutionDifferences(path, recorded, await analyse(path, source.text), amendments);
+            const migration = await migrate(source.text);
+            if (hasMachine(source.text) || migration.regions.length)
+                continue; // gate B, gate D
+            const differences = resolutionDifferences(path, normalizeResolution04(recorded), await analyse(path, migration.text, sourcePositions(migration)), amendments);
             if (differences.length)
                 failures.push(`${source.from}: name resolution or validation differs from 3.1.0:\n    ${differences.join('\n    ')}`);
             else
@@ -528,9 +672,10 @@ export async function checkAst({ writeProjections } = {}) {
                     failures.push(missingSource(path, recorded.sourceSha256));
                 continue;
             }
-            if (hasMachine(source.text))
-                continue; // gate B
-            const actual = await project(path, source.text), differences = projectionDifferences(recorded, actual);
+            const migration = await migrate(source.text);
+            if (hasMachine(source.text) || migration.regions.length)
+                continue; // gate B, gate D
+            const actual = await project(path, migration.text, { ...migration, ast: v22(source.text).ast }), differences = projectionDifferences(recorded, actual);
             if (writeProjections)
                 writeProjection(path, actual);
             if (differences.length)
@@ -539,11 +684,12 @@ export async function checkAst({ writeProjections } = {}) {
                 projected++;
         }
     }
-    const report = `Gate 1 (AST identity under N1): ${identical.size} sources identical to 2.2, ${skipped.size} skipped with 2.2 parse errors`
+    const report = `Gate 1 (AST identity under N1 and N2, read through swaml migrate): ${identical.size} sources identical to 2.2, ${skipped.size} skipped with 2.2 parse errors`
         + (skipped.size ? ` (${[...skipped.keys()].join(', ')})` : '') + `; ${resolved} sources keep the recorded references, diagnostics and expression types (${amendments.length} amendments); ${projected} keep their view projections; ${failures.length} differences.`
         + (amendments.length ? '\nApplied amendments:\n' + amendmentReport(amendments) : '')
-        + `\nExcluded (2.2 sources with a state machine; gate B runs them after migration): ${excluded.size}${excluded.size ? ` (${[...excluded].sort().join(', ')})` : ''}.`;
-    failures.push(...exclusionFailure('gate 1', excluded, pinnedExclusions().gate1));
+        + `\nExcluded (2.2 sources with a state machine; gate B runs them after migration): ${excluded.size}${excluded.size ? ` (${[...excluded].sort().join(', ')})` : ''}.`
+        + `\nExcluded (sources with an interruptible region; gate D compares them with 0.3.3): ${regions.size}${regions.size ? ` (${[...regions].sort().join(', ')})` : ''}.`;
+    failures.push(...exclusionFailure('gate 1', excluded, pinnedExclusions().gate1), ...regionFailure('gate 1', regions));
     return { report, failures, compared: [...compared], skipped: [...skipped.keys()], excluded: [...excluded] };
 }
 
@@ -569,17 +715,26 @@ function caseSummary(result) {
     return run ? { fields: without(fields, IGNORED), ...runSummary(run) } : { fields: without(fields, IGNORED) };
 }
 
+/**
+ * Loads a source as the current implementation reads it: migrated to 0.4 in memory (N2). The models carry positions,
+ * which maps the ranges of a trace back to the source.
+ */
 export async function loader() {
     const { EmptyFileSystem } = await import('langium');
     const { parseHelper } = await import('langium/test');
     const { createSwamlServices } = await import('../out/src/language/swaml-module.js');
-    return async (model, text) => {
+    const migrate = await migrator();
+    return async (model, source) => {
+        const migration = await migrate(source);
+        if (migration.text === undefined)
+            throw Error(`${model}: swaml migrate refuses it: ${migration.refused.map(r => r.reason).join('; ')}`);
         const { Swaml } = createSwamlServices(EmptyFileSystem);
-        const document = await parseHelper(Swaml)(text, { documentUri: `file:///${model}`, validation: true });
+        const document = await parseHelper(Swaml)(migration.text, { documentUri: `file:///${model}`, validation: true });
         const errors = document.diagnostics?.filter(d => d.severity === 1) ?? [];
         if (errors.length)
             throw Error(`${model}: ${errors.map(e => e.message).join('; ')}`);
-        return [document.parseResult.value];
+        const positions = sourcePositions(migration), uri = document.uri.toString();
+        return Object.assign([document.parseResult.value], { remap: trace => positions.trace(trace, uri) });
     };
 }
 async function walk(directory) {
@@ -608,15 +763,17 @@ async function currentSubjects() {
 /** Runs one subject and yields [id, summary, trace] for each result. */
 export async function* execute(subject, text, load) {
     const { runCase, eachTest, simulate } = await import('../out/src/simulation/simulator.js');
-    const models = await load(subject.model, text);
+    const models = await load(subject.model, text), remap = models.remap ?? (trace => trace);
+    // Trace ranges are positions of the recorded source (N2).
+    const run = r => ({ ...r, trace: remap(r.trace) }), result = r => r.run ? { ...r, run: run(r.run) } : r;
     if (subject.tests) {
-        for (const result of eachTest(models, subject.options))
-            yield [`case ${result.case} of ${subject.model}`, caseSummary(result)];
+        for (const r of eachTest(models, subject.options))
+            yield [`case ${r.case} of ${subject.model}`, caseSummary(result(r))];
     }
     else if (subject.case)
-        yield [subject.id, caseSummary(runCase(models, subject.case, subject.options))];
+        yield [subject.id, caseSummary(result(runCase(models, subject.case, subject.options)))];
     else
-        yield [subject.id, runSummary(simulate(models, subject.target, subject.options))];
+        yield [subject.id, runSummary(run(simulate(models, subject.target, subject.options)))];
 }
 
 function recordingIdentity() {
@@ -733,7 +890,7 @@ export async function checkRuns({ writeTraces } = {}) {
         writeFileSync(file, JSON.stringify(trace, null, 1) + '\n');
         return file;
     };
-    const subjects = subjectsOf(fixture.entries), hasMachine = machineTest((await parsers()).v22), excluded = new Map();
+    const subjects = subjectsOf(fixture.entries), hasMachine = machineTest((await parsers()).v22), excluded = new Map(), migrate = await migrator(), regions = new Map();
     let excludedSubjects = 0;
     for (const subject of subjects.values()) {
         const source = recordedSource(subject.model, fixture.sources[subject.model]);
@@ -744,6 +901,12 @@ export async function checkRuns({ writeTraces } = {}) {
         if (hasMachine(source.text)) {
             // Gate A covers 2.2 sources without machines; gate B (scripts/compatibility-machines.mjs) runs these after migration.
             excluded.set(subject.model, (excluded.get(subject.model) ?? 0) + fixture.entries.filter(e => subject.tests ? e.kind === 'case' && e.model === subject.model : e.id === subject.id).length);
+            excludedSubjects++;
+            continue;
+        }
+        if ((await migrate(source.text)).regions.length) {
+            // Gate D compares sources with an interruptible region with their 0.3.3 recording.
+            regions.set(subject.model, (regions.get(subject.model) ?? 0) + fixture.entries.filter(e => subject.tests ? e.kind === 'case' && e.model === subject.model : e.id === subject.id).length);
             excludedSubjects++;
             continue;
         }
@@ -772,16 +935,17 @@ export async function checkRuns({ writeTraces } = {}) {
         }
     }
     for (const [id, entry] of recorded)
-        if (!seen.has(id) && !excluded.has(entry.model) && !failures.some(f => f.startsWith(id)))
+        if (!seen.has(id) && !excluded.has(entry.model) && !regions.has(entry.model) && !failures.some(f => f.startsWith(id)))
             failures.push(`${id}: recorded in the 2.2 fixture but not produced by the current run`);
     const uncovered = (await currentSubjects()).filter(s => s.tests ? !fixture.sources[s.model] : !recorded.has(s.id));
-    const excludedCount = [...excluded.values()].reduce((n, k) => n + k, 0);
-    const report = `Gate 2 (behaviour identity, ignoring ${IGNORED.join(' and ')}): ${seen.size} of ${recorded.size - excludedCount} recorded runs and cases rerun from ${subjects.size - excludedSubjects} subjects; ${failures.length} differences.`
+    const excludedCount = [...excluded.values()].reduce((n, k) => n + k, 0), regionCount = [...regions.values()].reduce((n, k) => n + k, 0);
+    const report = `Gate 2 (behaviour identity, ignoring ${IGNORED.join(' and ')}, read through swaml migrate): ${seen.size} of ${recorded.size - excludedCount - regionCount} recorded runs and cases rerun from ${subjects.size - excludedSubjects} subjects; ${failures.length} differences.`
         + ` Excluded, 2.2 sources with a state machine (gate B runs them after migration): ${excludedCount} results of ${excluded.size} models${excluded.size ? ` (${[...excluded.keys()].sort().join(', ')})` : ''}.`
+        + ` Excluded, sources with an interruptible region (gate D): ${regionCount} results of ${regions.size} models${regions.size ? ` (${[...regions.keys()].sort().join(', ')})` : ''}.`
         + (uncovered.length ? ` Not in the 2.2 fixture (not compared): ${uncovered.map(s => s.id).join(', ')}.` : '')
         + ` Recorded with ${fixture.recordedWith.implementation} at ${fixture.recordedWith.commit}.`;
     const pinned = pinnedExclusions();
-    failures.push(...exclusionFailure('gate 2', excluded.keys(), pinned.gate2));
+    failures.push(...exclusionFailure('gate 2', excluded.keys(), pinned.gate2), ...regionFailure('gate 2', regions.keys()));
     if (excludedCount !== pinned.gate2Results)
         failures.push(`gate 2: excludes ${excludedCount} results, the pinned count is ${pinned.gate2Results}`);
     return { report, failures };

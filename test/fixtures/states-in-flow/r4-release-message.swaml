@@ -85,9 +85,9 @@ package R {
   associate bench, losew, timer, timerw to 'T';
   test 'T' of lose {
     wait 15ms;
-    lose.begin(); losew.begin(); publish bench.o1.m(7); publish bench.o2.m(7);
+    lose.begin(); losew.begin(); send bench.o1.m(7); send bench.o2.m(7);
     wait 20ms;
-    publish bench.o3.m(5); publish bench.o4.m(5);
+    send bench.o3.m(5); send bench.o4.m(5);
     wait 50ms;
   }
 }

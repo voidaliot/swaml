@@ -43,11 +43,6 @@
       "example": "attribute level: byte = 200;",
       "model": "package Example { component def Dimmer { $EXAMPLE } }"
     },
-    "call": {
-      "summary": "Answers a request for a provided operation, in a schedule entry or as a branch of a case script.",
-      "example": "on call link.authorize(amount) authorize(amount);",
-      "model": "package Example { port def BankLink { requires operation authorize(amount: uint) returns bool; } component def Bank { reversed port link: BankLink; operation authorize(amount: uint) returns bool { return amount <= 500; } schedule { $EXAMPLE } } }"
-    },
     "case": {
       "summary": "The second word of use case, and an ordinary name anywhere else.",
       "example": "use case Startup of demo { }",
@@ -66,7 +61,7 @@
     "connect": {
       "summary": "Joins two compatible ports so their members reach each other, optionally with a name and a QoS policy.",
       "example": "connect (sender.output, receiver.input);",
-      "model": "package Example { port def Messages { provides event message(value: int); } component def Sender { port output: Messages; operation emit() { publish output.message(7); } schedule { on start emit(); } } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation accept(value: int) { last = value; } schedule { on receive input.message(value) accept(value); } } component sender: Sender; component receiver: Receiver; $EXAMPLE }"
+      "model": "package Example { port def Messages { provides event message(value: int); } component def Sender { port output: Messages; operation emit() { send output.message(7); } schedule { on start emit(); } } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation accept(value: int) { last = value; } schedule { on receive input.message(value) accept(value); } } component sender: Sender; component receiver: Receiver; $EXAMPLE }"
     },
     "const": {
       "summary": "Fixes an attribute's value for each occurrence, so no operation can change it.",
@@ -74,7 +69,7 @@
       "model": "package Example { component def Dispenser { $EXAMPLE } }"
     },
     "datatype": {
-      "summary": "Declares a record type with named, typed fields.",
+      "summary": "Declares a record type with named, typed fields, whose values are written in braces where their place gives the type.",
       "example": "datatype Reading {\n  value: real;\n  unit: string;\n}",
       "model": "package Example { $EXAMPLE }"
     },
@@ -147,12 +142,6 @@
       "example": "for (value: int in values) {\n  sum = sum + value;\n}",
       "model": "package Example { component def Adder { attribute values: int[3] = [1, 2, 3]; attribute sum: int = 0; operation add() { $EXAMPLE } } }"
     },
-    "idempotent": {
-      "summary": "Declares that a port operation may safely run more than once, which an atLeastOnce policy requires.",
-      "where": "Inside a port definition, before operation.",
-      "example": "provides idempotent operation store(value: int);",
-      "model": "package Example { port def Storage { $EXAMPLE } }"
-    },
     "if": {
       "summary": "Runs a block only when a condition is true, and also chooses between two values or guards a schedule entry.",
       "example": "if (count > 3) {\n  count = 0;\n}",
@@ -178,14 +167,6 @@
       "summary": "The type of signed whole numbers between -9007199254740991 and 9007199254740991.",
       "example": "var delta: int = -4;",
       "model": "package Example { component def Counter { attribute count: int = 0; operation down() { $EXAMPLE count = count + delta; } } }"
-    },
-    "interruptible": {
-      "summary": "Runs a block that a matching message cuts short, running the handler after on receive instead.",
-      "example": "interruptible {\n  wait 8ms;\n  last = 99;\n} on receive input.message(value) {\n  last = value;\n}",
-      "model": "package Example { port def Messages { provides event message(value: int); } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation work() { $EXAMPLE } schedule { on start work(); } } }",
-      "warnings": [
-        "SW2012"
-      ]
     },
     "kind": {
       "summary": "In a view filter, compares the kind of each selected element, such as \"component\" or \"operation\".",
@@ -218,7 +199,7 @@
       "model": "package Example { component def Demo { attribute count: int = 0; } component demo: Demo; $EXAMPLE }"
     },
     "on": {
-      "summary": "Starts a trigger or handler, such as on start, on every, on receive, on call, on entry and on exit, and names the platform or node in a deployment.",
+      "summary": "Starts a trigger or handler, such as on start, on every, on receive, on entry and on exit, and names the platform or node in a deployment.",
       "example": "on receive input.message(value) accept(value);",
       "model": "package Example { port def Messages { provides event message(value: int); } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation accept(value: int) { last = value; } schedule { $EXAMPLE } } }"
     },
@@ -231,7 +212,7 @@
       "summary": "Lets a port stay unconnected, and a request through an unconnected one fails as unavailable.",
       "where": "Before port.",
       "example": "optional port diagnostics: Diagnostics;",
-      "model": "package Example { port def Diagnostics { provides event fault(code: uint); } component def Unit { $EXAMPLE operation report() { publish diagnostics.fault(3); } schedule { on start report(); } } component unit: Unit; }"
+      "model": "package Example { port def Diagnostics { provides event fault(code: uint); } component def Unit { $EXAMPLE operation report() { send diagnostics.fault(3); } schedule { on start report(); } } component unit: Unit; }"
     },
     "or": {
       "summary": "Is true when either side is true, evaluating the right side only when the left one is false, and in a receive adds another branch or a timeout.",
@@ -261,18 +242,13 @@
     "port": {
       "summary": "Declares a port, the connection point through which a component talks to other components, typed by a port definition or with its own body.",
       "example": "port output: Messages;",
-      "model": "package Example { port def Messages { provides event message(value: int); } component def Sender { $EXAMPLE operation emit() { publish output.message(7); } schedule { on start emit(); } } }"
+      "model": "package Example { port def Messages { provides event message(value: int); } component def Sender { $EXAMPLE operation emit() { send output.message(7); } schedule { on start emit(); } } }"
     },
     "provides": {
       "summary": "Marks a port member that this side sends, for an attribute or event, or implements, for an operation.",
       "where": "Inside a port definition or port body.",
       "example": "provides attribute speed: int;",
       "model": "package Example { port def Telemetry { $EXAMPLE } }"
-    },
-    "publish": {
-      "summary": "Emits an event through a port.",
-      "example": "publish output.message(7);",
-      "model": "package Example { port def Messages { provides event message(value: int); } component def Sender { port output: Messages; operation emit() { $EXAMPLE } schedule { on start emit(); } } }"
     },
     "qos": {
       "summary": "Declares, with qos def, a named delivery policy that connections and their members can use.",
@@ -286,14 +262,9 @@
       "model": "package Example { component def Thermometer { $EXAMPLE } }"
     },
     "receive": {
-      "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names.",
+      "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names, and for an operation member serves or answers the request.",
       "example": "on receive input.message(value) {\n  last = value;\n} or after 1ms {\n  last = -1;\n}",
       "model": "package Example { port def Messages { provides event message(value: int); } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation work() { $EXAMPLE } schedule { on start work(); } } }"
-    },
-    "record": {
-      "summary": "Writes a value of a datatype by giving every field, and like every value it is copied when passed or assigned.",
-      "example": "attribute origin: Point = record Point { x = 0; y = 0; };",
-      "model": "package Example { datatype Point { x: int; y: int; } component def Plotter { $EXAMPLE } }"
     },
     "recursive": {
       "summary": "Makes an include add everything inside the selected element as well.",
@@ -350,7 +321,7 @@
       "model": "package Example { component def Device { attribute booted: bool = false; operation boot() { booted = true; } $EXAMPLE } }"
     },
     "send": {
-      "summary": "Sets a new value of a provided port attribute, which the connected side receives.",
+      "summary": "Sets a new value of a provided port attribute or emits a provided port event, which the connected side receives.",
       "example": "send status.level(3);",
       "model": "package Example { port def Status { provides attribute level: int; } component def Sensor { port status: Status; operation report() { $EXAMPLE } schedule { on start report(); } } }"
     },
@@ -379,16 +350,10 @@
       "example": "test 'Starts empty' of demo {\n  assert demo.count == 0;\n}",
       "model": "package Example { component def Demo { attribute count: int = 0; } component demo: Demo; $EXAMPLE }"
     },
-    "times": {
-      "summary": "Limits a while or until loop to at most this many rounds.",
-      "where": "Inside the parentheses of while or until.",
-      "example": "while (count < 10, 3 times) {\n  count = count + 1;\n}",
-      "model": "package Example { component def Counter { attribute count: int = 0; operation step() { $EXAMPLE } } }"
-    },
     "to": {
       "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
       "example": "after 250ms to unlocked;",
-      "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } } } schedule { on start control(); } } }"
+      "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } exit; } } schedule { on start control(); } } }"
     },
     "true": {
       "summary": "The bool value true.",
@@ -417,7 +382,7 @@
     },
     "use": {
       "summary": "Starts use case, a package member that describes how actors work with a subject occurrence.",
-      "example": "use case 'Withdraw cash' of atm {\n  publish customer.panel.cashRequested(100);\n}",
+      "example": "use case 'Withdraw cash' of atm {\n  send customer.panel.cashRequested(100);\n}",
       "model": "package Example { port def Panel { provides event cashRequested(amount: uint); } component def Customer { port panel: Panel; } component def Atm { reversed port panel: Panel; attribute requested: uint = 0; operation request(amount: uint) { requested = amount; } schedule { on receive panel.cashRequested(amount) request(amount); } } component atm: Atm; component customer: Customer; connect (customer.panel, atm.panel); $EXAMPLE associate customer to 'Withdraw cash'; }"
     },
     "var": {
@@ -437,11 +402,6 @@
       "model": "package Example { import Swaml::Views; component def Demo { attribute ready: bool = false; } component demo: Demo; $EXAMPLE }",
       "where": "Directly in a package that imports Swaml::Views."
     },
-    "void": {
-      "summary": "The result type of an operation that gives back no value, which is also what leaving out returns means.",
-      "example": "operation reset() returns void {\n  count = 0;\n}",
-      "model": "package Example { component def Counter { attribute count: int = 0; $EXAMPLE } }"
-    },
     "wait": {
       "summary": "Pauses the activation for a duration and lets other work of the component run meanwhile.",
       "example": "wait 10ms;",
@@ -454,7 +414,7 @@
       "model": "package Example { import Swaml::Views; component def Sender { attribute sent: uint = 0; operation send1() { sent = sent + 1; } } component Demo { component sender: Sender; } view operations: Flow { $EXAMPLE } }"
     },
     "while": {
-      "summary": "Repeats a block as long as a condition is true, testing it before each round.",
+      "summary": "Repeats a block as long as a condition is true, testing it before each round, and stops after at most the rounds of a limit written after a comma.",
       "example": "while (count < 3) {\n  count = count + 1;\n}",
       "model": "package Example { component def Counter { attribute count: int = 0; operation fill() { $EXAMPLE } } }"
     }

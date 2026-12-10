@@ -3,7 +3,7 @@ import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesPro
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { viewCandidates, selectView } from './presentation.js';
-import { additionTarget, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
+import { additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
 import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
@@ -46,7 +46,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 make(n, 'name', n.name, undefined, n.type);
             if (a.isEnumType(n))
                 n.literals.forEach((v, i) => make(n, 'literals', v, i));
-            if (a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isInterruptible(n) || a.isEventLine(n))
+            if (a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isEventLine(n))
                 n.bindings.forEach((v, i) => { const c = container(n), script = owner(n, a.isScenario), scripted = script && n.endpoint ? caseTarget(script, n.endpoint) : undefined, ep = scripted?.kind === 'port' ? scripted : c && n.endpoint && memberEndpoint(c, n.endpoint); make(n, 'bindings', v, i, ep ? ep.member.kind === 'attribute' ? ep.member.type : ep.member.parameters[i]?.type : undefined); });
         }
     const add = (n: AstNode, cst: CstNode | undefined, target: SemanticSymbol | undefined, start = 0, length?: number, logical?: string) => { if (!cst || !target)
@@ -83,7 +83,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 if (local)
                     return symbol(local);
             }
-            if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isInterruptible(p) && isWithin(origin, p.handler) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.bindings.includes(name))
+            if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.bindings.includes(name))
                 return symbol(p, 'bindings', p.bindings.indexOf(name));
             if (a.isForEach(p) && isWithin(origin, p.body) && p.variable.name === name)
                 return symbol(p.variable);
@@ -219,7 +219,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                     for (const port of ports)
                         add(mp, property(mp, 'member'), symbol(port && portMembers(port).find(m => m.name === mp.member))); });
             }
-            if (a.isSend(n) || a.isReceiveBranch(n) || a.isInterruptible(n) || a.isEventLine(n) && n.endpoint || a.isScheduleEntry(n) && n.endpoint)
+            if (a.isSend(n) || a.isReceiveBranch(n) || a.isEventLine(n) && n.endpoint || a.isScheduleEntry(n) && n.endpoint)
                 if (c)
                     pathRefs(n, 'endpoint', n.endpoint!, c as Node);
                 // A case script names occurrence.port.member from a top-level occurrence of its package.
@@ -301,8 +301,9 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                     }
                 }
             }
+            // A value in braces has the data type of its place (KWR-S02), as the validator typed it.
             if (a.isFieldValue(n) && a.isRecordLiteral(n.$container))
-                add(n, property(n, 'name'), symbol(n.$container.type.ref?.fields.find(f => f.name === n.name)));
+                add(n, property(n, 'name'), symbol(recordTypes.get(n.$container)?.fields.find(f => f.name === n.name)));
             // to S names a state of the same operation; state names are unique there (SIF-S02, SIF-S06).
             if (a.isJump(n)) {
                 const op = owner(n, isExecutable);

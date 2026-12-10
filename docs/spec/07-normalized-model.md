@@ -1,6 +1,6 @@
 # 7. Normalized model contract
 
-Normative information-preservation contract of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
+Normative information-preservation contract of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
 
 ## 7.1 Identity and provenance
 
@@ -13,8 +13,9 @@ Each normalized node/constraint retains source declaration URI/range and any inh
 | WP2-M04 | **Association pairs.** Each occurrence–case pair of an association list is one normalized link. Its provenance is the statement plus the positions of the occurrence and the case in their lists. Deleting one pair in a tool rewrites the list and keeps the other pairs. The reference projection (`projectModel`) gives each link of a list statement its positions as `pair: { occurrence, case }`; a single 2.2 statement has none. |
 | WP4-M04 | **Entry identity.** A schedule entry keeps the identity `Component/schedule/N`. Its trigger identity for replacement and duplicates is the canonical form of WP4-S07 (`triggerIdentity`, `entryKey`). |
 | ADD-M01 | **Provenance of members and entries (3.2).** Every effective member and schedule entry of an occurrence has a provenance: the structure that declares it (a definition, a part, an addition or a top-level instance), its identity and role, and whether it replaces an inherited member or entry, with the one it replaces. The reference implementation exposes it as `memberOrigins(c)` and `scheduleOrigins(c)` of `@swaml/language/semantic` (with `originRole`, `additionTarget`, `structureBase`, `baseChain`, `inheritedMember`, `partDefinition`, `partSize` and `ignoredEntries`; `invalidateSemanticCaches()` forgets what they remember, which the reference document builder calls on every update); tools show where each member comes from with it. An addition keeps the declaration identity of its own text (`Pkg::dcu.ioIn`, its entries `Pkg::dcu.ioIn/schedule/N`) and the occurrence identity of the part it adds to (`dcu.ioIn`); the projection gives it the definition of that part. |
-| UNR-M01 | **Unreachable statements (3.2).** `unreachableStatements(op)` of `@swaml/language/semantic` returns, for each reached state that is never left, the state and the statements after it that no flow reaches (UNR-S01), so tools can grey them out; the validator reports UNR-D01 at the first of them. `isNamedStep(s)` says whether a state is a named step that the flow passes through (SIF-R01). |
+| UNR-M01 | **Unreachable statements (3.2).** `unreachableStatements(op)` of `@swaml/language/semantic` returns, for each reached state that is never left, the state and the statements after it that no flow reaches (UNR-S01), so tools can grey them out; the validator reports UNR-D01 at the first of them. From 0.4 `hasNothingToLookAt(s)` says whether a state has nothing to look at and rests (RST-S01), which replaces 3.2's `isNamedStep`. |
 | WP8-M06 | **Placement identity.** An operation placement is identified by its deployment and exact path, like an occurrence placement. |
+| KWR-M01 | **0.4 forms in the model (KWR-G01).** The AST has no `Interruptible` node, no `RecordLiteral.type` and no `PortMember.idempotent`; `Send.kind` is always `send`, and `ScheduleEntry.kind` and `ReceiveBranch.kind` are `receive` for a member of any kind. The data type of a value in braces is the one its place gives (`recordTypes`, KWR-S02). The projection gives a port member no `idempotent` field and a serving entry the trigger `receive {endpoint}` (3.2: `call {endpoint}`), so a serving entry's trigger identity (WP4-M04) changes with its kind; its statement identity `Component/schedule/N` does not. Runs keep the observation kind `publish` for an emitted event and the release cause `call` for a served request, so traces keep their vocabulary. |
 
 ## 7.2 Families
 
@@ -22,10 +23,10 @@ Each normalized node/constraint retains source declaration URI/range and any inh
 | --- | --- |
 | Workspace/package | Edition, package revision, sources, imports, unique declaration namespaces |
 | Record/enum/type use | Nominal identity, fields/literals, primitive domain, fixed array shape |
-| Component definition/usage | Base, effective members, explicit replacements, anonymous usage specialization, multiplicity |
+| Component definition/usage | Base, effective members, explicit replacements, anonymous usage specialization, multiplicity; an inline part (0.4, INL-S01) has no definition identity, so its own identity stands for one |
 | Attribute/local/parameter | Owner/scope, explicit type, const/in/out, initializer, copied-cell lifetime |
 | Operation | Signature, effective whole body, nested ownership without captures, inferred effect flags/class |
-| Port/member | Definition or inline members, direction, reversal, optionality, payload/signature, idempotency, initial value of attribute members, sampled members per port (WP6) |
+| Port/member | Definition or inline members, direction, reversal, optionality, payload/signature (idempotency up to 3.2), initial value of attribute members, sampled members per port (WP6) |
 | Connection/forwarding | Endpoint occurrence references, alias provenance, structural member checks, effective policy, member policies with the effective policy per member route (WP6) |
 | Deployment | Root and platform occurrences, placements in order with their kind (occurrence or operation), the Swaml::Os Tasks with their Core and attributes, and the effective placement, Task, Core and in-task position of every effective schedule entry (WP8, `deploymentPlan`) |
 | Policy | Pinned complete values and declaration/use provenance; no shared runtime queue |

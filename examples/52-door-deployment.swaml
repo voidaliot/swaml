@@ -31,7 +31,7 @@ package DoorDeployment {
     attribute frames: uint = 0;
     operation rxIndication(lockRequest: uint) {
       frames = frames + 1;
-      publish com.pdu(lockRequest);
+      send com.pdu(lockRequest);
     }
     schedule {
       on receive bus.pdu(lockRequest) rxIndication(lockRequest) deadline 1ms;
@@ -56,7 +56,7 @@ package DoorDeployment {
     }
     operation txMainFunction() {
       sent = received;
-      publish tx.status(sent);
+      send tx.status(sent);
     }
     operation rxMainFunction() {
       received = pending;
@@ -83,7 +83,7 @@ package DoorDeployment {
       return true;
     }
     schedule {
-      on call api.writeAll() writeAll();
+      on receive api.writeAll() writeAll();
     }
   }
   component def EcuMode {
@@ -93,7 +93,7 @@ package DoorDeployment {
     port nvm: NvmStore;
     attribute stored: bool = false;
     operation onMode(m: PowerMode) {
-      publish state.changed(m);
+      send state.changed(m);
       if (m == PowerMode.sleep) {
         stored = nvm.writeAll();
       }
@@ -208,7 +208,7 @@ package DoorDeployment {
   test 'A request is transmitted in the next slot' of dcu {
     /** The PDU stored at 5 ms is copied by rxMainFunction and transmitted by txMainFunction in the 20 ms slot, in deploy order. */
     wait 5ms;
-    publish bcm.can.pdu(7);
+    send bcm.can.pdu(7);
     wait 20ms;
     assert dcu.comMain.pending == 7 and dcu.comMain.received == 7 and dcu.comMain.sent == 7;
     assert dcu.canIf.frames == 1;
@@ -216,7 +216,7 @@ package DoorDeployment {
   test 'Supervision sees the state before the slot' of dcu {
     /** At 20 ms the 10 ms task (priority 40) runs before the 20 ms task (priority 30): it still sees nothing sent. At 30 ms it sees the PDU. */
     wait 5ms;
-    publish bcm.can.pdu(9);
+    send bcm.can.pdu(9);
     wait 20ms;
     assert dcu.comMain.sent == 9 and dcu.comMain.supervised == 0 and dcu.comMain.supervisions == 2;
     wait 10ms;

@@ -23,9 +23,9 @@ package UplinkSession {
     port out: Link;
     attribute state: SessionState = SessionState.offline;
     operation run() {
-      publish out.coverage(true);
+      send out.coverage(true);
       wait 10ms;
-      publish out.coverage(false);
+      send out.coverage(false);
     }
     operation keep(value: SessionState) {
       state = value;

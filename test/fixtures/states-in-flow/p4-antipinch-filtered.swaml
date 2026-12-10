@@ -60,7 +60,7 @@ package AntiPinchFiltered {
   connect (lifter.motor, bench.motor);
   associate bench to 'Q4 9000 for one millisecond', 'Spike of three milliseconds', 'Closing for one second';
   test 'Q4 9000 for one millisecond' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100500us;
     send bench.sense.current(9000);
     wait 1ms;
@@ -69,7 +69,7 @@ package AntiPinchFiltered {
     assert lifter.pinchReversals == 0;
   }
   test 'Spike of three milliseconds' of lifter {
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 100500us;
     send bench.sense.current(9000);
     wait 3ms;
@@ -79,7 +79,7 @@ package AntiPinchFiltered {
   }
   test 'Closing for one second' of lifter {
     /** Cost: closing is woken by every filter write (1000 per second), although the value does not change. */
-    publish bench.requests.request(WindowRequest.autoUp);
+    send bench.requests.request(WindowRequest.autoUp);
     wait 1s;
     assert lifter.pinchReversals == 0;
   }
