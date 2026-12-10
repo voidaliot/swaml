@@ -1,6 +1,6 @@
 # 8. Conformance obligations and evidence
 
-Normative chapter of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md). Acceptance levels are separate; implementations report the tested subset and limitations in their support matrix.
+Normative chapter of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md). Acceptance levels are separate; implementations report the tested subset and limitations in their support matrix.
 
 ## 8.1 Static obligations
 
@@ -8,32 +8,33 @@ Normative chapter of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md). Acceptance leve
 | --- | --- | --- |
 | V01 | Headerless pinned edition, portable tokens, malformed recovery and literal domains | syntax, SW2000/2002 |
 | V02 | Legal basic/quoted name spelling, unique names, explicit imports, unambiguous qualified/short references, no live-name shadowing | SW2001 |
-| V03 | Finite nominal records/enums/fixed arrays, complete typed values, no void data, index ranges at every selector | SW2002 |
+| V03 | Finite nominal records/enums/fixed arrays, complete typed values, values in braces typed by their place (0.4, KWR-S02, KWR-D02), no void data, index ranges at every selector | SW2002 |
 | V04 | Component-only definitions/usages, finite containment, acyclic single base, explicit compatible whole replacement, typed root additions, positive multiplicity | SW2003 |
 | V05 | Directed port shape, reversal, nominal payloads and structural variance with per-member diagnostics | SW2004 |
 | V06 | Immediate-child indexed routes, derived forwarding/connection, policy-free unique aliases, no duplicate resolved routes, package connections between top-level occurrences of one package, per-package closure/cardinality | SW2004 |
 | V07 | Every required event/attribute and provided operation has one input owner; provided event/attribute emission provenance; interface-only components are exempt | SW2005 |
 | V08 | Operation signatures, no nested captures, typed calls/out/result, acyclic graph, return paths, pure initializers | SW2002/2006 |
 | V09 | Transitive effect inference, read-only guards, non-writing concurrent entries, suspension only in allowed whole expressions and never in a conditional | SW2006 |
-| V10 | One schedule, unique effective identities (computed periods by canonical text), matching trigger/binding signatures, same-owner acyclic after, fresh void targets, period/deadline rules per occurrence and release guards (WP7) | SW2007 |
-| V11 | An operation with states: parameterless void signature, exactly one effective `on start` or `on every` entry, never concurrent, called or nested, no plain receive statement (SIF-S01); state structure and leaves (SIF-S02 to SIF-S08) | SW2008 |
-| V12 | Typed complete policies with duration literals for the time settings, effective-use idempotency, positive safe time/capacity domains | SW2013 |
+| V10 | One schedule, unique effective identities (computed periods by canonical text), matching trigger/binding signatures, same-owner acyclic after, fresh targets without a result, period/deadline rules per occurrence and release guards (WP7) | SW2007 |
+| V11 | An operation with states: parameterless signature without a result, exactly one effective `on start` or `on every` entry, never concurrent, called or nested, no plain receive statement (SIF-S01); state structure and leaves (SIF-S02 to SIF-S08) | SW2008 |
+| V12 | Typed complete policies with duration literals for the time settings (no idempotency obligation from 0.4, KWR-S04), positive safe time/capacity domains | SW2013 |
 | V13 | Node-only target content, root/occurrence/index placement resolution, unique exact paths and at most one deployment per top-level occurrence | SW2009 |
 | V14 | Immutable requirements, case subjects in the same package, legal associate/satisfy/verify links, case script environment role and white-box access, seven library view kinds/subjects and stable selection union, association lists by pair | SW2010 |
-| V15 | Stale-read and inactive interrupt-input warnings without a race-freedom claim | SW2011/2012 |
+| V15 | Stale-read warnings without a race-freedom claim (the inactive interrupt-input warning SW2012 ends with 3.2) | SW2011 |
 | V16 | Place roots, selector typing, `out` roots, no places as out arguments, literal component indexes in test paths | SW2002/2006/2010 |
 | V17 | Conditional typing, whole-expression placement, no suspension; contextual words in every name position; association lists without repeated pairs | SW2000/2002/2006/2010 |
 | V18 | `Swaml::Numeric`, `Swaml::Text` and `Swaml::Time` without new ambiguity for 2.2 sources; `now()` reads state and is rejected in initializers; no stale-read warning for `now()` values | SW2001/2006/2011 |
 | V19 | Duration values, policy setting literals, the constant sublanguage per occurrence, trigger identity, unit warning | SW2002/2007/2008/2013/2016/2019 |
 | V20 | States in the flow: SIF-D01 to SIF-D03 (structure, leaves, entries) and SIF-D04 (`now()` in a condition of a waiting state) | SW2006/2008 |
-| V21 | Parallel (3.1): where it stands, two or more parts, the parts of a state last and alone, waiting machines only, no interrupt region in a part, part scopes and outer locals read only, leaves and jumps of parts (PAR-D01 to PAR-D07) | SW2008/2006 |
+| V21 | Parallel (3.1): where it stands, two or more parts, the parts of a state last and alone, waiting machines only, part scopes and outer locals read only, leaves and jumps of parts (PAR-D01 to PAR-D07) | SW2008/2006 |
 | V21 | Sampled-read ports and positions, mandatory initial values, zero-or-one owners of sampled members, member policies | SW2004/2005/2006/2007/2010/2013 |
 | V22 | Release guards on every, receive and after entries only, bool with read-only effects, in the scope of the entry's arguments; not part of entry identity | SW2007 |
 | V23 | Operation placement, specificity, T1–T7 on Swaml::Os platforms (T6 per Core), in-task position, constant Task attributes, no Task as platform root, operation placements without effect | SW2009/2021 |
 | V25 | Unreachable statements after a state that is never left (3.2, UNR-S01): reachability forwards over statement lists, jumps in reached code only, exits cascading from last inner states, a state with nothing to look at never left (0.4, RST-S01), parallels counted as ending; no statement a run reaches is reported; one warning per state at its first unreachable statement | SW2022 |
 | V26 | A state with nothing to look at at any level (0.4, RST-S01) rests and is marked with the information SW2024 at its name, with an `exit;` quick fix (RST-D01); no other state is marked | SW2024 |
 | V24 | Additive usages (3.2): an addition to an inherited part needs no definition and names no other one (ADD-D02); a member with an inherited name needs redefines in an addition (ADD-D01); an entry with an inherited trigger identity is ignored in an addition with a warning naming its differences (ADD-D03) and redefines on an entry needs one (ADD-D04); every rule of the combined occurrence applies; each suggested edit is the stated insertion or removal of `redefines` | SW2001/2003/2005/2007/2008/2023 |
-| V27 | Inline parts (0.4): a child usage with a body and no definition that adds to no inherited part is valid (INL-S01); a count after it is a syntax error at the count (INL-D02); a usage with neither a definition nor a body is an error (INL-D03); an inline part named close to an inherited part warns with the inherited name as quick fix, by the length-scaled limit (INL-D01) | SW2000/2003/2025 |
+| V27 | Inline parts (0.4): a child usage with a body and no definition that adds to no inherited part is valid (INL-S01); a count after it is a syntax error at the count (INL-D02); a usage with neither a definition nor a body is an error (INL-D03); an inline part named close to an inherited part warns with the inherited name as quick fix, by the length-scaled limit (INL-D01); a redefinition of an inline part, or of an addition to one, and a part redefinition without a definition are one error each (INL-D04) | SW2000/2003/2025 |
+| V28 | Removed 3.2 forms (0.4, KWR-G01): each is one syntax error at its word with what 0.4 writes and `swaml migrate` (KWR-D01), the source's other syntax errors kept; the removed words are basic names; send to an operation member is an error (KWR-D03) | SW2000/2004 |
 
 Validation MUST rebuild semantic string paths as well as indexed references after workspace changes/additions/deletions. Negative lookups matter: a newly loaded declaration may make a previously resolved short name ambiguous. Malformed source remains editable and invalid; recovery cannot silently accept a different program. Definite-return analysis may be conservative rather than solving arbitrary conditions. Dynamic numeric/index/termination failures remain runtime obligations.
 
@@ -48,10 +49,10 @@ Validation MUST rebuild semantic string paths as well as indexed references afte
 | E05 | Ordered expression/flow execution, loop limits, copied iteration, checked arithmetic/indexes, lazy try without rollback |
 | E06 | States in the flow: entry once, looks in written order, one message per look, timers once per arrival, unnamed input dropped while a state waits, completion at the end of the flow |
 | E07 | Entry release/deadline accounting, finite step/backlog/concurrent resources and explicit violations outside try |
-| E08 | Armed interrupt extent across callees/suspensions, same-activation unwind, terminal cancellation and no server rollback |
+| E08 | Cancellation of a pending request by a leave that ends a part (PAR-R05): terminal cancellation, suppressed late replies and no server rollback (interrupt regions end with 3.2) |
 | E09 | One fresh after activation per successful whole completion after unlock, failure suppression and new context/deadline |
 | E10 | Run/source/target/profile/option provenance, package and isolated component targets, trace ordinals with statement sources, occurrence stores and open observed timing intervals |
-| E11 | Fresh package run per case script, release after startup entries, retained early actor input, on call replies, normal primary-subject calls with actual context/lock suspension and restoration, test inspection/helper access under its serial lock, stop on script completion or failure and pass/fail/inconclusive/no checks results with statement identities |
+| E11 | Fresh package run per case script, release after startup entries, retained early actor input, replies of answering `on receive` branches, normal primary-subject calls with actual context/lock suspension and restoration, test inspection/helper access under its serial lock, stop on script completion or failure and pass/fail/inconclusive/no checks results with statement identities |
 | E12 | Place evaluation order, kept right-side writes, `Bounds` with unchanged root, `write.place` |
 | E13 | Conditional evaluates only the selected branch |
 | E14 | `sqrt` correctly rounded and `Arithmetic` below zero; `intText`; `realText` with ties away from zero, unsigned zero, `Bounds` above 15 decimals and from 1e21; `now()` live logical time in every activation |
@@ -65,6 +66,7 @@ Validation MUST rebuild semantic string paths as well as indexed references afte
 | E22 | Every 3.0 source keeps its 3.0 diagnostics, results and traces apart from `profile` and `languageVersion`; `parallel` stays a basic name |
 | E23 | Additive usages (3.2): an addition runs as the occurrence of its part with the part's members and entries and its own (ADD-S01), every element of a family separately (ADD-S05); combined schedules base first with replacements in place, released in that order at equal period (ADD-R02); each entry with its own guard and deadline (ADD-R03); an addition keeps its part's place among occurrences and releases (ADD-R01); every 3.1 source keeps its diagnostics, results and traces apart from `profile` and `languageVersion`, except the new warning SW2022 (UNR-D01), which a valid 3.1 source with statements after a state that is never left now gets (none in the repository does) |
 | E24 | Inline parts (0.4): each occurrence of an owner has one occurrence of each inline part, with its own store, schedule and connected ports (INL-S01); an addition to an inline part keeps it and adds to it |
+| E25 | 3.2 sources after `swaml migrate` (0.4): every example of the 0.3.3 release, migrated, keeps its diagnostics apart from the removed SW2012 and idempotency checks, its case verdicts and messages, final stores, machines and observation counts per kind (gate D, `scripts/compatibility-0-3-3.mjs`, recorded with the built v0.3.3 release); differences are accepted only by name with a reason (`ACCEPTED`), and none changes a verdict, a status or a final store: the `exit;` the migration writes in a state that 3.2 passed through (example 04), the state `Region1` the migration writes for the interruptible region of example 19, and the hand rewrites of the three regions the migration refuses (example 32 and the V2X and door controller showcases, as `docs/MIGRATION_0_4.md` shows); an accepted difference that no result shows any more fails too |
 
 A deterministic reference run may choose one permitted order/delivery outcome. Its tests do not establish all possible traces or real transport reliability. A target implementation identifies additional scheduling/transport assumptions and evidence. Idempotency annotations are checked declarations, not proofs of side-effect behavior.
 

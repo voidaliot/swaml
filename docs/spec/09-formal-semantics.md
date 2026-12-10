@@ -1,6 +1,6 @@
 # 9. Formal semantics
 
-Normative schemas of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
+Normative schemas of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
 
 ## 9.1 Domains
 
@@ -44,7 +44,6 @@ Values are bounded primitive scalars, nominal enums/records and fixed copied arr
 | for | Fresh initializer scope; bool condition; mutable typed update; fresh body scope each iteration |
 | for in | Collection T[n], explicit compatible element type; copied collection; fresh element/body scope |
 | wait/receive | Suspended continuation; owned input with explicit payload binding for receive; no implicit failure/payload name |
-| interruptible | Operation without states, exclusive required input; protected and handler scopes share only outer locals |
 | state condition | bool, effects pure or reads state; an `if` in a state's braces is tested at every look of the state (SIF-R02) |
 | concurrent entry | Callee transitive effect has no write and body has no states |
 | parallel (3.1) | Two or more parts, each a block typed in the scope around the parallel with its outer locals read only (PAR-S06); in the flow or last in a state's braces; effect the union of its parts' effects |
@@ -71,7 +70,6 @@ Scalar type assignability uses widening, with checked integral value conversion 
 | reply | Before expiry and while pending, set immutable succeeded/failed terminal, copy success result/out, ready caller |
 | timeout | At expiry, pending becomes failed; ready failure continuation; tie beats reply |
 | try success/failure | Return e value on success; on RuntimeFault evaluate fallback lazily with existing σ/Q effects retained |
-| interrupt | Match active region; disarm/unwind protected continuation, cancel pending correlation as interrupted, retain activation/deadline/outer ρ and committed effects |
 | state arrival | Observation, timer start, entry once, computed timers; a parent reaches its first inner state, every other state makes its arrival look and waits unless it leaves; from 0.4 a state with nothing to look at rests (SIF-R01, RST-S01) |
 | look | Levels outermost first, items in written order; present lines and every statement run; the first leave ends it; it runs to completion holding L[o] unless a block suspends (SIF-R02, SIF-R12) |
 | state wait | Timers that ran out first, then drop unnamed owned input, then a queued named message (picked now) or a pending wake in zero time (the wait end at phase 2), else wait without L[o] for a timer (phase 1), a named delivery (phase 2) or a wake (SIF-R05, SIF-R07) |
@@ -91,7 +89,7 @@ Scalar type assignability uses widening, with checked integral value conversion 
 | violation | Deadline, activation overflow, step/concurrent resource or clock failure stops the reference run and bypasses try |
 | case script | A fresh package configuration adds one serial script activation after startup releases; direct primary-subject calls borrow its actual serial context, script emissions/requests/receives use actor ports, on call replies to the pending correlation, and script completion or failure stops the run |
 
-At terminal correlation, later replies cannot change R. Inactive interrupt input is discarded observably. Receive statements preserve queued early input. A state's unnamed input is dropped while it waits and leaves its timers intact. A state's timers count from its arrival, before `on entry`. When a state begins to wait, timers that ran out make a look first, then queued input is looked at in delivery order (chapter 6.5, SIF-R01 to SIF-R06). Deadline/timeout measurements include suspension and backlog; zero-cost interpreter steps do not supply physical cost evidence.
+At terminal correlation, later replies cannot change R. Receive statements preserve queued early input. A state's unnamed input is dropped while it waits and leaves its timers intact. A state's timers count from its arrival, before `on entry`. When a state begins to wait, timers that ran out make a look first, then queued input is looked at in delivery order (chapter 6.5, SIF-R01 to SIF-R06). Deadline/timeout measurements include suspension and backlog; zero-cost interpreter steps do not supply physical cost evidence.
 
 ## 9.4 Projection and adequacy
 

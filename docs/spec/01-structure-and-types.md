@@ -1,6 +1,6 @@
 # 1. Structure, names and types
 
-Normative chapter of [swa.ml 3.2](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md).
 
 ## 1.1 Names and documentation
 
@@ -15,6 +15,7 @@ A name is written as a basic name, an ASCII letter or underscore followed by ASC
 | WP2-S01 | **Contextual words.** From 3.0, `view`, `state`, `in` and `out` are contextual: they keep their keyword roles (views, states, parameter directions, `for … in`) and are legal names in every name position: attribute, local, parameter, operation, state, component, port, port member and endpoint, view, enum literal, field, package segment, and both positions of `for (x: T in values)`. `when`, `initial` and `final`, reserved in 2.2, are no words of 3.0 and later editions and are basic names in every position (`RETIRED_IN_3_0`); `defer` is a basic name in every edition (WP5-S01). |
 | WP2-M01 | **Edition-aware spelling.** Name services (`formatName`, `formatQualifiedName` and `formatPath` in `src/language/names.ts`) take the workspace edition. For a 3.0 or later workspace they write a contextual word, and `when`, `initial` and `final`, as a basic name; for a 2.2 or earlier workspace they keep quoting `view`, `state`, `in`, `out`, `when`, `initial` and `final`, which are reserved there. A quoted spelling such as 'state' remains valid and denotes the same name. |
 | WP5-S01 | *Rejected.* `defer` is not a word of the language; it is a basic name in every position, as in 2.2. Input that must be kept while a state cannot act on it is remembered in a variable (chapter 3.6). |
+| KWR-G01 | **Removed words (0.4).** `record`, `void`, `idempotent`, `publish`, `call` and `interruptible` are no words of 0.4 and later editions and are basic names in every position (`RETIRED_IN_0_4`); `times`, contextual in 3.2, is a basic name too. Name services quote them for a 3.2 or earlier workspace, where they are words. Each 3.2 form that used one is a syntax error in 0.4, reported once at its word with what 0.4 writes and the hint `swaml migrate <file> rewrites it.` (KWR-D01, chapter 4.4; [migration guide](../MIGRATION_0_4.md)): `record T { f = v; }` is written `{ f = v; }` (KWR-S02); `returns void` is left out (an operation without `returns` has no result); `idempotent` is dropped (KWR-S04); `publish p.e(x);` is `send p.e(x);` (KWR-S03); `on call p.m(x)` is `on receive p.m(x)` (KWR-S01); `while (c, 5 times)` is `while (c, 5)`; and `interruptible { … } on receive p.m(x) { … }` is a state whose event line leaves it (chapter 3.6). The language accepts no old spelling as an alias (issue [#80](https://github.com/voidaliot/swaml/issues/80), ADR [0029](../decisions/0029-inline-parts-and-definitions.md)). |
 
 The words keep their keyword roles next to their name uses:
 
@@ -121,6 +122,7 @@ Every occurrence of `Pair` has its own `left` and `right`, each with its own sto
 | INL-S02 | **No count.** A multiplicity follows only a definition (`component cells: Cell[2];`); a count after an inline part is a syntax error (INL-D02). |
 | INL-S03 | **Definition or body.** A component usage needs a definition or a body: `component x;` is an error at package level and inside a component (INL-D03). |
 | INL-S04 | **Misspelled addition.** An inline part whose name is close to the name of a part of its owner's base, which the owner does not add to, is valid and gets a warning with the inherited name as quick fix (INL-D01, `misspelledPart`). Close means an edit distance (insert, delete, replace, or swap two neighbouring letters, compared without case) of at most none for a shorter name below four letters, one from four letters and two from eight, or a difference only in case from two letters (`nameDistance`, `misspellingLimit`). A typed new part gets no warning. |
+| INL-S05 | **No redefinition of an inline part.** A `redefines component` of an inherited inline part, or of an addition to one, is an error in 0.4, whether it writes a body or a definition (INL-D04): it would replace the whole inherited part, its nested parts, operations and schedule included, which issue #80 left to the owner, so 0.4 refuses it and the owner may allow it later without breaking a source. An addition to an inline part stays valid (ADD-S01). A part redefinition names a definition, as in 3.2: `redefines component x { … }` without one is the same error, with a message that names the inherited part's definition. |
 
 ## 1.3 State and lexical values
 
@@ -134,7 +136,7 @@ var declares an activation/block local. in is the default parameter direction an
 
 ## 1.4 Value domains
 
-bool, byte (0–255), uint (0–9007199254740991), int (−9007199254740991 through 9007199254740991), finite real and string are primitive domains. void has no values and is only an operation result. Records and enums are nominal by qualified declaration identity. A datatype declares every field explicitly; a record construction supplies each once, with no extra fields. Enum literals use Type.literal; a live value named Type takes precedence, so a qualified enum reference avoids ambiguity.
+bool, byte (0–255), uint (0–9007199254740991), int (−9007199254740991 through 9007199254740991), finite real and string are primitive domains. An operation without `returns` has no result; its completion has no value (void in the semantics, which 0.4 no longer names in source). Records and enums are nominal by qualified declaration identity. A datatype declares every field explicitly; a value in braces, `{ f = v; }`, supplies each field once, with no extra fields, and takes its data type from its place (KWR-S02). Enum literals use Type.literal; a live value named Type takes precedence, so a qualified enum reference avoids ambiguity.
 
 Fixed arrays have positive safe extents, copied elements and invariant element type/extent. Array literals are checked elementwise against their destination type. Index expressions are integral; literal out-of-range indexes fail statically and dynamic bounds fail at runtime.
 
@@ -142,6 +144,7 @@ Fixed arrays have positive safe extents, copied elements and invariant element t
 | --- | --- |
 | WP1-S02 | **Selectors.** After a first `[index]`, a value reference or assignment target continues with any sequence of `.field` and `[index]` selectors. `.f` selects a field of a record type and `[i]` indexes a fixed array with an integral index; the result type is the field or element type. Index expressions evaluate left to right. A read takes its root first, then applies each selector in turn (WP1-R04); a place reads its root after its right side (WP1-R01). A read yields a copy. Reference values remain absent. |
 | WP1-S03 | **Static index range.** A literal index outside the extent of the indexed array type is a static error, at every selector position. |
+| KWR-S02 | **Values in braces (0.4).** A value in braces `{ f = v; … }` has the data type its place expects: the declared type of an attribute, variable or field it initializes or is assigned to, of the parameter it is passed to (operation call, schedule entry, `send`), of the result it is returned as, the element type where an array of a data type is expected (array literal, `for … in`), the type of the other side of `==` or `!=`, and the type expected of the whole for each branch of a conditional and for the fallback of `try`. Fields are checked against that data type: each field exactly once (`Missing field {f}.`, `Unknown field {f}.`), each value assignable to its field type with scalar widening, as for `record T { … }` in 3.2. A place that expects no data type, such as an arithmetic operand, a call of an untyped helper, both sides of one comparison or a statement of its own, is SW2002 (KWR-D02, which names the place's type when it has one). The type of a value in braces is recorded for runs, rename, definition and completion (`recordTypes` in `semantic.ts`), so a field rename reaches the fields written in braces. A statement never starts with a value in braces: braces alone are no block (SW2006). |
 
 Both are SW2002 (WP1-D04). A place such as `statuses[index].confirmed` is assigned in place (section 3.3); a read such as `recent[i].vehicleId` copies one field of one element:
 
@@ -156,8 +159,8 @@ package Values {
     open: bool;
   }
   component def Memory {
-    attribute statuses: DtcStatus[2] = [record DtcStatus { confirmed = false; occurrences = 0; }, record DtcStatus { confirmed = false; occurrences = 0; }];
-    attribute recent: Alert[2] = [record Alert { vehicleId = "TRK-101"; open = true; }, record Alert { vehicleId = "VAN-7"; open = false; }];
+    attribute statuses: DtcStatus[2] = [{ confirmed = false; occurrences = 0; }, { confirmed = false; occurrences = 0; }];
+    attribute recent: Alert[2] = [{ vehicleId = "TRK-101"; open = true; }, { vehicleId = "VAN-7"; open = false; }];
     operation confirm(index: uint) {
       statuses[index].confirmed = true;
       statuses[index].occurrences = statuses[index].occurrences + 1;

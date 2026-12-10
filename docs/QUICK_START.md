@@ -1,4 +1,4 @@
-# Quick start: swa.ml 3.2
+# Quick start: swa.ml 0.4
 
 Read a model in this order: components, attributes, ports, operations, schedule, connections. A def defines a reusable type/body; a usage creates a distinct occurrence. Every value has an explicit type. Every cross-component message has an owned port and explicit route.
 
@@ -7,7 +7,7 @@ package HelloGuide {
   port def Greeting { provides event message(text: string); }
   component def Speaker {
     port output: Greeting;
-    operation greet() { publish output.message("Hello, swa.ml"); }
+    operation greet() { send output.message("Hello, swa.ml"); }
     schedule { on start greet(); }
   }
   component def Listener {
@@ -67,10 +67,10 @@ package CourtesyLamp {
   connect (car.toLamp, lamp.door);
   associate car to 'Lit while the door is open';
   test 'Lit while the door is open' of lamp {
-    publish car.toLamp.opened();
+    send car.toLamp.opened();
     wait 1ms;
     assert lamp.lit;
-    publish car.toLamp.closed();
+    send car.toLamp.closed();
     wait 1ms;
     assert not lamp.lit;
   }

@@ -1,15 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-10
 
-### Examples
+### Language
 
-- Add the window-lifter ECU tutorial (`examples/tutorial/window-lifter/`): a car window-lifter model (LIN switch panel, Hall position tracking, anti-pinch reversal, a periodic controller state machine, deadlines, requirements, use cases, tests, deployment and seven views) with seven steps that each validate on their own, and a README. Every step declares the package `WindowLifter`, so `scripts/validate-examples.mjs` validates each file under `examples/tutorial/` on its own instead of in the shared examples workspace, and `.swamlignore` excludes the folder from an editor's examples workspace. `examples/simulation/cases.json` expects the five cases of step 6, step 7 and the finished model to pass.
+- Release 0.4.0 implements the edition **0.4**, the major and minor number of the release ([release notes](docs/RELEASE_0_4_0.md), [release numbers](docs/RELEASE_NUMBERS.md)): `spec/standard.json`, `--language-version`, the edition a host reports, the inventories and the site name 0.4, the profile is `swaml-reference/0.4` and the package 0.4.0. Code compares editions with `editionRank`, since 0.4 follows 3.2. A `--language-version` of 4.0 or of a 0.1.x to 0.3.x release number gets a hint that names the edition to use.
+- States rest (issue #77, RST-S01): a state with nothing to look at waits there for good instead of passing through, with the information SW2024 and the quick fix that writes `exit;` (RST-D01).
+- Remove `record`, `void`, `idempotent`, `publish`, `call`, `times` and `interruptible` (issue #80, KWR-G01): a value in braces takes its data type from its place (KWR-S02, SW2002 KWR-D02), `send` emits events, `on receive` serves a provided operation (KWR-S01), `send` to an operation is SW2004 (KWR-D03), loop limits drop `times`, any provided operation may stand behind `atLeastOnce` (KWR-S04), and cancellation is written with states. Each 3.2 form is one SW2000 at its word naming `swaml migrate` (KWR-D01); the formatter writes `[{` and `({` without a space. Trace kinds `publish` and the release cause `call` are kept.
+- Inline parts (issue #80, INL-S01 to INL-S05, [ADR 0029](docs/decisions/0029-inline-parts-and-definitions.md)): `component cpu { … }` without a definition inside a component is a new part; a near-miss of an inherited name warns (SW2025, INL-D01); no count on an inline part (INL-D02); `component x;` says what to write (INL-D03); a redefinition of an inline part, or one without a definition, is refused (INL-D04). `isInlinePart`, `hasDefinition`, `misspelledPart`, `nameDistance` and `misspellingLimit` are exported from `@swaml/language/semantic`.
 
 ### Tooling
 
+- `swaml migrate` rewrites 3.2 sources to 0.4 ([migration guide](docs/MIGRATION_0_4.md)): the removed forms, `exit;` in every state 3.2 passed through, and interrupt regions as states where that keeps their meaning, with a note on a message at the instant of release; it refuses the other regions with the reason. It writes every file or none and reports validation errors at positions of the files on disk.
+- Compatibility gate D (`scripts/compatibility-0-3-3.mjs`): every example of the 0.3.3 release, recorded with the built v0.3.3 release, keeps its diagnostics, verdicts, final stores, machines and observation counts after migration, apart from five differences accepted by name. The 2.2 gates read their recorded sources through `swaml migrate`.
 - `.swamlignore` also excludes `libraries/`: the library sources are built into the core, and an editor that loaded them too saw every `Swaml::*` package twice (111 errors in the examples workspace).
 - `.swamlignore` also excludes `test/fixtures/`: opening the repository in an editor loaded the older copies of the showcase models beside the current ones and reported every name as ambiguous (1,496 errors for the door controller alone).
+
+### Examples and documentation
+
+- Every example, showcase, tutorial and complete documentation fence is written in 0.4; the three interrupt regions `swaml migrate` refuses (example 32, the V2X and door controller showcases) are rewritten by hand as states. The normative chapters, guides, figures, notation, modeling overview, demos and site data are regenerated for 0.4; the reference book adds the 0.4.0 release notes, the migration guide and ADR 0029, and shows the sources quoted in earlier release notes as text.
+- Add the window-lifter ECU tutorial (`examples/tutorial/window-lifter/`): a car window-lifter model (LIN switch panel, Hall position tracking, anti-pinch reversal, a periodic controller state machine, deadlines, requirements, use cases, tests, deployment and seven views) with seven steps that each validate on their own, and a README. Every step declares the package `WindowLifter`, so `scripts/validate-examples.mjs` validates each file under `examples/tutorial/` on its own instead of in the shared examples workspace, and `.swamlignore` excludes the folder from an editor's examples workspace. `examples/simulation/cases.json` expects the five cases of step 6, step 7 and the finished model to pass.
 
 ## 0.3.3 — 2026-12-01
 
