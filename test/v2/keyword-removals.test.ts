@@ -162,3 +162,26 @@ test('KWR-S04: atLeastOnce delivery serves a request at least once with no idemp
   component def Client { reversed port api: Api; operation go() { api.store(3); } schedule { on start go(); } }
   component Demo { component server: Server; component client: Client; connect : Twice (server.api, client.api); } }`);
 });
+
+test('KWR-D01: a syntax error that is not a removed form is still reported at its place (review C-2)', async () => {
+    const source = `package Test {
+  port def L { provides event e(n: int); provides operation g(); }
+  component Demo {
+    port p: L;
+    attribute n: int = 0;
+    operation g() { }
+    operation f() { publish p.e(1); n = n + ; }
+    schedule { on call p.g() g(); on every 5ms f() deadline; }
+  }
+}`;
+    const found = (await parse(source)).errors.map(e => [e.code, e.range.start.line, e.range.start.character, e.data?.removedForm ?? 'syntax']);
+    // publish and on call are reported as removed forms; n + ; and deadline without its duration as the syntax errors they are.
+    assert.deepEqual(found, [['SW2000', 6, 20, 'publish'], ['SW2000', 6, 44, 'syntax'], ['SW2000', 7, 18, 'call'], ['SW2000', 7, 59, 'syntax']]);
+});
+
+test('KWR-D02: braces alone are one error that says a block needs its statement; a place of another type is named (review C-3)', async () => {
+    const alone = (await parse(`package Test { datatype P { a: int; } component Demo { operation f() { { a = 2; }; } } }`)).errors.map(e => `${e.code} ${e.message}`);
+    assert.deepEqual(alone, ['SW2006 Expression statements must call an operation or try: braces alone are no block, as a block belongs to if, while, for, a state or an event line, and a value in braces stands where its place gives a data type (KWR-S02).']);
+    const typed = (await parse(`package Test { datatype P { a: int; } enum C { r, g } component Demo { attribute x: C = { a = 2; }; attribute y: int[1] = [{ a = 1; }]; attribute z: P[1] = { a = 2; }; } }`)).errors.map(e => String(e.message).replace(/: write it .*/u, ''));
+    assert.deepEqual(typed, ['A value in braces needs a data type from its place, and its place has the type Test::C', 'A value in braces needs a data type from its place, and its place has the type int', 'A value in braces needs a data type from its place, and its place has the type Test::P[1]']);
+});

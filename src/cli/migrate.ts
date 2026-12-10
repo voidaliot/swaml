@@ -73,7 +73,8 @@ function diff(m: FileMigration): string[] {
  * directories. A file that is already 0.4 is left as it is. A dry run by default: it prints what would change (a
  * summary per machine and the changed lines) and writes nothing; --write writes the files. Every migrated file is
  * validated with the current language as one workspace with the other files given; a file that is refused (with the
- * reason and its line:column) or does not validate is reported, and then nothing is written at all. Exit codes: 0 when
+ * reason and its line:column) or does not validate (with positions of the file) is reported, and then nothing is written
+ * at all: every file or none. Files that are separate models are migrated one at a time. Exit codes: 0 when
  * every file migrates or has nothing to migrate, 1 on a refusal or a migrated file with errors, 2 on a usage error or a
  * file that cannot be read.
  */
@@ -169,11 +170,12 @@ export async function migrateCommand(args: string[]): Promise<number> {
     // Nothing is written unless every migrated file validates as part of the workspace given.
     if (migrated.length) {
         const texts = new Map(files.map(f => [f, results.get(f)!.text ?? sources.get(f)!]));
-        const errors = await validateMigrated(texts);
+        const errors = await validateMigrated(texts, new Map(migrated.map(f => [f, results.get(f)!.sourceAt])));
         for (const file of migrated)
             if (errors.get(file)!.length) {
                 failed = true;
-                console.log(`${shown(file)}: the migrated text does not validate, nothing written\n  ${errors.get(file)!.join('\n  ')}`);
+                const where = results.get(file)!.positions === '3.0' ? ' (positions of the 3.0 text its machines became)' : ' (positions of the file)';
+                console.log(`${shown(file)}: the migrated text does not validate, nothing written${where}\n  ${errors.get(file)!.join('\n  ')}`);
             }
     }
     if (write && !failed) {
@@ -184,8 +186,9 @@ export async function migrateCommand(args: string[]): Promise<number> {
         }
     }
     const nothing = files.length - migrated.length - [...results.values()].filter(r => r.refused.length).length;
+    // swaml migrate writes every file or none (review m8), and validates the files given as one workspace (review E-1).
     if (failed)
-        console.log(`No file written: fix the reasons above (or the source) and run swaml migrate again.`);
+        console.log(`No file written: swaml migrate writes every file given or none. Fix the reasons above (or the source) and run swaml migrate again, or leave out the files refused. Files that are separate models, such as the steps of a tutorial that each declare the same package, are migrated one at a time, since the files given are validated as one workspace.`);
     else if (write)
         console.log(`Migrated ${migrated.length} file(s); ${nothing} file(s) had nothing to migrate.`);
     else

@@ -42,6 +42,11 @@ export interface FileMigration {
     exits?: { line: number; column: number; state: string; operation: string }[];
     regions?: { line: number; column: number; operation: string; states: string[]; note?: string }[];
     positions?: 'file' | '3.0';
+    /**
+     * The 1-based position in the file (in a 2.2 file, in the 3.0 text its machines became) of a 1-based position of the
+     * migrated text, for reporting what the migrated text's validation finds where the user can see it (review E-2).
+     */
+    sourceAt?: (line: number, column: number) => { line: number; column: number };
     /** True when the file is already 0.4: it parses as 0.4 and not as 3.2, so it has nothing to migrate. */
     current?: boolean;
     refused: MigrationRefusal[];
@@ -179,18 +184,22 @@ export async function migrateFile(original: string): Promise<FileMigration> {
         forms: m.forms.map(f => ({ form: f.form, ...at(f.offset) })), exits: m.exits.map(e => ({ ...at(e.offset), state: e.state, operation: e.operation })),
         regions: m.regions.map(r => ({ ...at(r.offset), operation: r.operation, states: r.states, ...(r.note ? { note: r.note } : {}) })), positions: positions as 'file' | '3.0'
     };
-    return { text: text !== source ? back(text) : undefined, base: source, baseText: text, edits: lineEdits(source, text), machines, guards: guardLines, refused: [], map, ...report };
+    const offsetIn = (t: string, line: number, column: number) => { let o = 0; for (let l = 1; l < line && o >= 0; l++) o = t.indexOf('\n', o) + 1; return Math.min(t.length, Math.max(0, o) + column - 1); };
+    const sourceAt = (line: number, column: number) => at(m.toSource ? m.toSource(offsetIn(text, line, column)) : offsetIn(text, line, column));
+    return { text: text !== source ? back(text) : undefined, base: source, baseText: text, edits: lineEdits(source, text), machines, guards: guardLines, refused: [], map, sourceAt, ...report };
 }
 
 /**
  * Validates the migrated files as one workspace with the current language, beside the files given unchanged; returns the
  * errors of each file (an empty list when it validates), as "line:column code message".
  */
-export async function validateMigrated(texts: Map<string, string>): Promise<Map<string, string[]>> {
+export async function validateMigrated(texts: Map<string, string>, sourceAt?: Map<string, ((line: number, column: number) => { line: number; column: number }) | undefined>): Promise<Map<string, string[]>> {
     const { shared, Swaml } = createSwamlServices(EmptyFileSystem);
     const documents: LangiumDocument[] = [...texts].map(([file, text], i) => Swaml.shared.workspace.LangiumDocumentFactory.fromString(text, URI.parse(`file:///migrated/${i}/${encodeURIComponent(file)}`)));
     for (const d of documents)
         shared.workspace.LangiumDocuments.addDocument(d);
     await shared.workspace.DocumentBuilder.build(documents, { validation: true });
-    return new Map([...texts.keys()].map((file, i) => [file, (documents[i].diagnostics ?? []).filter(d => d.severity === 1).map(d => `${d.range.start.line + 1}:${d.range.start.character + 1} ${d.code ?? ''} ${d.message}`)]));
+    // A position is given in the file when sourceAt maps it there (review E-2), else in the migrated text.
+    const where = (file: string, line: number, column: number) => { const p = sourceAt?.get(file)?.(line, column); return p ? `${p.line}:${p.column}` : `${line}:${column}`; };
+    return new Map([...texts.keys()].map((file, i) => [file, (documents[i].diagnostics ?? []).filter(d => d.severity === 1).map(d => `${where(file, d.range.start.line + 1, d.range.start.character + 1)} ${d.code ?? ''} ${d.message}`)]));
 }

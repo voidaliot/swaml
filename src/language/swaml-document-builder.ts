@@ -1,4 +1,4 @@
-import { AstUtils, DefaultDocumentBuilder, DefaultDocumentValidator, DocumentState, type LangiumDocument, type AstNode, type BuildOptions, type LinkingError, type LangiumSharedCoreServices, type ValidationOptions } from 'langium';
+import { AstUtils, DefaultDocumentBuilder, DefaultDocumentValidator, DocumentState, type LangiumCoreServices, type LangiumParser, type LangiumDocument, type AstNode, type BuildOptions, type LinkingError, type LangiumSharedCoreServices, type ValidationOptions } from 'langium';
 import type { CancellationToken, Diagnostic } from 'vscode-languageserver';
 import { isModel, isPackage, type Model, type Package } from './generated/ast.js';
 import { LIBRARY_3_0_URI, isLibraryCopyDocument, invalidateSemanticCaches } from './semantic.js';
@@ -87,16 +87,62 @@ export const REMOVED_FORM_HINT = ' swaml migrate <file> rewrites it.';
  * The 3.2 forms in text that 0.4 removes (KWR-D01), outside comments and strings, in text order: the form, the offset
  * and length of its removed word, and the message without REMOVED_FORM_HINT.
  */
-export function removedForms(text: string): { form: RemovedForm; offset: number; length: number; message: string }[] {
-    const code = codeOnly(text), found: { form: RemovedForm; offset: number; length: number; message: string }[] = [];
+export function removedForms(text: string): { form: RemovedForm; offset: number; length: number; message: string; end: number }[] {
+    const code = codeOnly(text), found: { form: RemovedForm; offset: number; length: number; message: string; end: number }[] = [];
     for (const { form, pattern, message } of REMOVED_FORMS)
         for (const m of code.matchAll(pattern))
-            found.push({ form, offset: m.indices![1][0], length: m[1].length, message });
+            found.push({ form, offset: m.indices![1][0], length: m[1].length, message, end: m.index + m[0].length });
     return found.sort((x, y) => x.offset - y.offset);
+}
+/**
+ * text with each removed form (KWR-D01) written as 0.4 would parse it, and the map from
+ * an offset of that text back to text: record T { becomes blanks, publish becomes send, on call becomes
+ * on receive, times and idempotent become blanks, and interruptible becomes if (true), so the protected body and its
+ * handler parse as an if and a receive. Only the parser errors this text still has are errors of the source apart from
+ * its removed forms (review C-2).
+ */
+export function withoutRemovedForms(text: string, forms: readonly { form: RemovedForm; offset: number; length: number; end: number }[]): { text: string; back: (offset: number) => number } {
+    const edits = [...forms.flatMap(f => {
+        switch (f.form) {
+            case 'record': return [{ start: f.offset, end: f.end - 1, text: ' '.repeat(f.end - 1 - f.offset) }];
+            case 'publish': return [{ start: f.offset, end: f.offset + f.length, text: 'send   ' }];
+            case 'call': return [{ start: f.offset, end: f.offset + f.length, text: 'receive' }];
+            case 'interruptible': return [{ start: f.offset, end: f.offset + f.length, text: 'if (true)    ' }];
+            case 'times': case 'idempotent': return [{ start: f.offset, end: f.offset + f.length, text: ' '.repeat(f.length) }];
+            default: return [];
+        }
+    })].sort((x, y) => x.start - y.start);
+    let out = '', from = 0;
+    const shifts: { at: number; by: number; start: number }[] = [];
+    for (const e of edits) {
+        if (e.start < from)
+            continue;
+        out += text.slice(from, e.start) + e.text;
+        shifts.push({ at: out.length, by: e.text.length - (e.end - e.start), start: e.start });
+        from = e.end;
+    }
+    out += text.slice(from);
+    const back = (offset: number) => {
+        let delta = 0;
+        for (const x of shifts) {
+            if (offset < x.at - (x.by > 0 ? x.by : 0))
+                break;
+            if (offset < x.at)
+                return x.start;
+            delta += x.by;
+        }
+        return offset - delta;
+    };
+    return { text: out, back };
 }
 export const LEGACY_MACHINE_MESSAGE = 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.';
 /** The portable service supplies the same stable diagnostics to CLI and LSP hosts. */
 export class SwamlDocumentValidator extends DefaultDocumentValidator {
+    private readonly parser: LangiumParser;
+    constructor(services: LangiumCoreServices) {
+        super(services);
+        this.parser = services.parser.LangiumParser;
+    }
     /** An ambiguous short name also points at each declaration that shares it. */
     protected override processLinkingErrors(document: LangiumDocument, diagnostics: Diagnostic[], options: ValidationOptions): void {
         const start = diagnostics.length;
@@ -126,7 +172,17 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
         const reported = forms.filter(f => parsing || f.form === 'void' && diagnostics.some(d => d.data?.code === 'linking-error' && covers(d, f)));
         if (reported.length) {
             const syntax = reported.some(f => f.form !== 'void');
-            diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic),
+            // The source parsed with its removed forms written as 0.4 would parse them keeps the syntax errors
+            // that are not theirs, at their own places (review C-2); the errors these forms caused are dropped.
+            const rest: Diagnostic[] = [];
+            if (syntax && !diagnostics.some(d => d.message === LEGACY_MACHINE_MESSAGE)) {
+                const clean = withoutRemovedForms(document.textDocument.getText(), reported), result = this.parser.parse(clean.text);
+                for (const error of result.parserErrors) {
+                    const token = error.token, start = Number.isNaN(token.startOffset) ? clean.text.length : token.startOffset, end = Number.isNaN(token.startOffset) ? start : (token.endOffset ?? token.startOffset) + 1;
+                    rest.push({ severity: 1, range: { start: at(clean.back(start)), end: at(Math.max(clean.back(start), clean.back(end))) }, message: error.message, data: { code: 'parsing-error' }, source: 'swaml' } as Diagnostic);
+                }
+            }
+            diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
                 ...diagnostics.filter(d => d.message !== LEGACY_MACHINE_MESSAGE && !(syntax && d.data?.code === 'parsing-error') && !(d.data?.code === 'linking-error' && reported.some(f => f.form === 'void' && covers(d, f))))];
         }
         return diagnostics.map(d => {

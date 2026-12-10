@@ -457,6 +457,8 @@ test('WP1-M03 the formatter prints places and selectors without spaces inside th
     const formatted = formatDocument(doc);
     assert.ok(formatted.includes('a[i].f = a[1].f + 1;'), formatted);
     assert.ok(formatted.includes('a[0] = a[i];'), formatted);
+    // A value in braces attaches to the bracket that opens its array (0.4, review C-1).
+    assert.ok(formatted.includes('attribute a: S[2] = [{'), formatted);
     const again = await parseHelper<a.Model>(services.Swaml)(formatted);
     assert.equal(formatDocument(again), formatted);
 });

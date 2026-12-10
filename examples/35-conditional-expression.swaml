@@ -29,7 +29,7 @@ package FaultDebounce {
     const attribute passedThreshold: int = -4;
     attribute helperCounters: int[2] = [0, 0];
     attribute counters: int[2] = [0, 0];
-    attribute statuses: DtcStatus[2] = [ {
+    attribute statuses: DtcStatus[2] = [{
       testFailed = false;
       confirmed = false;
       occurrences = 0;
@@ -38,7 +38,7 @@ package FaultDebounce {
       confirmed = false;
       occurrences = 0;
     }];
-    attribute helperStatuses: DtcStatus[2] = [ {
+    attribute helperStatuses: DtcStatus[2] = [{
       testFailed = false;
       confirmed = false;
       occurrences = 0;

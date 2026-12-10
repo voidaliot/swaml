@@ -16,6 +16,8 @@ ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationU
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
 PortDef: 'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';
 PortUsage: (redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');
+// 0.4 (KWR-G01): record, void, idempotent, publish, times, call and interruptible are no longer words of the language;
+// each 3.2 form is one SW2000 at its word that names swaml migrate (KWR-D01). Removed words are basic names.
 PortMember: direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';
 Connect: (redefines?='redefines')? 'connect' (name=Name)? (':' policy=[QosPolicy:QualifiedName])? '(' source=Path ',' target=Path ')' (documentation=Documentation? ';' | '{' documentation=Documentation? memberPolicies+=MemberPolicy+ '}');
 MemberPolicy: member=Name ':' policy=[QosPolicy:QualifiedName] documentation=Documentation? ';';
@@ -48,6 +50,7 @@ LocalVariable: 'var' name=Name ':' type=TypeRef '=' value=Expression ';';
 Assign: target=ValuePath ('[' index=Expression ']' selectors+=Selector*)? '=' value=Expression ';';
 Selector: '.' field=Name | '[' index=Expression ']';
 ExpressionStatement: expression=OrExpression ';';
+// 0.4 (KWR-S03): send sets a provided attribute or emits a provided event; the member's kind tells them apart.
 Send: kind='send' endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';
 Return: 'return' value=Expression? ';';
 // 3.0 (SIF-G01): else if. An ElseIf holds the one If written after else, as a one-statement list, so every block walker runs
@@ -55,6 +58,7 @@ Return: 'return' value=Expression? ';';
 // If, without a rule of its own, so a 2.2 else block costs the parser no extra rule call per nesting level (WP2-D05).
 If: 'if' '(' condition=Expression ')' (then=Block | then=ShortBody) ('else' (otherwise=Block | otherwise=ShortBody | otherwise=ElseIf))?;
 ElseIf: statements+=If;
+// 0.4: the limit of a loop is the expression after the comma, without times.
 While: 'while' '(' condition=Expression (',' limit=Expression)? ')' body=Block;
 Until: 'until' '(' condition=Expression (',' limit=Expression)? ')' body=Block;
 For: 'for' '(' initializer=LocalVariable condition=Expression ';' update=ForUpdate ')' body=Block;
@@ -62,6 +66,7 @@ ForUpdate infers Assign: target=Name '=' value=Expression;
 ForEach: 'for' '(' variable=Argument 'in' collection=Expression ')' body=Block;
 Wait: 'wait' (duration=Duration | '(' delay=Expression ')') ';';
 Receive: 'on' branches+=ReceiveBranch ('or' branches+=ReceiveBranch)* ('or' 'after' (timeout=Duration | '(' timeoutValue=Expression ')') timeoutBody=Block)?;
+// 0.4 (KWR-S01): on receive of a provided operation serves the request; of a required one, in a case script, answers it.
 ReceiveBranch: kind='receive' endpoint=EndpointPath '(' (bindings+=Name (',' bindings+=Name)*)? ')' body=Block;
 Fail: 'fail' reason=STRING ';';
 Assert: 'assert' condition=Expression ';';
@@ -112,6 +117,7 @@ TryExpression: 'try' '(' expression=Expression (',' fallback=Expression)? ')';
 CallExpression: target=Path '(' (args+=Expression (',' args+=Expression)*)? ')';
 ReferenceExpression: path=ValuePath ('[' index=Expression ']' selectors+=Selector*)?;
 Literal: {infer Literal} (number=Numeric | text=STRING | boolean=('true'|'false') | duration=Duration);
+// 0.4 (KWR-S02): a value in braces takes its data type from its place (KWR-D02 where the place gives none).
 RecordLiteral: {infer RecordLiteral} '{' fields+=FieldValue* '}';
 FieldValue: name=Name '=' value=Expression ';';
 ArrayLiteral: '[' (values+=Expression (',' values+=Expression)*)? ']';

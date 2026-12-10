@@ -570,6 +570,11 @@ export class SwamlValidator {
                 this.unknownPlaces.add(e);
             else
                 this.unknownPlaces.delete(e);
+            // A place with a known type that is no data type is named in KWR-D02 (review C-3).
+            if (!a.isDataType(d) && expected !== '?' && expected !== '')
+                this.placeTypes.set(e, expected);
+            else
+                this.placeTypes.delete(e);
         }
         else if (a.isConditionalExpression(e)) {
             this.braceType(e.then, expected);
@@ -584,6 +589,8 @@ export class SwamlValidator {
     }
     /** Values in braces placed where the expected type is unknown after another error (see braceType). */
     private unknownPlaces = new WeakSet<a.RecordLiteral>();
+    /** Values in braces placed where a type that is no data type is expected, by that type (see braceType). */
+    private placeTypes = new WeakMap<a.RecordLiteral, string>();
     private value(e: a.Expression, expected: string, env: Env, c?: Structure, op?: Executable, suspend = false): void {
         this.braceType(e, expected);
         const actual = this.infer(e, env, c, op, suspend), match = /^(.*)\[(\d+)\]$/.exec(expected);
@@ -812,8 +819,11 @@ export class SwamlValidator {
         if (a.isRecordLiteral(e)) {
             const d = recordTypes.get(e);
             if (!d) {
-                if (!this.unknownPlaces.has(e))
-                    this.report(e, 'SW2002', 'A value in braces needs a data type from its place: write it where a data type is expected, such as the value of a typed variable, attribute, field, parameter or result, or compare it with a typed value (KWR-D02).');
+                if (!this.unknownPlaces.has(e)) {
+                    const place = this.placeTypes.get(e), parts = place && /^(.*?)((?:\[\d+\])*)$/.exec(place)!;
+                    const shown = parts && (/^(?:bool|byte|uint|int|real|string)$/.test(parts[1]) ? parts[1] : formatQualifiedName(parts[1], MESSAGE_SPELLING)) + parts[2];
+                    this.report(e, 'SW2002', `A value in braces needs a data type from its place${shown ? `, and its place has the type ${shown}` : ''}: write it where a data type is expected, such as the value of a typed variable, attribute, field, parameter or result, or compare it with a typed value (KWR-D02).`);
+                }
                 e.fields.forEach(f => this.infer(f.value, env, c, op));
                 return '?';
             }
@@ -1147,10 +1157,15 @@ export class SwamlValidator {
                 // A half-typed jump, to; in a state's braces: say what is missing, and nothing about a value named to.
                 this.report(s, 'SW2008', 'to needs the state it goes to, as in to S; (to alone reads a value named to).');
             else if (a.isExpressionStatement(s)) {
+                if (a.isRecordLiteral(s.expression))
+                    this.unknownPlaces.add(s.expression);
                 const t = this.infer(s.expression, env, c, op, true), target = a.isCallExpression(s.expression) && this.callTarget(s.expression, c), out = target && (isExecutable(target) ? signature(target)?.parameters : target.parameters)?.some(x => x.direction === 'out');
                 if (t !== 'void' && t !== '?')
                     this.report(s, 'SW2006', 'A non-void result cannot be discarded.');
-                if (!a.isCallExpression(s.expression) && !a.isTryExpression(s.expression))
+                if (a.isRecordLiteral(s.expression))
+                    // Braces alone (review C-3): one error that says a block needs its statement, not a second about the value.
+                    this.report(s, 'SW2006', 'Expression statements must call an operation or try: braces alone are no block, as a block belongs to if, while, for, a state or an event line, and a value in braces stands where its place gives a data type (KWR-S02).');
+                else if (!a.isCallExpression(s.expression) && !a.isTryExpression(s.expression))
                     this.report(s, 'SW2006', 'Expression statements must call an operation or try.');
             }
             else if (a.isReturn(s)) {

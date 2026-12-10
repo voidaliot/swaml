@@ -289,3 +289,21 @@ test('0.4: a region that cannot keep its 3.2 meaning is refused at interruptible
         assert.equal(readFileSync(join(dir, 'r.swaml'), 'utf8'), before);
     }
 });
+
+test('0.4: errors of a migrated text that does not validate are given at positions of the file (review E-2), and the refusal says every file or none (E-1)', () => {
+    const dir = workspace({ 'e2.swaml': 'package T {\n  datatype P { a: int; }\n  component Demo { attribute r: P = record P { a = 1; }; attribute x: int = true; }\n}\n' });
+    const r = swaml(dir, '--write', 'e2.swaml');
+    assert.equal(r.status, 1, r.out);
+    // true is at column 77 of the file; the migrated text has it 9 columns earlier, after { a = 1; }.
+    assert.match(r.out, /e2\.swaml: the migrated text does not validate, nothing written \(positions of the file\)\n {2}3:77 SW2002 Expected int, received bool\./);
+    assert.match(r.out, /No file written: swaml migrate writes every file given or none\..*migrated one at a time/s);
+    assert.match(readFileSync(join(dir, 'e2.swaml'), 'utf8'), /record P/);
+});
+
+test('0.4: a migrated array of values in braces is formatted canonically, [{ … }] (review C-1)', () => {
+    const dir = workspace({ 'c1.swaml': 'package T {\n  datatype P {\n    a: int;\n  }\n  component Demo {\n    attribute r: P[2] = [record P {\n      a = 1;\n    }, record P {\n      a = 2;\n    }];\n  }\n}\n' });
+    assert.equal(swaml(dir, '--write', 'c1.swaml').status, 0);
+    assert.match(readFileSync(join(dir, 'c1.swaml'), 'utf8'), /attribute r: P\[2\] = \[\{\n {6}a = 1;\n {4}\}, \{/);
+    const check = (() => { try { return { status: 0, out: execFileSync(process.execPath, [cli, '--check-format', 'c1.swaml'], { cwd: dir, encoding: 'utf8' }) }; } catch (e) { return { status: e.status, out: String(e.stdout) + String(e.stderr) }; } })();
+    assert.equal(check.status, 0, check.out);
+});
