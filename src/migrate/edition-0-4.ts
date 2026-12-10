@@ -100,52 +100,134 @@ function reindent(text: string, indent: string): string[] {
     return lines.length ? [indent + first, ...rest.map(l => l.trim() ? indent + l.slice(Number.isFinite(common) ? common : 0) : '')] : [];
 }
 
-/** Whether a statement or expression may suspend: a wait, receive, state, parallel, region, remote call or a local call that may. */
-function suspends(n: AstNode, model: AstNode, seen = new Set<AstNode>()): boolean {
+/**
+ * The sources a callee is looked up in: the file's own model and the other files of the run (a base definition or an
+ * operation may be declared in another file). complete is false when another file could not be read by the 3.2 or the 0.4
+ * grammar, or when a definition that the region's component specializes is in no file of the run, so a callee may be
+ * declared where no lookup sees it.
+ */
+interface Callees { models: AstNode[]; complete: boolean }
+
+/**
+ * Why a statement or expression may suspend, or undefined when it provably does not (review E-3). waits: a wait, receive,
+ * state, parallel, region, remote call, or a local call of an operation whose body may suspend; redefinable: a local call
+ * of an operation of a component, which a part or a specialization, in any file, may redefine with a body that waits;
+ * unknown: a local call of a name that no file of the run declares while a file or a base definition is missing.
+ */
+type Suspension = { kind: 'waits' | 'redefinable' | 'unknown'; callee?: string } | undefined;
+
+function suspends(n: AstNode, callees: Callees, seen = new Set<AstNode>()): Suspension {
     for (const x of [n, ...AstUtils.streamAllContents(n)]) {
         const t = (x as any).$type as string;
         if (['Wait', 'Receive', 'Interruptible', 'StateStep', 'Parallel'].includes(t))
-            return true;
+            return { kind: 'waits' };
         if (t === 'CallExpression') {
             const target = (x as any).target as string;
             if (target.includes('.'))
-                return true;
-            // A local call suspends when any operation of that name in the source may: conservative, so a region is never
-            // rewritten on a wrong guess; a name the source does not declare is a library operation, which never suspends.
-            for (const op of AstUtils.streamAllContents(model).filter(o => (o as any).$type === 'Operation' && (o as any).name === target))
-                if (!seen.has(op) && (seen.add(op), (op as any).body && suspends((op as any).body, model, seen)))
-                    return true;
+                return { kind: 'waits' };
+            const why = calledSuspends(target.split('::').at(-1)!, callees, seen);
+            if (why)
+                return why;
         }
     }
-    return false;
+    return undefined;
+}
+
+/**
+ * Why a local call of name may suspend (see suspends). Every declaration of the name counts, in any component or file:
+ * conservative, so a region is never rewritten on a wrong guess. An operation or operation usage of a component may be
+ * redefined where the component is used or specialized, in a file the run does not see, so a call of it is never proven
+ * not to wait. A nested operation or a package operation runs its own body, a body-less usage its definition's. A name
+ * that no source declares is a package or library operation, which never suspends (SW2006), when every file of the run
+ * was read and every definition the component specializes is among them.
+ */
+function calledSuspends(name: string, callees: Callees, seen: Set<AstNode>): Suspension {
+    let declared = false;
+    for (const model of callees.models)
+        for (const op of AstUtils.streamAllContents(model).filter(o => ['Operation', 'OperationUsage'].includes((o as any).$type) && (o as any).name === name)) {
+            declared = true;
+            if (['ComponentDef', 'ComponentUsage'].includes((op as any).$container?.$type))
+                return { kind: 'redefinable', callee: name };
+            if (seen.has(op))
+                continue;
+            seen.add(op);
+            const body = (op as any).body, definition = (op as any).definition?.$refText as string | undefined;
+            const why = body ? suspends(body, callees, seen) : definition ? calledSuspends(definition.split('::').at(-1)!, callees, seen) : undefined;
+            if (why)
+                return why;
+        }
+    return declared || callees.complete ? undefined : { kind: 'unknown', callee: name };
+}
+
+/** Whether every definition that owner (a component def or usage) specializes or is typed by stands in a file of the run. */
+function basesKnown(owner: any, models: AstNode[]): boolean {
+    const find = (ref: any) => {
+        const name = (ref?.$refText as string | undefined)?.split('::').at(-1);
+        return name ? models.flatMap(m => AstUtils.streamAllContents(m).filter((d: any) => d.$type === 'ComponentDef' && d.name === name).toArray())[0] as any : undefined;
+    };
+    const seen = new Set<any>();
+    let d = owner.$type === 'ComponentUsage' ? (owner.definition ? find(owner.definition) : undefined) : owner;
+    if (owner.$type === 'ComponentUsage' && owner.definition && !d)
+        return false;
+    while (d && !seen.has(d)) {
+        seen.add(d);
+        if (!d.specializes)
+            return true;
+        d = find(d.specializes);
+        if (!d)
+            return false;
+    }
+    return true;
+}
+
+/** The reason a region is refused for what its operation, outside the region (where), or the region itself may suspend on. */
+function suspensionReason(why: NonNullable<Suspension>, name: string, outside: boolean): string {
+    const where = outside ? `${name} calls` : 'the region or its handler calls';
+    if (why.kind === 'redefinable')
+        return `${where} ${why.callee}${outside ? ' outside the region' : ''}, an operation of a component, which a part or a specialization, in any file, may redefine so that it waits${outside ? ', where 3.2 discarded the region\'s message and 0.4 would keep it for the state' : ''}; rewrite the region by hand (docs/MIGRATION_0_4.md)`;
+    if (why.kind === 'unknown')
+        return `${where} ${why.callee}${outside ? ' outside the region' : ''}, which no file of the run declares, so migrate cannot tell whether it waits; give migrate every file of the model, or rewrite the region by hand (docs/MIGRATION_0_4.md)`;
+    return outside
+        ? `${name} waits outside the region, where 3.2 discarded the region's message and 0.4 keeps it for the state; rewrite the region by hand (docs/MIGRATION_0_4.md)`
+        : 'the region suspends other than at a wait written directly in it, or its handler suspends; rewrite it by hand (docs/MIGRATION_0_4.md)';
 }
 
 /**
  * The 0.4 text of one interruptible region, or why it cannot be written so that it keeps its 3.2 meaning. The region
  * stands in the flow of a parameterless operation without result released by its one on start entry, which does not
- * suspend outside the region; its body suspends only at waits written in it directly and its handler never suspends.
+ * suspend outside the region; its body suspends only at waits written in it directly and its handler never suspends,
+ * which counts every call of an operation of a component as possibly suspending, since a redefinition may make it wait.
  * Then the 3.2 region and the 0.4 states take the same messages at the same instants once the operation runs: a message
  * delivered while the region waits ends it and runs the handler in both, and one delivered after it is discarded in
  * both. A message delivered at the instant of the release but before the activation reaches the region (another
  * activation of that instant sent it first) is the one difference: 3.2 discarded it, as no region was armed, while 0.4
  * keeps it for the state (SIF-R06), whose arrival look takes it. It is reported as the region's note, never silently.
  */
-function region(r: any, source: string, edits: readonly Edit[], model: AstNode, index: number): { edit: Edit; states: string[]; operation: string } | { reason: string } {
+function region(r: any, source: string, edits: readonly Edit[], callees: Callees, index: number): { edit: Edit; states: string[]; operation: string } | { reason: string } {
     const body = r.$container, op = body?.$container;
+    if (body?.$type === 'OperationBody' && op?.$type === 'OperationUsage')
+        return { reason: `the region stands in the operation usage ${op.name}, which migrate does not rewrite; write the work in an operation of the component, or rewrite the region by hand (docs/MIGRATION_0_4.md)` };
     if (body?.$type !== 'OperationBody' || op?.$type !== 'Operation')
         return { reason: 'the region stands inside another statement; 0.4 states stand in the flow of their operation, so rewrite it by hand (docs/MIGRATION_0_4.md)' };
     const name = op.name as string;
     if (op.parameters.length || op.result)
         return { reason: `${name} has parameters or a result, and an operation with states has neither (SIF-S01); rewrite the region by hand (docs/MIGRATION_0_4.md)` };
-    const owner = op.$container, entries = AstUtils.streamAllContents(owner).filter((e: any) => e.$type === 'ScheduleEntry' && e.operation === name).toArray() as any[];
+    // The entries of the component's own schedule: a part's schedule inside it releases the part's operations. Entries that
+    // a specialization or an instance adds are not seen here; the 0.4 validation of the migrated text refuses an operation
+    // with states that has more than its one on start entry in an occurrence (SIF-S01).
+    const owner = op.$container, entries = (owner.members ?? []).filter((m: any) => m.$type === 'Schedule').flatMap((m: any) => m.entries).filter((e: any) => e.operation === name);
     if (entries.length !== 1 || entries[0].kind !== 'start' || entries[0].concurrent || entries[0].guard)
         return { reason: `${name} is not released by exactly one on start entry of its component, so a message before or after the region would reach its states where 3.2 discarded it; rewrite the region by hand (docs/MIGRATION_0_4.md)` };
-    const others = body.statements.filter((s: any) => s !== r);
-    if (others.some((s: any) => suspends(s, model)))
-        return { reason: `${name} waits outside the region, where 3.2 discarded the region's message and 0.4 keeps it for the state; rewrite the region by hand (docs/MIGRATION_0_4.md)` };
+    // Review E-3: rewrite only what provably does not suspend apart from the region's own waits, before, in and after it.
+    const local: Callees = { ...callees, complete: callees.complete && basesKnown(owner, callees.models) };
+    const before = body.statements.filter((s: any) => s !== r).map((s: any) => suspends(s, local)).find((w: Suspension) => w);
+    if (before)
+        return { reason: suspensionReason(before, name, true) };
     const statements = r.body.statements as any[], waits = statements.filter(s => s.$type === 'Wait');
-    if (statements.some(s => s.$type !== 'Wait' && suspends(s, model)) || suspends(r.handler, model))
-        return { reason: 'the region suspends other than at a wait written directly in it, or its handler suspends; rewrite it by hand (docs/MIGRATION_0_4.md)' };
+    // A wait written in the region is a timer of the state; its computed duration, if any, must not suspend either.
+    const inside = [...statements.map(s => s.$type === 'Wait' ? (s.delay ? suspends(s.delay, local) : undefined) : suspends(s, local)), suspends(r.handler, local)].find(w => w);
+    if (inside)
+        return { reason: suspensionReason(inside, name, false) };
     if ([r.body, r.handler].some(b => AstUtils.streamAllContents(b).some((x: any) => x.$type === 'Return')))
         return { reason: 'the region returns, and return does not stand in a state (SIF-S04); rewrite it by hand (docs/MIGRATION_0_4.md)' };
     // Layout: the indentation of the region's line and the unit of the body's lines below it.
@@ -191,8 +273,17 @@ function operationName(n: AstNode): string {
  * undefined when a region is refused; nothing else is refused here: the migrated text is validated by the caller, so a
  * value in braces whose place gives no type (KWR-D02) is reported with the validation.
  */
-export async function migrateTo0_4(source: string): Promise<Edition04Migration> {
-    const model = (await parser3_2())(source).value as AstNode;
+export async function migrateTo0_4(source: string, workspace: readonly string[] = []): Promise<Edition04Migration> {
+    const parse3_2 = await parser3_2(), model = parse3_2(source).value as AstNode;
+    // The other files of the run, read as 3.2 or else as 0.4, for the callees a region's operation may call (review E-3).
+    const callees: Callees = { models: [model], complete: true };
+    for (const other of workspace) {
+        const old = parse3_2(other), now = old.lexerErrors.length || old.parserErrors.length ? parse0_4(other) : undefined;
+        const read = now && !now.lexerErrors.length && !now.parserErrors.length ? now : old;
+        callees.models.push(read.value as AstNode);
+        if (read.lexerErrors.length || read.parserErrors.length)
+            callees.complete = false;
+    }
     const edits: Edit[] = [], forms: Edition04Migration['forms'] = [], regions: any[] = [];
     const add = (form: RemovedForm, word: AstNode['$cstNode'], edit: Edit) => {
         forms.push({ form, offset: word!.offset });
@@ -240,7 +331,7 @@ export async function migrateTo0_4(source: string): Promise<Edition04Migration> 
         const op = AstUtils.getContainerOfType(r, (x: any): x is AstNode => x.$type === 'Operation' || x.$type === 'OperationUsage') ?? r;
         const index = (perOperation.get(op) ?? 0) + 1;
         perOperation.set(op, index);
-        const done = region(r, source, edits, model, index);
+        const done = region(r, source, edits, callees, index);
         if ('reason' in done) {
             result.refused.push({ offset: kw(r, 'interruptible')!.offset, reason: `${operationName(r)}: ${done.reason}` });
             continue;

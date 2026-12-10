@@ -122,8 +122,10 @@ export async function migrateCommand(args: string[]): Promise<number> {
             console.error(String(error));
             return 2;
         }
-        results.set(file, await migrateFile(sources.get(file)!));
     }
+    // Each file is migrated with the others of the run, where a region's operation may find what it calls (review E-3).
+    for (const file of files)
+        results.set(file, await migrateFile(sources.get(file)!, files.filter(f => f !== file).map(f => sources.get(f)!)));
     const shown = (file: string) => relative(process.cwd(), file) || file;
     let failed = false;
     const migrated = [...results].filter(([, r]) => r.text !== undefined).map(([f]) => f);

@@ -101,8 +101,11 @@ The state is named `Region1` (`Region2`, … for more regions of an operation, a
 | The region stands inside another statement (an `if`, a loop, a receive branch, another region) | States stand in the flow of their operation. Write the surrounding steps as states too: a receive statement becomes a state with one event line per branch. |
 | The operation has parameters or a result | An operation with states has neither (SIF-S01). Release a waiting operation `on start` and let its first state receive what the parameters carried. |
 | The operation is not released by exactly one `on start` entry | Before and after the region 3.2 discarded the region's message; a state that waits for the request itself keeps that meaning only when it names it. Release the operation `on start` and wait for the request in a first state. |
+| The region stands in an operation usage (`operation work: Def { … }`) | Write the work in an operation of the component, whose flow the states can stand in. |
 | The operation waits outside the region | 3.2 discarded the region's message during that wait, a state would keep it. Write the wait as a state, or move it into the region's state. |
 | The region suspends other than at a wait written in it, or the handler suspends | A state's timers stand for the region's waits only when the region waits directly. Split the work into states with their own timers. |
+| The operation, the region or its handler calls an operation of a component | A part or a specialization, in any file, may redefine that operation with a body that waits (an operation usage `operation pause: Delay { wait 4ms; }` included), and the command cannot see every such file, so it does not rewrite the region. A call of a nested operation or of a package operation runs its own body and is followed. Check what the operation does where the component is used, then write its waits as states. |
+| The operation calls a name that no file of the run declares | It may be inherited from a definition the command was not given. Give the command every file of the model, or rewrite the region by hand. |
 | The region returns | `return` does not stand in a state (SIF-S04). End the flow instead. |
 | The region holds another region | Rewrite both, as nested states or as states one after another. |
 

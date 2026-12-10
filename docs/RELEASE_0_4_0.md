@@ -30,7 +30,7 @@ Inside a component definition, an occurrence, a part or an addition, `component 
 
 ## Migration
 
-`swaml migrate` rewrites every removed form and every state 3.2 passed through, writes every file or none, validates the migrated files as one workspace and reports errors at positions of the files on disk. It rewrites an interrupt region as a state where that keeps the meaning of every message that arrives while the operation runs, and prints a note with each: a message that arrives at the instant the operation is released, before it reaches the region, was discarded by 3.2 and reaches the state in 0.4. It refuses the other regions, with the reason, for a rewrite by hand ([migration guide](MIGRATION_0_4.md#regions-the-command-refuses)).
+`swaml migrate` rewrites every removed form and every state 3.2 passed through, writes every file or none, validates the migrated files as one workspace and reports errors at positions of the files on disk. It rewrites an interrupt region as a state where that keeps the meaning of every message that arrives while the operation runs, and prints a note with each: a message that arrives at the instant the operation is released, before it reaches the region, was discarded by 3.2 and reaches the state in 0.4. It rewrites a region only when nothing its operation calls can be shown to wait from the files it is given, and refuses a call of an operation of a component, which a part or a specialization in any file may redefine with a waiting body. It refuses the other regions, with the reason, for a rewrite by hand ([migration guide](MIGRATION_0_4.md#regions-the-command-refuses)).
 
 ## Compatibility
 
