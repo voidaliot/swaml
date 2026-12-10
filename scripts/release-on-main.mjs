@@ -18,7 +18,8 @@
 // A version that is not ready (no release notes, no dated changelog section, an X.Y.0 whose PDF is not pinned yet)
 // releases nothing. The Language checks run of the release commit's own push releases it; a later push never does
 // (it reports what it sees as a warning), so a release that went wrong fails one run, not every run after it. Then run
-// Release by hand, optionally with the commit to release, which must be on main's first-parent history and ready.
+// Release by hand, optionally with the commit to release, which must be on main's first-parent history and ready; a
+// commit given releases the version it carries, also when main has a newer one.
 //
 // A tag that exists without its release (pushed by hand, or by a run that stopped after tagging) is released from the
 // commit it names, on any run, until that works; RELEASE_ON_MERGE=false or deleting the tag stops the attempts. GitHub
@@ -331,23 +332,23 @@ async function main() {
     const requestedName = (process.env.RELEASE_COMMIT ?? '').trim();
     if (requestedName && !/^[0-9a-f]{7,40}$/u.test(requestedName)) throw new ReleaseError('The commit to release must be a commit hash');
 
-    const plan = releasePlan(jsonVersion(git(root, 'show', `${head}:package.json`)));
+    const firstParent = commit => gitOrNull(root, 'cat-file', '-e', `${commit}^{commit}`) !== null && onFirstParentHistory(root, head, commit);
+    // A commit named by hand, or chosen by the decide job, releases its own version, even once main has a newer one.
+    const requested = Boolean(requestedName);
+    let commit = null;
+    if (requested) {
+        commit = gitOrNull(root, 'rev-parse', '--verify', '--quiet', `${requestedName}^{commit}`)?.trim() ?? null;
+        if (!commit || !firstParent(commit)) throw new ReleaseError(`${requestedName} is not a commit of main's first-parent history`);
+    }
+
+    const plan = releasePlan(jsonVersion(git(root, 'show', `${commit ?? head}:package.json`)));
     if (plan.publication && releaseTag(plan.edition).tag !== plan.tag)
         throw new ReleaseError(`scripts/release-tags.mjs tags the edition ${plan.edition} as ${releaseTag(plan.edition).tag}, not ${plan.tag}`);
     const released = apiOrNull(`repos/${repository}/releases/tags/${plan.tag}`, '--jq', '.id') !== null;
     const tagCommit = remoteTagCommit(repository, plan.tag);
-    const firstParent = commit => gitOrNull(root, 'cat-file', '-e', `${commit}^{commit}`) !== null && onFirstParentHistory(root, head, commit);
     if (tagCommit && !firstParent(tagCommit))
         throw new ReleaseError(`${plan.tag} names ${tagCommit}, which is not a commit of main's first-parent history`);
-
-    let commit;
-    const requested = Boolean(requestedName);
-    if (requested) {
-        commit = gitOrNull(root, 'rev-parse', '--verify', '--quiet', `${requestedName}^{commit}`)?.trim() ?? null;
-        if (!commit || !firstParent(commit)) throw new ReleaseError(`${requestedName} is not a commit of main's first-parent history`);
-    } else {
-        commit = tagCommit ?? findReleaseCommit(root, head, plan);
-    }
+    if (!requested) commit = tagCommit ?? findReleaseCommit(root, head, plan);
 
     const read = path => commit ? gitOrNull(root, 'show', `${commit}:${path}`) : null;
     const facts = { plan, released, tagCommit, commit, requested, source };

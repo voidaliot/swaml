@@ -295,6 +295,22 @@ test('the script releases the release commit of its own push and prepares its no
     assert.equal(result.read(result.outputs.assets).trim().split('\n').length, 4);
 });
 
+test('a commit given releases its own version after main has moved to the next one', t => {
+    const { root, merge } = scratchRepository(t);
+    const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const next = merge('next', { 'package.json': '{"version":"0.4.2"}\n', 'CHANGELOG.md': '# Changelog\n\n## 0.4.2\n\n## 0.4.1 — 2026-12-10\n' });
+    const state = { releases: [], tags: {}, passed: [release, next] };
+    let result = runScript(t, root, state, { RELEASE_COMMIT: release });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.tag, result.outputs.sha], [0, 'true', 'v0.4.1', release], result.stdout);
+    // The release job of a run that tagged it before main moved on finishes it.
+    result = runScript(t, root, { ...state, tags: { 'v0.4.1': release } }, { RELEASE_COMMIT: release });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs['create-tag']], [0, 'true', 'false']);
+    // Without a commit given, main's own version decides: 0.4.2 is not ready.
+    result = runScript(t, root, state, { SOURCE_SHA: next });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2']);
+});
+
 test('the script fails the run of a release whose published bytes changed', t => {
     const { root, merge } = scratchRepository(t);
     const release = merge('release', { 'package.json': '{"version":"0.4.0"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
