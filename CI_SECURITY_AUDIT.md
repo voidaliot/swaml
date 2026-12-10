@@ -24,14 +24,15 @@ and [Pillow GIF sizing](https://github.com/python-pillow/Pillow/security/advisor
 
 ## Minimum test policy
 
-The security findings above record the October audit. The following workflow policy was updated on 10 November 2026 for the 2.2 draft; it does not claim new publication or a fresh security audit.
+The security findings above record the October audit. The following workflow policy was updated on 10 November 2026 for the 2.2 draft and on 10 December 2026 for releases on merge; it does not claim new publication or a fresh security audit.
 
 | Event | Required work |
 | --- | --- |
 | Explicit PR ready-for-review transition, or reviewed merge to `main` | One Linux job using Node 26.12.0 from `.node-version`: the complete language gate, CI helper tests, production site build and artifact validation. Local checks and independent adversarial review precede readiness. |
 | PR creation, synchronization or reopening | No hosted source tests. Returning to draft cancels the ready run; subsequent commits require returning to draft first. |
-| Deliberate manual publication check | Node 24 compatibility tests, Windows notation check and historical PDF integrity checks with maintained dependencies. Published 2.1 is checked in archive mode; a new 2.2 publication needs a separate strict current-source PDF gate. |
-| Manual Pages deployment from the default branch | Build and validate the actual site, upload the checked artifact, then deploy in a separate job. |
+| Publication check, dispatched by hand or called by Release on the commit it tags as a new edition | Node 24 compatibility tests, Windows notation check and historical PDF integrity checks with maintained dependencies. Published 2.1 is checked in archive mode; a new 2.2 publication needs a separate strict current-source PDF gate. |
+| Release: Language checks passed for a push to `main`, or a dispatch on `main` | A read-only job decides whether the version on `main` is released and which commit releases it; only the run of that commit's own push or a run by hand releases it, or any run once its tag exists (`RELEASE_ON_MERGE=false` or deleting the tag stops that). For an X.Y.0 release the publication check runs on that commit first. Only then does a separate job with `contents: write` and `actions: write` tag the commit, create the GitHub release, check the files it serves and dispatch Pages. It runs the workflow of `main` and checks out `main`, never pull request code, and passes event values to its script through the environment. `RELEASE_ON_MERGE=false` stops the automatic run. The workflow token cannot tag a commit that changed a workflow file once that commit is no longer main's head; such a commit is tagged by hand and the next run releases the tag. |
+| Pages deployment from the default branch, by hand or dispatched by Release | Build and validate the actual site, upload the checked artifact, then deploy in a separate job. |
 
 A normal PR previously started five jobs; an update to its same-repository branch
 also started four duplicate push jobs. The reviewed-readiness policy now allocates
@@ -40,12 +41,13 @@ Node 24 and Windows checks remain available for deliberate publication acceptanc
 and historical publication integrity remains checked without rebuilding frozen
 books. Historical tests and published artifacts are not deleted or rewritten.
 
-The publication workflow must be dispatched before tagging a new edition. It has
-no automatic PR or push trigger or path filters. This explicit release step replaces
+The publication workflow runs before a new edition is tagged: Release calls it on the
+commit it is about to tag, and it can be dispatched by hand. It has no PR or push
+trigger or path filters. This explicit release step replaces
 running those expensive checks for every language edit. `Language checks / check`
 provides source confirmation at reviewed PR readiness and on the reviewed main merge;
-it does not run on draft creation or synchronization. Publication acceptance remains
-manual-only and is not a routine required PR check.
+it does not run on draft creation or synchronization. Publication acceptance runs only
+by hand or for a release about to be tagged, and is not a routine required PR check.
 
 ## Privacy and dependency evidence
 
@@ -69,6 +71,9 @@ manual-only and is not a routine required PR check.
 - Builds use hosted runners and read-only tokens, with no `pull_request_target`,
   privileged `workflow_run`, or untrusted event text embedded in shell commands.
   Pages remains manual and its environment permits only the `main` branch.
+  (Since 10 December 2026 the Release workflow is a `workflow_run` with write
+  access, run for main pushes and by hand on main only, and it dispatches Pages
+  after a release; see the minimum test policy.)
 
 Tools were downloaded from their official releases and verified against the
 published SHA-256 digests. Redacted scanner output and temporary extracted sources
