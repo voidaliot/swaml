@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
+import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -199,8 +199,18 @@ export class SwamlValidator {
             return;
         // An addition (3.2, ADD-S01) inherits from the part it adds to and needs no definition of its own.
         const base = structureBase(c), adds = a.isComponentUsage(c) ? additionTarget(c) : undefined;
-        if (a.isComponentUsage(c) && !c.definition && !adds && (!a.isPackage(c.$container) || c.$cstNode?.text.trim().endsWith(';')))
-            this.report(c, 'SW2003', 'A child usage requires a component definition.');
+        // 0.4 (INL-S01): a child usage with a body that names no definition and adds to no inherited part is an inline part,
+        // whose structure is its body. A usage with neither a definition nor a body stays an error (INL-D03).
+        if (a.isComponentUsage(c) && !c.definition && !adds && c.$cstNode?.text.trimEnd().endsWith(';')) {
+            const name = formatName(c.name, MESSAGE_SPELLING);
+            this.report(c, 'SW2003', `Component ${name} needs a definition or a body: write component ${name}: Def; or component ${name} { … } (INL-D03).`);
+        }
+        // INL-D01: an inline part named almost like an inherited part is most likely a misspelled addition.
+        const meant = a.isComponentUsage(c) ? misspelledPart(c) : undefined;
+        if (a.isComponentUsage(c) && meant) {
+            const name = formatName(c.name, MESSAGE_SPELLING), target = formatName(meant.name, MESSAGE_SPELLING), where = this.at(c, 'name');
+            this.report(c, 'SW2025', `Part ${name} is a new inline part, and ${target} is an inherited part: to add to ${target}, write component ${target} { … } (INL-D01).`, true, { ...where, related: [meant], data: { inherited: identity(meant) }, edits: where.range ? [{ range: where.range, newText: target }] : undefined });
+        }
         if (a.isComponentUsage(c) && c.size !== undefined && (!Number.isSafeInteger(c.size) || c.size < 1 || a.isPackage(c.$container)))
             this.report(c, 'SW2003', 'Multiplicity must be a positive safe integer on a child usage.');
         this.unique(c.members, c);

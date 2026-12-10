@@ -83,13 +83,44 @@ component dcu: DoorControlUnit {
 | ID | Rule |
 | --- | --- |
 | ADD-G01 | **Grammar.** An addition is an ordinary `ComponentUsage` without `redefines`; the only new syntax is an optional `redefines` before a schedule entry (`redefines on every 5ms f();`, `redefines after a b();`, ADD-S04). `redefines` was reserved in 3.1, so no 3.1 source changes its parse. |
-| ADD-S01 | **Addition.** A child usage written without `redefines`, in a component definition or usage whose base (its specialized definition, its definition, or for an addition the part it adds to) has a part of that name, is an addition to that part (`additionTarget` in `semantic.ts`; the nearest base that declares the name decides). It is the same occurrence, or the same family of occurrences, as that part: its base is the inherited part, so its effective members are the part's effective members followed by what it writes, and its effective schedule is the part's followed by its own entries (ADD-S04). An addition may stand in an instance, in a part of a definition, in a part redefinition, in a specialising definition (the specialization's part then adds to the base's) and in another addition. Deeper parts are addressed by nesting, `component a { component b { … } }`; there is no dotted path form. A part of a name the base does not have is a new part and needs a definition, as before. |
+| ADD-S01 | **Addition.** A child usage written without `redefines`, in a component definition or usage whose base (its specialized definition, its definition, or for an addition the part it adds to) has a part of that name, is an addition to that part (`additionTarget` in `semantic.ts`; the nearest base that declares the name decides). It is the same occurrence, or the same family of occurrences, as that part: its base is the inherited part, so its effective members are the part's effective members followed by what it writes, and its effective schedule is the part's followed by its own entries (ADD-S04). An addition may stand in an instance, in a part of a definition, in a part redefinition, in a specialising definition (the specialization's part then adds to the base's) and in another addition. Deeper parts are addressed by nesting, `component a { component b { … } }`; there is no dotted path form. A part of a name the base does not have is a new part: with a definition as before, and from 0.4 without one as an inline part (INL-S01). |
 | ADD-S02 | **No other type.** An addition names no definition, or repeats exactly the effective definition and multiplicity of the part it adds to (`component ioIn: IoHwAbInput { … }`), which changes nothing. Naming another definition (a subtype included) or another multiplicity without `redefines` is an error (SW2003, ADD-D02); with `redefines` it is the 3.1 part redefinition, which replaces the part and drops what the part wrote. |
 | ADD-S03 | **Same name.** A member an addition writes whose name the part already has (an operation, operation usage, attribute, port or connect, wherever in the part's chain it is declared) is an error without `redefines`, never a silent override (SW2003, ADD-D01). With `redefines` it replaces the inherited member under the 3.1 rules (category, signature, type, constness, body category and port compatibility kept). A part the part already has, written without `redefines`, is a nested addition (ADD-S01). The rule is the 3.1 rule for specializations and usages; inside an addition it has the message of ADD-D01. |
 | ADD-S05 | **Multiplicity.** An addition to a part family (`component cells { … }` for `cells: Cell[3]`) adds to every element; each element keeps its own store. An addition cannot address one element: an index is not part of a name. |
 | ADD-S06 | **Names in an addition.** Inside an addition, names resolve in the addition's effective members, inherited ones included: an added operation calls an inherited one (`selfTest` calls `filterGlitch`), reads and writes inherited attributes and uses inherited ports, and a parameter cannot shadow an inherited attribute (SW2001). An inherited body is typed where it is written; a call in it resolves by name in the occurrence's effective members, so it reaches a redefinition written in the addition, as for every redefinition in 3.1. Inherited schedule entries' arguments and release guards are typed in the addition, as in every effective structure. The container's members are not in scope (no cross-component lookup). |
 | ADD-S07 | **What an addition may hold.** Every component member: attributes, ports, operations (with states and `parallel`), operation usages, parts (new parts or nested additions), connects over the combined part's ports and parts, and one schedule block. Every rule of the combined occurrence applies to it as to any occurrence: one input owner per input and an emitter per output (chapter 2.1), the entry rules of an operation with states (one `on start` or one `every` entry, not concurrent, over the combined schedule), Node content (chapter 4.1), duplicates within the written block, and the deployment rules for its paths (an occurrence path or an operation an effective entry releases). |
 | ADD-M02 | **Rename.** Renaming a part renames its additions with it, and renaming an addition renames the part it adds to with every addition and redefinition of it; the rename is validated as a whole workspace, as before. |
+
+### Inline parts (0.4)
+
+A part written with a body and no definition inside a component is a new part whose body is its structure, as a package-level occurrence written inline is ([ADR 0029](../decisions/0029-inline-parts-and-definitions.md), issue [#80](https://github.com/voidaliot/swaml/issues/80)). It was an error up to 3.2 (`A child usage requires a component definition.`), so every 3.2 source keeps its meaning.
+
+```text
+component def Pair {
+  component left {
+    port out: Link;
+    attribute sent: int = 0;
+    operation go() { sent = sent + 1; send out.tick(sent); }
+    schedule { on every 5ms go(); }
+  }
+  component right {
+    reversed port input: Link;
+    attribute got: int = 0;
+    operation take(n: int) { got = n; }
+    schedule { on receive input.tick(n) take(n); }
+  }
+  connect l: Reliable (left.out, right.input);
+}
+```
+
+Every occurrence of `Pair` has its own `left` and `right`, each with its own store.
+
+| ID | Rule |
+| --- | --- |
+| INL-S01 | **Inline part.** Inside a component definition, an occurrence, a part or an addition, a child usage written with a body, without `redefines` and without a definition, is a new part when its owner's base has no part of its name (`isInlinePart` in `semantic.ts`), and an addition when it has (ADD-S01). Its body is its structure: each occurrence of its owner has one occurrence of it, with its own store and schedule, and it may hold every component member under the rules of any occurrence (ports, attributes, operations with states and `parallel`, parts, inline or typed, connects and one schedule). Its owner connects its ports as it connects a typed part's. It has no definition: `partDefinition` is undefined, and an addition to it, in a usage or specialization of its owner, adds to it as to any inherited part. No grammar changes. |
+| INL-S02 | **No count.** A multiplicity follows only a definition (`component cells: Cell[2];`); a count after an inline part is a syntax error (INL-D02). |
+| INL-S03 | **Definition or body.** A component usage needs a definition or a body: `component x;` is an error at package level and inside a component (INL-D03). |
+| INL-S04 | **Misspelled addition.** An inline part whose name is close to the name of a part of its owner's base, which the owner does not add to, is valid and gets a warning with the inherited name as quick fix (INL-D01, `misspelledPart`). Close means an edit distance (insert, delete, replace, or swap two neighbouring letters, compared without case) of at most none for a shorter name below four letters, one from four letters and two from eight, or a difference only in case from two letters (`nameDistance`, `misspellingLimit`). A typed new part gets no warning. |
 
 ## 1.3 State and lexical values
 

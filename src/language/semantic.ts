@@ -119,6 +119,67 @@ function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefine
         additionsInProgress.delete(u);
     }
 }
+/**
+ * An inline part (0.4, INL-S01): a child usage written with a body, without redefines and without a definition, that
+ * adds to no inherited part. Its own body is its structure, as for a package-level occurrence written inline, so each
+ * occurrence of its owner has one occurrence of it with its own store. Up to 3.2 it was an error (SW2003).
+ */
+export function isInlinePart(u: a.ComponentUsage): boolean {
+    return !a.isPackage(u.$container) && !u.redefines && !u.definition && !additionTarget(u) && !!u.$cstNode && !u.$cstNode.text.trimEnd().endsWith(';');
+}
+/**
+ * The edit distance of two names (optimal string alignment: insert, delete, replace, or swap two neighbours), compared
+ * without case, plus one when they differ only in case.
+ */
+export function nameDistance(x: string, y: string): number {
+    const p = x.toLowerCase(), q = y.toLowerCase();
+    if (p === q)
+        return x === y ? 0 : 1;
+    const d: number[][] = Array.from({ length: p.length + 1 }, (_, i) => Array.from({ length: q.length + 1 }, (_, j) => i === 0 ? j : j === 0 ? i : 0));
+    for (let i = 1; i <= p.length; i++)
+        for (let j = 1; j <= q.length; j++) {
+            d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (p[i - 1] === q[j - 1] ? 0 : 1));
+            if (i > 1 && j > 1 && p[i - 1] === q[j - 2] && p[i - 2] === q[j - 1])
+                d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+        }
+    return d[p.length][q.length];
+}
+/**
+ * The edits within which a name counts as a misspelling of another (INL-D01, review P10): none below four letters, where
+ * almost every pair of names is one or two edits apart; one from four letters; two from eight. A difference only in case
+ * counts at any length from two letters.
+ */
+export function misspellingLimit(x: string, y: string): number {
+    const shorter = Math.min(x.length, y.length);
+    if (x !== y && x.toLowerCase() === y.toLowerCase() && shorter >= 2)
+        return 1;
+    return shorter >= 8 ? 2 : shorter >= 4 ? 1 : 0;
+}
+/**
+ * The inherited part an inline part's name most likely misspells (INL-D01): a part of its owner's base, which the owner
+ * does not add to, whose name is within misspellingLimit of the inline part's name; the nearest, then the first in member
+ * order. A misspelled addition would otherwise silently make a new part.
+ */
+export function misspelledPart(u: a.ComponentUsage): a.ComponentUsage | undefined {
+    const holder = u.$container;
+    if ((!a.isComponentDef(holder) && !a.isComponentUsage(holder)) || !isInlinePart(u))
+        return undefined;
+    const base = structureBase(holder);
+    if (!base)
+        return undefined;
+    const written = new Set(holder.members.filter(a.isComponentUsage).map(m => m.name));
+    let best: a.ComponentUsage | undefined, distance = Infinity;
+    for (const part of members(base).filter(a.isComponentUsage)) {
+        if (written.has(part.name))
+            continue;
+        const d = nameDistance(u.name, part.name);
+        if (d > 0 && d <= misspellingLimit(u.name, part.name) && d < distance) {
+            best = part;
+            distance = d;
+        }
+    }
+    return best;
+}
 /** The effective definition of a part: the one it names, or for an addition that names none, its inherited part's (ADD-S02). */
 export function partDefinition(u: a.ComponentUsage): a.ComponentDef | undefined {
     if (u.definition)

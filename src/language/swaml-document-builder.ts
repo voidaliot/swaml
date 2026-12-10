@@ -95,13 +95,13 @@ export function removedForms(text: string): { form: RemovedForm; offset: number;
     return found.sort((x, y) => x.offset - y.offset);
 }
 /**
- * text with each removed form (KWR-D01) written as 0.4 would parse it, and the map from
- * an offset of that text back to text: record T { becomes blanks, publish becomes send, on call becomes
+ * text with each removed form (KWR-D01) and each inline count (INL-D02) written as 0.4 would parse it, and the map from
+ * an offset of that text back to text: record T { and a count become blanks, publish becomes send, on call becomes
  * on receive, times and idempotent become blanks, and interruptible becomes if (true), so the protected body and its
  * handler parse as an if and a receive. Only the parser errors this text still has are errors of the source apart from
  * its removed forms (review C-2).
  */
-export function withoutRemovedForms(text: string, forms: readonly { form: RemovedForm; offset: number; length: number; end: number }[]): { text: string; back: (offset: number) => number } {
+export function withoutRemovedForms(text: string, forms: readonly { form: RemovedForm; offset: number; length: number; end: number }[], counts: readonly { offset: number; length: number }[] = []): { text: string; back: (offset: number) => number } {
     const edits = [...forms.flatMap(f => {
         switch (f.form) {
             case 'record': return [{ start: f.offset, end: f.end - 1, text: ' '.repeat(f.end - 1 - f.offset) }];
@@ -111,7 +111,7 @@ export function withoutRemovedForms(text: string, forms: readonly { form: Remove
             case 'times': case 'idempotent': return [{ start: f.offset, end: f.offset + f.length, text: ' '.repeat(f.length) }];
             default: return [];
         }
-    })].sort((x, y) => x.start - y.start);
+    }), ...counts.map(c => ({ start: c.offset, end: c.offset + c.length, text: ' '.repeat(c.length) }))].sort((x, y) => x.start - y.start);
     let out = '', from = 0;
     const shifts: { at: number; by: number; start: number }[] = [];
     for (const e of edits) {
@@ -134,6 +134,14 @@ export function withoutRemovedForms(text: string, forms: readonly { form: Remove
         return offset - delta;
     };
     return { text: out, back };
+}
+/**
+ * A count written after a part that names no definition (0.4, INL-D02), as in component cells[2] { … }: the grammar
+ * takes a count only after a definition, so this is a syntax error, reported at the count with what to write instead.
+ */
+export function inlineCounts(text: string): { name: string; offset: number; length: number; message: string }[] {
+    return [...codeOnly(text).matchAll(new RegExp(String.raw`\bcomponent\s+(${NAME})\s*(\[[^\]\n;{}]*\]?)`, 'dg'))].map(m => ({ name: m[1], offset: m.indices![2][0], length: m[2].length,
+        message: `A part written without a definition has no count: write a component def with its members, then component ${m[1]}: Def${m[2].endsWith(']') ? m[2] : '[n]'}; (INL-D02).` }));
 }
 export const LEGACY_MACHINE_MESSAGE = 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.';
 /** The portable service supplies the same stable diagnostics to CLI and LSP hosts. */
@@ -170,19 +178,22 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
         const forms = removedForms(document.textDocument.getText()), parsing = document.parseResult.parserErrors.length > 0;
         const at = (offset: number) => document.textDocument.positionAt(offset), covers = (d: Diagnostic, f: { offset: number; length: number }) => document.textDocument.offsetAt(d.range.start) <= f.offset && document.textDocument.offsetAt(d.range.end) >= f.offset + f.length;
         const reported = forms.filter(f => parsing || f.form === 'void' && diagnostics.some(d => d.data?.code === 'linking-error' && covers(d, f)));
-        if (reported.length) {
-            const syntax = reported.some(f => f.form !== 'void');
-            // The source parsed with its removed forms written as 0.4 would parse them keeps the syntax errors
+        // A count after a part without a definition (INL-D02) replaces the parser's errors the same way.
+        const counts = parsing ? inlineCounts(document.textDocument.getText()) : [];
+        if (reported.length || counts.length) {
+            const syntax = counts.length > 0 || reported.some(f => f.form !== 'void');
+            const countErrors = counts.map(c => ({ severity: 1, range: { start: at(c.offset), end: at(c.offset + c.length) }, message: c.message, data: { code: 'parsing-error', inlineCount: true }, source: 'swaml' }) as Diagnostic);
+            // The source parsed with its removed forms and counts written as 0.4 would parse them keeps the syntax errors
             // that are not theirs, at their own places (review C-2); the errors these forms caused are dropped.
             const rest: Diagnostic[] = [];
             if (syntax && !diagnostics.some(d => d.message === LEGACY_MACHINE_MESSAGE)) {
-                const clean = withoutRemovedForms(document.textDocument.getText(), reported), result = this.parser.parse(clean.text);
+                const clean = withoutRemovedForms(document.textDocument.getText(), reported, counts), result = this.parser.parse(clean.text);
                 for (const error of result.parserErrors) {
                     const token = error.token, start = Number.isNaN(token.startOffset) ? clean.text.length : token.startOffset, end = Number.isNaN(token.startOffset) ? start : (token.endOffset ?? token.startOffset) + 1;
                     rest.push({ severity: 1, range: { start: at(clean.back(start)), end: at(Math.max(clean.back(start), clean.back(end))) }, message: error.message, data: { code: 'parsing-error' }, source: 'swaml' } as Diagnostic);
                 }
             }
-            diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
+            diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...countErrors, ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
                 ...diagnostics.filter(d => d.message !== LEGACY_MACHINE_MESSAGE && !(syntax && d.data?.code === 'parsing-error') && !(d.data?.code === 'linking-error' && reported.some(f => f.form === 'void' && covers(d, f))))];
         }
         return diagnostics.map(d => {

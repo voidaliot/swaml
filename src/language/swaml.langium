@@ -11,6 +11,8 @@ TypeRef: (primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueTy
 type ValueType = DataType | EnumType;
 Argument: (direction=('in'|'out'))? name=Name ':' type=TypeRef;
 ComponentDef: 'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';
+// 0.4 (INL-S01): a usage with a body and no definition inside a component is an inline part, or an addition when an
+// inherited part has its name (ADD-S01). A count follows only a definition (INL-S02, INL-D02).
 ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName] ('[' size=INT ']')?)? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');
 ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationUsage | Connect | Schedule;
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
