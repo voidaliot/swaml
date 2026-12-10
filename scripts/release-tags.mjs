@@ -15,9 +15,17 @@ const table = JSON.parse(readFileSync(new URL('./release-tags.json', import.meta
 /** Edition (the number its documents carry) to { release, tag, legacy, commit }. */
 export const releaseTags = new Map(Object.entries(table.editions));
 
-/** The table entry of an edition. An edition the table does not list is tagged v<edition> and has no legacy name. */
+/**
+ * The table entry of an edition. An edition the table does not list is tagged v<release> and has no legacy name. From
+ * 0.4 on the edition is the MAJOR.MINOR of its release (docs/RELEASE_NUMBERS.md), so the edition 0.4 is released as
+ * 0.4.0, tagged v0.4.0; any other unlisted edition is its own release number.
+ */
 export function releaseTag(edition) {
-    return releaseTags.get(edition) ?? { release: edition, tag: `v${edition}`, legacy: null, commit: null };
+    const listed = releaseTags.get(edition);
+    if (listed)
+        return listed;
+    const release = /^0\.\d+$/.test(edition) ? `${edition}.0` : edition;
+    return { release, tag: `v${release}`, legacy: null, commit: null };
 }
 
 const directory = root => root instanceof URL ? fileURLToPath(root) : root;

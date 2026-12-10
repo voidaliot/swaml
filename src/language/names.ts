@@ -1,5 +1,5 @@
 /** Portable name spelling shared by the language core and hosts. No host I/O. */
-import { SWAML_LANGUAGE_VERSION } from './edition.js';
+import { SWAML_LANGUAGE_VERSION, editionRank } from './edition.js';
 export const BASIC_NAME = /^[_a-zA-Z]\w*$/;
 /** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01). */
 export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'times', 'to', 'us', 'use', 'view']);
@@ -38,8 +38,11 @@ export type NameEdition = string;
 export const MESSAGE_SPELLING: NameEdition = '2.2';
 // A non-string edition is the default: the name functions stay safe as callbacks, as in names.map(formatName) (WP2 review M1).
 const editionOf = (edition: unknown): NameEdition => typeof edition === 'string' ? edition : SWAML_LANGUAGE_VERSION;
-/** Whether an edition is older than 3.0 (2.2 and older): such a workspace still quotes the words 3.0 made contextual or retired. */
-const before3_0 = (edition: unknown) => Number(editionOf(edition).split('.')[0]) < 3;
+/**
+ * Whether an edition is older than 3.0 (2.2 and older): such a workspace still quotes the words 3.0 made contextual or
+ * retired. Editions compare by editionRank, since the editions from 0.4 on follow 3.2 (docs/RELEASE_NUMBERS.md).
+ */
+const before3_0 = (edition: unknown) => { const e = editionOf(edition), rank = editionRank(e); return Number.isNaN(rank) ? Number(e.split('.')[0]) < 3 : rank < editionRank('3.0'); };
 /** The words that need quotes in a workspace of the given edition. */
 export function reservedWords(edition: NameEdition | number = SWAML_LANGUAGE_VERSION): ReadonlySet<string> { return before3_0(edition) ? RESERVED_WORDS_2_2 : RESERVED_WORDS; }
 /** True when a name can be written without quotes in a workspace of the given edition. */

@@ -39,10 +39,18 @@ A patch release never breaks a source: it keeps the edition, never rejects a sou
 
 ## Tags in code
 
-Scripts, tests and workflows take the tags from [scripts/release-tags.json](../scripts/release-tags.json) through `scripts/release-tags.mjs`, which also records each commit. An edition that the table does not list, such as 0.4.0, is tagged `v` followed by its number. While both sets of names may exist, a lookup tries the new tag first and the old tag second, and accepts a tag only when it reaches the recorded commit. If the old tags are deleted, the old names and this fallback are removed as well.
+Scripts, tests and workflows take the tags from [scripts/release-tags.json](../scripts/release-tags.json) through `scripts/release-tags.mjs`, which also records each commit. An edition that the table does not list is tagged `v` followed by its release number: the edition 0.4 is release 0.4.0, tagged `v0.4.0`. While both sets of names may exist, a lookup tries the new tag first and the old tag second, and accepts a tag only when it reaches the recorded commit. If the old tags are deleted, the old names and this fallback are removed as well.
 
 A clone made before the renumbering still holds the prototype under `v0.1.0`, and `git fetch --tags` refuses to replace it. Run `git fetch --tags --force` once to take the new tags.
 
 ## Until 0.4.0
 
 From 0.3.3 on, the package version is the release number: 0.3.3 is the package of release 0.3.3, which implements the 3.2 language (4.2.0 implemented it when it was published). `spec/standard.json`, the language version the host accepts and the reported edition stay 3.2 and change with the 0.4.0 release.
+
+## Editions from 0.4.0
+
+The edition is the MAJOR.MINOR of the release number. Release 0.4.0 implements the edition **0.4**: `spec/standard.json`, `--language-version`, the edition a host reports, generated inventories and the site name 0.4, the profile is `swaml-reference/0.4`, and the package is 0.4.0. A patch release 0.4.x keeps the edition 0.4, as a patch release never changes what a host accepts. So the one number of a release names its edition by its first two parts, and `spec/standard.json` keeps the MAJOR.MINOR form that [VERSIONING.md](VERSIONING.md) requires. The edition's reference, PDF, figures, notation and trace use 0.4 paths (`SWAML-0.4-Reference.md`, `SWAML-0.4-Specification.pdf`); its tag is `v0.4.0`. A host refuses `--language-version 0.4.0` with the hint to pass 0.4.
+
+The editions from 0.4 on follow 3.2: code that compares editions uses `editionRank` (`src/language/edition.ts`), never the number's first part. The edition 0.4 changes some 3.2 sources, which `swaml migrate` rewrites ([migration guide](MIGRATION_0_4.md)).
+
+The owner was not available when this rule was set on 10 December 2026. The approval of the 0.4.0 release chose the edition 0.4 over a three-part edition 0.4.0, which would have needed a patch component in `spec/standard.json` and a new edition for every patch release.

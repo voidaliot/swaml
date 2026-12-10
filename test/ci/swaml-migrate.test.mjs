@@ -146,7 +146,7 @@ test('m7: a file with 2.2 machine syntax that the 2.2 grammar cannot read is ref
     assert.match(r.out, new RegExp(String.raw`m\.swaml:${line}:\d+ refused: syntax error that the 2\.2 grammar reports in a file with 2\.2 state-machine syntax: .*but found: 'out'`));
 });
 
-test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 3.1 and 3.2', async () => {
+test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 0.4 and swaml migrate', async () => {
     const api = await import('@swaml/language/migrate');
     for (const name of ['migrateSource', 'migrateFile', 'migrateReleaseGuards', 'migrationTools', 'validateMigrated'])
         assert.equal(typeof api[name], 'function', name);
@@ -160,5 +160,5 @@ test('m11: the migration is a package export, and --language-version 2.3 names 3
     catch (e) {
         out = String(e.stderr);
     }
-    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 3\.1 and 3\.2 add to it: pass --language-version 3\.2\./);
+    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 0\.4 follows 3\.2: rewrite its sources with swaml migrate, then pass --language-version 0\.4\./);
 });
