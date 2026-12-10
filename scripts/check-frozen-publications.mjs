@@ -109,7 +109,8 @@ export const frozenCopies = new Map([
             'scripts/publication_3_2_sources.py', 'scripts/publication_archive.py', 'scripts/test-publication-3-2.py', 'scripts/ci-pdf-requirements.txt',
             'scripts/standard-version.mjs'),
         directories: ['docs/figures/3.2/', 'docs/notation/3.2/', 'examples/simulation/3.2/'], count: 110,
-        exceptions: Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 3.2 PDF keeps the released bytes']))}],    // The 0.4 book (release 0.4.0) embeds the 3.0 migration guide too, and the release-number record, which later releases extend.
+        exceptions: Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 3.2 PDF keeps the released bytes']))}],
+    // The 0.4 book (release 0.4.0) embeds the 3.0 migration guide too, and the release-number record, which later releases extend.
     ['0.4', {files: same('docs/SWAML-0.4-Reference.md', 'docs/RELEASE_0_4_0.md', 'docs/MIGRATION_0_4.md', 'docs/MIGRATION_3_0.md',
             'scripts/build-spec-pdf-0.4.py', checker('0.4'), 'scripts/publication_0_4_sources.py', 'scripts/publication_archive.py',
             'scripts/test-publication-0-4.py', 'scripts/ci-pdf-requirements.txt', 'scripts/standard-version.mjs'),
