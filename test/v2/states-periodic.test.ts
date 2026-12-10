@@ -201,7 +201,7 @@ test('SIF-R15 input between releases stays queued, also before the first release
         on receive in.m(v) { x = x * 10 + v; }
         on receive in.n() { y = y + 1; }
       }
-    }`, 'publish bench.out.m(1); publish bench.out.n(); publish bench.out.m(2); wait 45ms; assert m.x == 12 and m.y == 1;');
+    }`, 'send bench.out.m(1); send bench.out.n(); send bench.out.m(2); wait 45ms; assert m.x == 12 and m.y == 1;');
     pass(r, 'one per release');
     // The arrival look at 10 ms has no message; the releases at 20, 30 and 40 ms take m(1), n() and m(2).
     assert.deepEqual(writes(r, 'm.x'), ['20ms 1', '40ms 12']);

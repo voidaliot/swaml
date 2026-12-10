@@ -21,7 +21,7 @@ package Calibration {
   port def Service {
     provides operation calibrate(raw: byte, out gain: real, out unit: Unit);
   }
-  operation def Scale(raw: byte, out value: real) returns void {
+  operation def Scale(raw: byte, out value: real) {
     value = raw / 255.0;
   }
   component def Probe {
@@ -30,11 +30,11 @@ package Calibration {
     // Two counts at 1 ms; a reversed probe aborts the conversion of the count it caused at 3.5 ms.
     operation emit() {
       wait 1ms;
-      publish reading.sample(200, 2);
-      publish reading.sample(100, 1);
+      send reading.sample(200, 2);
+      send reading.sample(100, 1);
       if (reversed) {
         wait 2500us;
-        publish reading.abort("reversed wiring", 7);
+        send reading.abort("reversed wiring", 7);
       }
     }
     schedule {
@@ -55,7 +55,7 @@ package Calibration {
     attribute use: uint = 0;
     attribute test: real = 0.0;
     attribute last: byte = 0;
-    attribute approval: Approval = record Approval {
+    attribute approval: Approval = {
       by = "lab";
       to = "bench";
       associate = "none";
@@ -73,31 +73,47 @@ package Calibration {
       half(raw, gain);
       unit = Unit.ms;
     }
-    // Takes one queued input at 3 ms: the oldest count, or a hold that arrived first.
+    // Takes one queued input at 3 ms: the oldest count, or a hold that arrived first. A count is converted in 1 ms
+    // unless an abort arrives first.
     operation listen() {
+      var raw: byte = 0;
       wait 3ms;
-      on receive input.sample(raw, times) {
-        last = raw;
-        use = use + times;
-        interruptible {
-          convert(raw, test);
-        } on receive input.abort(reason, code) {
+      state Waiting {
+        on receive input.sample(value, times) {
+          raw = value;
+          last = value;
+          use = use + times;
+          exit;
+        }
+        on receive control.hold(code) {
+          path = "held";
+          use = code;
+          to Done;
+        }
+      }
+      state Converting {
+        after 1ms {
+          scale(raw, test);
+          exit;
+        }
+        on receive input.abort(reason, code) {
           path = reason;
-          approval = record Approval {
+          approval = {
             by = name;
             to = path;
             associate = reason;
             case = code;
           };
+          exit;
         }
-      } or receive control.hold(code) {
-        path = "held";
-        use = code;
+      }
+      state Done {
+        exit;
       }
     }
     schedule {
       on start listen();
-      on call api.calibrate(raw, gain, unit) calibrate(raw, gain, unit);
+      on receive api.calibrate(raw, gain, unit) calibrate(raw, gain, unit);
     }
   }
   component def Client {
@@ -108,7 +124,7 @@ package Calibration {
     attribute unit: Unit = Unit.s;
     operation ask() {
       if (holdFirst) {
-        publish control.hold(9);
+        send control.hold(9);
       }
       api.calibrate(102, gain, unit);
     }

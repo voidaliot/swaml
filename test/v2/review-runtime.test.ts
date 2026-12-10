@@ -22,7 +22,7 @@ test('F02 imported package bodies keep their lexical helper through calls and us
 });
 
 test('F04 covariant RPC out values initialize in the provider domain and copy back', async () => {
-    const r = await run('package Test { port def A{provides operation get(out n:int);} port def B{requires operation get(out n:real);} component def Server{port p:A;operation get(out n:int){n=7;}schedule{on call p.get(n) get(n);}} component def Client{port p:B;attribute result:real=0.0;operation boot(){p.get(result);}schedule{on start boot();}} component Demo{component a:Server;component b:Client;connect(a.p,b.p);} }');
+    const r = await run('package Test { port def A{provides operation get(out n:int);} port def B{requires operation get(out n:real);} component def Server{port p:A;operation get(out n:int){n=7;}schedule{on receive p.get(n) get(n);}} component def Client{port p:B;attribute result:real=0.0;operation boot(){p.get(result);}schedule{on start boot();}} component Demo{component a:Server;component b:Client;connect(a.p,b.p);} }');
     assert.equal(r.stores['Demo.b'].result, 7);
     assert.equal(r.outcome, 'no-failure-observed');
 });
@@ -31,8 +31,8 @@ for (const kind of ['attribute', 'event', 'operation']) {
     test(`F05 ${kind} checks its own byte domain before routing to an int peer`, async () => {
         for (const value of [255, 256]) {
             const declaration = (direction: string, type: string) => `${direction} ${kind} value${kind === 'attribute' ? `:${type}` : `(n:${type})`};`;
-            const sender = kind === 'operation' ? `try(p.value(${value} - 1 + 1));` : `${kind === 'attribute' ? 'send' : 'publish'} p.value(${value} - 1 + 1);`;
-            const source = `package Test {port def A{${declaration(kind === 'operation' ? 'requires' : 'provides','byte')}} port def B{${declaration(kind === 'operation' ? 'provides' : 'requires','int')}} component def Source{port p:A;operation boot(){${sender}}schedule{on start boot();}} component def Sink{port p:B;attribute n:int=0;operation take(v:int){n=v;}schedule{on ${kind === 'operation' ? 'call' : 'receive'} p.value(x) take(x);}}component Demo{component a:Source;component b:Sink;connect(a.p,b.p);}}`;
+            const sender = kind === 'operation' ? `try(p.value(${value} - 1 + 1));` : `send p.value(${value} - 1 + 1);`;
+            const source = `package Test {port def A{${declaration(kind === 'operation' ? 'requires' : 'provides','byte')}} port def B{${declaration(kind === 'operation' ? 'provides' : 'requires','int')}} component def Source{port p:A;operation boot(){${sender}}schedule{on start boot();}} component def Sink{port p:B;attribute n:int=0;operation take(v:int){n=v;}schedule{on receive p.value(x) take(x);}}component Demo{component a:Source;component b:Sink;connect(a.p,b.p);}}`;
             const r = await run(source);
             assert.equal(r.stores['Demo.b'].n, value === 255 ? 255 : 0);
             assert.equal(r.outcome, value === 255 ? 'no-failure-observed' : 'failure-observed');
@@ -46,7 +46,7 @@ for (const kind of ['attribute', 'event', 'operation']) {
 
 for (const kind of ['while', 'until']) {
     test(`F06 ${kind} evaluates and checks computed limits once`, async () => {
-        const source = (value: number) => wrap(`attribute n:int=0;attribute calls:int=0;operation limit() returns int{calls=calls+1;return ${value};} operation loop(){${kind} (${kind === 'while' ? 'true' : 'false'}, limit() times){n=n+1;}} operation boot(){try(loop());} schedule{on start boot();}`);
+        const source = (value: number) => wrap(`attribute n:int=0;attribute calls:int=0;operation limit() returns int{calls=calls+1;return ${value};} operation loop(){${kind} (${kind === 'while' ? 'true' : 'false'}, limit()){n=n+1;}} operation boot(){try(loop());} schedule{on start boot();}`);
         for (const value of [-1, 0, 2]) {
             const r = await run(source(value));
             assert.equal(r.stores.Demo.n, Math.max(0, value));
@@ -84,7 +84,7 @@ test('F07 CLI emits initialization failure JSON with failure exit status', async
 
 test('F13 each duplicate delivery obeys capacity and overflow policy', async () => {
     for (const overflow of ['reject','dropNewest','dropOldest']) {
-        const r=await run(`package Test{import Swaml::Qos;qos def One:Policy{delivery=Delivery.atLeastOnce;ordering=Ordering.fifo;capacity=1;overflow=Overflow.${overflow};requestTimeout=1s;}port def P{provides event pulse();}component def Source{port p:P;operation boot(){publish p.pulse();}schedule{on start boot();}}component def Sink{reversed port p:P;attribute n:int=0;operation take(){n=n+1;}schedule{on receive p.pulse() take();}}component Demo{component a:Source;component b:Sink;connect:One(a.p,b.p);}}`,10000000,{faults:[{offer:1,kind:'duplicate'}]});
+        const r=await run(`package Test{import Swaml::Qos;qos def One:Policy{delivery=Delivery.atLeastOnce;ordering=Ordering.fifo;capacity=1;overflow=Overflow.${overflow};requestTimeout=1s;}port def P{provides event pulse();}component def Source{port p:P;operation boot(){send p.pulse();}schedule{on start boot();}}component def Sink{reversed port p:P;attribute n:int=0;operation take(){n=n+1;}schedule{on receive p.pulse() take();}}component Demo{component a:Source;component b:Sink;connect:One(a.p,b.p);}}`,10000000,{faults:[{offer:1,kind:'duplicate'}]});
         assert.equal(r.stores['Demo.b'].n,1);
         assert.equal(r.trace.filter(e=>e.kind==='overflow').length,1);
         assert.equal(r.outcome,overflow==='reject'?'failure-observed':'no-failure-observed');
@@ -101,7 +101,7 @@ test('state timers start before suspended entry, with source-order ties and fina
 });
 
 test('elapsed state timer precedes input queued during entry; deadline wins equal time', async () => {
-    const source = `package Test{port def P{provides event pulse();}component def Source{port p:P;operation boot(){wait 1ms;publish p.pulse();}schedule{on start boot();}}component def Sink{reversed port p:P;attribute n:int=0;operation machine(){state A{on entry{wait 3ms;}on receive p.pulse(){n=2;to C;}after 2ms{n=1;exit;}}state B{}return;state C{}}schedule{on start machine();}}component Demo{component a:Source;component b:Sink;connect(a.p,b.p);}}`;
+    const source = `package Test{port def P{provides event pulse();}component def Source{port p:P;operation boot(){wait 1ms;send p.pulse();}schedule{on start boot();}}component def Sink{reversed port p:P;attribute n:int=0;operation machine(){state A{on entry{wait 3ms;}on receive p.pulse(){n=2;to C;}after 2ms{n=1;exit;}}state B{}return;state C{}}schedule{on start machine();}}component Demo{component a:Source;component b:Sink;connect(a.p,b.p);}}`;
     assert.equal((await run(source)).stores['Demo.b'].n,1);
     const deadline=await run(source.replace('on start machine();','on start machine() deadline 3ms;'));
     assert.equal(deadline.status,'violation');

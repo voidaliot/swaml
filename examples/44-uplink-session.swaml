@@ -19,7 +19,7 @@ package UplinkSessionManager {
       return 98 + calls;
     }
     schedule {
-      on call api.openSession(vehicle) open(vehicle);
+      on receive api.openSession(vehicle) open(vehicle);
     }
   }
   component def Session {
@@ -88,20 +88,20 @@ package UplinkSessionManager {
   test 'Coverage loss during the request' of session {
     /** The loss arrives at 1 ms, while the first request is in flight, and stays queued. The refusal at 2 ms reaches Backoff, whose wait looks at the loss first: the parent's line leaves online before the backoff timer runs out. Coverage at 6 ms starts again from Connecting. */
     wait 1ms;
-    publish car.radio.coverage(false);
+    send car.radio.coverage(false);
     wait 5ms;
     assert session.coverageLosses == 1 and session.backoffs == 1 and session.attempts == 1;
-    publish car.radio.coverage(true);
+    send car.radio.coverage(true);
     wait 30ms;
     assert session.sessionId == 101 and session.attempts == 3 and cloud.calls == 3;
   }
   test 'Coverage loss while connected' of session {
     /** Connected at 26 ms. The loss at 30 ms clears the session through the same parent line; coverage at 31 ms opens session 102 at once, without a backoff. */
     wait 30ms;
-    publish car.radio.coverage(false);
+    send car.radio.coverage(false);
     wait 1ms;
     assert session.sessionId == 0 and session.coverageLosses == 1;
-    publish car.radio.coverage(true);
+    send car.radio.coverage(true);
     wait 5ms;
     assert session.sessionId == 102 and session.attempts == 4 and session.backoffs == 2;
   }

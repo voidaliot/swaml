@@ -22,21 +22,21 @@ ${run}
   }
   component c: C;
 }`;
-const infos = async (run: string, entry?: string) => {
-    const r = await parse(model(run, entry));
+const infos = async (run: string, entry?: string, eol = '\n') => {
+    const r = await parse(model(run, entry).replace(/\n/g, eol));
     assert.deepEqual(r.errors.map(e => e.message), [], run);
     return { r, infos: (r.doc.diagnostics ?? []).filter(d => d.code === 'SW2024') };
 };
 /** The source after applying every SW2024 quick fix. */
-const fixed = async (run: string, entry?: string) => {
-    const { r, infos: found } = await infos(run, entry);
+const fixed = async (run: string, entry?: string, eol = '\n') => {
+    const { r, infos: found } = await infos(run, entry, eol);
     const edits = found.flatMap(d => (d.data as { suggestedEdits: { range: { start: { line: number; character: number }; end: { line: number; character: number } }; newText: string }[] }).suggestedEdits);
     return TextDocument.applyEdits(TextDocument.create('memory:///x.swaml', 'swaml', 1, r.doc.textDocument.getText()), edits.map(e => ({ range: e.range, newText: e.newText })));
 };
 
 test('SW2024 (RST-D01): information at the name of every state with nothing to look at, with its identity and an exit; quick fix', async () => {
     const { r, infos: found } = await infos('      state A { } x = 1; state B { on entry { x = 2; } } state C { on exit { x = 3; } } state D { on entry { x = 4; } on exit { x = 5; } }');
-    assert.deepEqual(found.map(d => [d.severity, d.message]), ['A', 'B', 'C', 'D'].map(n => [3, `State ${n} rests here: nothing in it leaves it. 3.2 passed through such a state; write exit; in it to go on as 3.2 did.`]));
+    assert.deepEqual(found.map(d => [d.severity, d.message]), ['A', 'B', 'C', 'D'].map(n => [3, `State ${n} rests here: nothing in it leaves it, so only a state, line or part that holds it can end it. 3.2 passed through such a state; write exit; in it to go on as 3.2 did.`]));
     const text = r.doc.textDocument.getText();
     assert.deepEqual(found.map(d => text.slice(r.doc.textDocument.offsetAt(d.range.start), r.doc.textDocument.offsetAt(d.range.end))), ['A', 'B', 'C', 'D']);
     assert.deepEqual(found.map(d => (d.data as { declaration: string }).declaration), ['A', 'B', 'C', 'D'].map(n => `R::C.run.${n}`));
@@ -62,6 +62,10 @@ test('the SW2024 quick fix writes exit; as the last item: on one line inside one
     assert.ok(one.includes('state A { exit; } state B { on entry { x = 2; } exit; }'), one);
     const lines = await fixed(['      state Done {', '        on entry { x = 1; }', '      }', '      state Bare {', '      }'].join('\n'));
     assert.ok(lines.includes(['      state Done {', '        on entry { x = 1; }', '        exit;', '      }', '      state Bare {', '        exit;', '      }'].join('\n')), lines);
+    // A CRLF source keeps CRLF: the line exit; gets is ended like the source's lines (review B-1).
+    const crlf = await fixed(['      state Done {', '        on entry { x = 1; }', '      }'].join('\n'), undefined, '\r\n');
+    assert.ok(crlf.includes(['      state Done {', '        on entry { x = 1; }', '        exit;', '      }'].join('\r\n')), JSON.stringify(crlf));
+    assert.equal(crlf.replace(/\r\n/g, '').includes('\n'), false, JSON.stringify(crlf));
     for (const text of [one, lines]) {
         const again = await parse(text);
         assert.deepEqual([again.errors.map(e => e.message), (again.doc.diagnostics ?? []).filter(d => d.code === 'SW2024').length], [[], 0], text);
@@ -75,7 +79,7 @@ test('the CLI prints SW2024 as information and exits 0', () => {
         writeFileSync(file, model('      state Fault { }'));
         const cli = spawnSync(process.execPath, [fileURLToPath(new URL('../../src/cli/main.js', import.meta.url)), file], { encoding: 'utf8' });
         assert.equal(cli.status, 0, cli.stdout + cli.stderr);
-        assert.match(cli.stdout, /rest\.swaml:5:13 information SW2024: State Fault rests here: nothing in it leaves it\./u);
+        assert.match(cli.stdout, /rest\.swaml:5:13 information SW2024: State Fault rests here: nothing in it leaves it, so only a state, line or part that holds it can end it\./u);
     }
     finally {
         rmSync(dir, { recursive: true, force: true });

@@ -51,12 +51,12 @@ package ComMainGating {
         txAlive = (txAlive + 1) % 16;
         framesSent = framesSent + 1;
         lastFrameNs = now();
-        publish tx.doorStatus(record DoorStatusPdu { ajar = door.ajar; alive = txAlive; });
+        send tx.doorStatus({ ajar = door.ajar; alive = txAlive; });
       }
     }
     operation reportDiagnostics() {
       reports = reports + 1;
-      publish diag.report(rxCycles);
+      send diag.report(rxCycles);
     }
     schedule {
       on every 20ms rxMainFunction() deadline 2ms;

@@ -37,7 +37,7 @@ export function sampleModel({ pkg, types = '', ports, attributes = '', ops = '',
     const zero = (t: string) => t.trim() === 'bool' ? 'false' : '0';
     const emits = Object.entries(ports).flatMap(([p, ms]) => ms.filter(m => m.startsWith('requires event')).map(m => {
         const name = /event ('[^']+'|\w+)/.exec(m)![1], params = (/\(([^)]*)\)/.exec(m)?.[1] ?? '').split(',').filter(x => x.trim());
-        return `publish ${p}.${name}(${params.map(x => zero(x.split(':')[1])).join(', ')});`;
+        return `send ${p}.${name}(${params.map(x => zero(x.split(':')[1])).join(', ')});`;
     }));
     const connects = Object.keys(ports).map(p => `  connect (c.${p}, d.${p});`).join('\n');
     return `package ${pkg} {

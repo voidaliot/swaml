@@ -23,7 +23,7 @@ package 'Cash Machine' {
     operation withdraw(amount: uint) {
       var approved: bool = bank.authorize(card, amount);
       if (approved) {
-        publish panel.cashDispensed(amount);
+        send panel.cashDispensed(amount);
       }
     }
     schedule {
@@ -38,7 +38,7 @@ package 'Cash Machine' {
       return amount <= 500;
     }
     schedule {
-      on call link.authorize(cardId, amount) authorize(cardId, amount);
+      on receive link.authorize(cardId, amount) authorize(cardId, amount);
     }
   }
   requirement 'Cash limit' {
@@ -52,8 +52,8 @@ package 'Cash Machine' {
   connect (atm.bank, bank.link);
   use case 'Withdraw cash' of atm {
     /** The customer inserts a card, asks for cash and receives it. */
-    publish customer.panel.cardInserted("4711");
-    publish customer.panel.cashRequested(100);
+    send customer.panel.cardInserted("4711");
+    send customer.panel.cashRequested(100);
     on receive customer.panel.cashDispensed(amount) {
       assert amount == 100;
     } or after 2s {
@@ -62,15 +62,15 @@ package 'Cash Machine' {
   }
   use case Authenticate of atm {
     /** The machine reads the card before any transaction. */
-    publish customer.panel.cardInserted("4711");
+    send customer.panel.cardInserted("4711");
   }
   use case 'Print receipt' of atm {
     /** A receipt may follow a withdrawal. */
   }
   test 'Limit honoured' of atm {
     /** A request above the limit is refused by the bank: no cash, and the card stays known. */
-    publish customer.panel.cardInserted("4711");
-    publish customer.panel.cashRequested(600);
+    send customer.panel.cardInserted("4711");
+    send customer.panel.cashRequested(600);
     on receive customer.panel.cashDispensed(amount) {
       fail "cash above the limit";
     } or after 1s {

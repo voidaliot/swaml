@@ -2,7 +2,7 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
-import { flowStates, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
+import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
 export interface SimulationOptions {
@@ -177,8 +177,7 @@ type Frame = {
     correlation?: Correlation;
     waiting?: Yield;
     token: number;
-    watches: Watch[];
-    interrupted?: InterruptSignal | GroupEnd;
+    interrupted?: GroupEnd;
     request?: Correlation;
     /** The node being executed, for statement identities of observations; any node inside a statement. */
     at?: AstNode;
@@ -288,16 +287,8 @@ class LeaveSignal {
 class JumpSignal {
     constructor(public target: string, public node: a.Jump) { }
 }
-type Watch = {
-    node: a.Interruptible;
-    frame: Frame;
-    active: boolean;
-};
 class ReturnValue {
     constructor(public value: Value) { }
-}
-class InterruptSignal {
-    constructor(public watch: Watch, public message: Message) { }
 }
 type Route = {
     id: string;
@@ -638,7 +629,7 @@ class Interpreter {
     /** Releases the case script as one serial activation of its own. */
     private startScript(): void {
         const s = this.script!, c: Component = { path: identity(s), structure: s.subject!.ref!, store: new Map() };
-        const f: Frame = { id: this.id('a'), c, op: undefined!, entry: { concurrent: false } as a.ScheduleEntry, released: this.time, iterator: undefined!, snapshot: new Map(), done: false, suspended: false, started: false, token: 0, watches: [], script: s, at: s };
+        const f: Frame = { id: this.id('a'), c, op: undefined!, entry: { concurrent: false } as a.ScheduleEntry, released: this.time, iterator: undefined!, snapshot: new Map(), done: false, suspended: false, started: false, token: 0, script: s, at: s };
         f.iterator = this.scriptBody(f);
         this.addFrame(f);
         this.unstarted++;
@@ -666,7 +657,7 @@ class Interpreter {
     /** Whether a waiting branch takes a message that reached port.member of component c. */
     private listens(f: Frame, b: a.ReceiveBranch, c: Component, endpoint: string, kind: Message['kind']): boolean {
         if (f.script)
-            return a.isReceiveBranch(b) && b.endpoint === `${c.path}.${endpoint}` && (b.kind === 'call') === (kind === 'request');
+            return a.isReceiveBranch(b) && b.endpoint === `${c.path}.${endpoint}` && servesRequest(b) === (kind === 'request');
         return f.c === c && b.endpoint === endpoint;
     }
     /** White-box access of a test waits until no other activation holds the occurrence's serial lock. */
@@ -696,7 +687,7 @@ class Interpreter {
         if (m.kind === 'reply')
             return m.correlation?.frame.key;
         const destination = this.ports.get(m.target);
-        const entry = destination && schedule(destination.c.structure).find(e => e.endpoint === `${destination.p.name}.${m.member}` && e.kind === (m.kind === 'request' ? 'call' : 'receive'));
+        const entry = destination && schedule(destination.c.structure).find(e => e.endpoint === `${destination.p.name}.${m.member}` && e.kind === 'receive');
         return destination && entry ? this.keyOf(destination.c, entry) : undefined;
     }
     /** The first not completed activation that satisfies test, in release order. */
@@ -918,7 +909,7 @@ class Interpreter {
         }
         if (this.unstarted >= this.options.maxPending)
             throw new ContractViolation('ActivationOverflow', this.tasked ? this.overflowMessage() : undefined);
-        const f: Frame = { id: this.id('a'), c, op, entry, released: this.time, iterator: undefined!, snapshot: new Map(), done: false, suspended: false, started: false, token: 0, watches: [], correlation: message?.correlation, at: entry };
+        const f: Frame = { id: this.id('a'), c, op, entry, released: this.time, iterator: undefined!, snapshot: new Map(), done: false, suspended: false, started: false, token: 0, correlation: message?.correlation, at: entry };
         const key = this.keyOf(c, entry);
         if (key)
             f.key = key;
@@ -930,7 +921,8 @@ class Interpreter {
         this.addFrame(f);
         this.unstarted++;
         // The Task of an activation on a Swaml::Os Task, for Task lanes (WP8-M04); absent otherwise.
-        this.log('release', label, { activation: f.id, source: this.source(entry), cause: entry.kind, predecessorActivation: predecessor?.id, ...(persistent ? { release: 1 } : {}), ...(key ? { task: key.task } : {}) });
+        // A served request keeps the trace cause call (0.4 writes its entry on receive, KWR-S01), as an emitted event keeps publish.
+        this.log('release', label, { activation: f.id, source: this.source(entry), cause: servesRequest(entry, c.structure) ? 'call' : entry.kind, predecessorActivation: predecessor?.id, ...(persistent ? { release: 1 } : {}), ...(key ? { task: key.task } : {}) });
         const deadline = this.releaseDeadline(c, entry);
         if (deadline && persistent)
             this.at(this.time + deadline, 0, () => { if (!f.done && f.periodic!.done < 1)
@@ -1133,8 +1125,6 @@ class Interpreter {
             f.failure = { code: failure, message: message ?? failure };
         f.suspended = false;
         f.token++;
-        for (const w of f.watches)
-            w.active = false;
         this.unlock(f);
         // A waiting machine that completed or failed is not live; its state is the last state it was in (SIF-R13).
         const machine = !f.script && flowStates(f.op).length ? this.machines[this.label(f)] : undefined;
@@ -1198,7 +1188,7 @@ class Interpreter {
         const sig = signature(f.op)!;
         const outNames = f.entry.args.map((arg, i) => sig.parameters[i]?.direction === 'out' && a.isReferenceExpression(arg) ? arg.path : undefined);
         const result = yield* this.call(f.op, args, f, env, outNames);
-        if (f.entry.kind === 'call')
+        if (servesRequest(f.entry, f.c.structure))
             (f as Frame & {
                 out: Value[];
             }).out = f.entry.bindings.map(name => copy(env.get(name)!.value));
@@ -1321,10 +1311,14 @@ class Interpreter {
             return { type: `${type}[${values.length}]`, data: values.map(v => widen(v, type)) };
         }
         if (a.isRecordLiteral(e)) {
+            // The data type comes from the place of the braces (KWR-S02), as the validator typed it.
+            const d = recordTypes.get(e);
+            if (!d)
+                throw new RuntimeFault('Type', 'a value in braces has no data type from its place');
             const data: Record<string, Value> = {};
             for (const v of e.fields)
-                data[v.name] = widen(yield* this.evaluate(v.value, f, local), typeKey(e.type.ref!.fields.find(x => x.name === v.name)!.type));
-            return { type: identity(e.type.ref!), data };
+                data[v.name] = widen(yield* this.evaluate(v.value, f, local), typeKey(d.fields.find(x => x.name === v.name)!.type));
+            return { type: identity(d), data };
         }
         if (a.isTryExpression(e)) {
             try {
@@ -1358,12 +1352,11 @@ class Interpreter {
                 if (!target)
                     throw new RuntimeFault('Type', `${scripted.path} does not run in this package`);
                 yield* this.borrow(f, target);
-                const saved = { c: f.c, op: f.op, script: f.script, at: f.at, watches: f.watches, out: f.out };
+                const saved = { c: f.c, op: f.op, script: f.script, at: f.at, out: f.out };
                 target.lock = f;
                 f.c = target;
                 f.op = scripted.operation;
                 f.script = undefined;
-                f.watches = [];
                 let completed = false, result: Value, outputs: Value[] | undefined;
                 try {
                     result = yield* this.call(scripted.operation, args, f);
@@ -1520,7 +1513,7 @@ class Interpreter {
             if (reply?.input && reply.branch && a.isReceiveBranch(reply.branch)) {
                 const scope = new Map(local);
                 this.bindInputs(scope, reply.branch.bindings, reply.input);
-                if (reply.branch.kind === 'call')
+                if (servesRequest(reply.branch))
                     yield* this.answer(reply.branch, reply.input, f, scope);
                 else
                     yield* this.block(reply.branch.body, f, scope);
@@ -1528,30 +1521,11 @@ class Interpreter {
             else if (s.timeoutBody)
                 yield* this.block(s.timeoutBody, f, local);
         }
-        else if (a.isInterruptible(s)) {
-            const watch: Watch = { node: s, frame: f, active: true };
-            f.watches.push(watch);
-            this.log('arm', `${f.c.path}.${s.endpoint}`, { activation: f.id, source: this.source(s) });
-            try {
-                yield* this.block(s.body, f, local);
-            }
-            catch (e) {
-                if (!(e instanceof InterruptSignal) || e.watch !== watch)
-                    throw e;
-                watch.active = false;
-                const scope = new Map(local);
-                this.bindInputs(scope, s.bindings, e.message);
-                yield* this.block(s.handler, f, scope);
-            }
-            finally {
-                watch.active = false;
-            }
-        }
         else if (a.isSend(s)) {
             const args: Value[] = [];
             for (const e of s.args)
                 args.push(yield* this.evaluate(e, f, local));
-            this.emit(f, s.endpoint, args, s.kind === 'send' ? 'attribute' : 'event',s);
+            this.emit(f, s.endpoint, args, s);
         }
         else if (a.isAssert(s)) {
             const passed = !!(yield* this.evaluate(s.condition, f, local)).data;
@@ -2033,7 +2007,7 @@ class Interpreter {
         if (level)
             level.group = group;
         s.blocks.forEach((b, index) => {
-            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, watches: [], at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}) };
+            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}) };
             // A part starts with a copy of every local around the parallel (PAR-R01); writes of a parallel forked by a look
             // count as writes of that look (SIF-R08).
             p.iterator = this.partFlow(b, p, new Map([...local].map(([n, c]) => [n, { ...c, value: copy(c.value) }])));
@@ -2498,8 +2472,9 @@ class Interpreter {
     }
     private bindInputs(env: Environment, bindings: string[], message: Message): void { bindings.forEach((n, i) => { if (message.args[i])
         bind(env, n, message.args[i].type, message.args[i]); }); }
-    private emit(f: Frame, endpointName: string, args: Value[], kind: 'event' | 'attribute',site:a.Send): void {
-        const { c, local } = this.portOf(f, endpointName), declared = memberEndpoint(c.structure, local)!.member;
+    private emit(f: Frame, endpointName: string, args: Value[], site: a.Send): void {
+        // 0.4 (KWR-S03): send emits an attribute value or an event, as the member is declared; 3.2 wrote publish for events.
+        const { c, local } = this.portOf(f, endpointName), declared = memberEndpoint(c.structure, local)!.member, kind = declared.kind === 'event' ? 'event' : 'attribute';
         const types = declared.kind === 'attribute' ? [typeKey(declared.type)] : declared.parameters.map(p => typeKey(p.type));
         args = args.map((v, i) => widen(v, types[i]));
         const [port, member] = local.split('.'), source = this.leaf(`${c.path}.${port}`);
@@ -2722,29 +2697,10 @@ class Interpreter {
                         message: Message;
                     }).message = m;
                 }
-                const entry = schedule(c.structure).find(e => e.endpoint === endpointName && e.kind === (m.kind === 'request' ? 'call' : 'receive'));
+                const entry = schedule(c.structure).find(e => e.endpoint === endpointName && e.kind === 'receive');
                 if (entry) {
                     remove();
                     this.release(c, entry, m);
-                    continue;
-                }
-                let watch: Watch | undefined;
-                for (const f of this.frames) {
-                    watch = f.watches.find(w => w.active && !w.frame.done && w.frame.c === c && w.node.endpoint === endpointName);
-                    if (watch)
-                        break;
-                }
-                if (watch) {
-                    remove();
-                    const f = watch.frame;
-                    watch.active = false;
-                    if (f.request?.state === 'pending') {
-                        f.request.state = 'interrupted';
-                        this.log('cancelRequest', endpointName, { source: f.request.origin, correlation: f.request.id });
-                    }
-                    f.interrupted = new InterruptSignal(watch, { ...m, member: endpointName });
-                    this.log('interrupt', endpointName, { activation: f.id, source: m.origin, region: this.source(watch.node) });
-                    this.resume(f);
                     continue;
                 }
                 const waiting = this.findFrame(f => !f.done && f.waiting?.kind === 'receive' && f.waiting.branches.some(b => this.listens(f, b, c, endpointName, m.kind)));
@@ -2761,12 +2717,6 @@ class Interpreter {
                     // first release and after it reached its end (SIF-R06); after it failed, its input is discarded like a failed waiting machine's (SIF-R17).
                     if (this.findFrame(x => x.c === c && x.op === flowOwner && !x.done) || schedule(c.structure).some(e => e.kind === 'every' && e.operation === flowOwner.name) && !this.periodicMachines.get(`${c.path}.${flowOwner.name}`)?.done)
                         break;
-                    remove();
-                    this.log('discardInput', endpointName, { source: m.origin, reason: 'inactiveOwner' });
-                    continue;
-                }
-                const inactive = members(c.structure).filter(isExecutable).some(op => body(op) && nodes(body(op)!).some(n => a.isInterruptible(n) && n.endpoint === endpointName));
-                if (inactive) {
                     remove();
                     this.log('discardInput', endpointName, { source: m.origin, reason: 'inactiveOwner' });
                     continue;

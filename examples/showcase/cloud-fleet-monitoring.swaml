@@ -223,14 +223,14 @@ package FleetCloud {
     if (schemaVersion == 1) {
       firmware = 37;
     }
-    return record Frame {
+    return {
       vehicleId = vehicleId;
       sequence = sequence;
       schemaVersion = schemaVersion;
       payloadBytes = 184;
       checksumOk = true;
       sentAtMs = sequence * 1000;
-      position = record GridPosition {
+      position = {
         xKm = xKm;
         yKm = yKm;
       };
@@ -243,7 +243,7 @@ package FleetCloud {
   }
   operation def Damaged(f: Frame) returns Frame {
     /** The same frame with a failed transport checksum. */
-    return record Frame {
+    return {
       vehicleId = f.vehicleId;
       sequence = f.sequence;
       schemaVersion = f.schemaVersion;
@@ -260,7 +260,7 @@ package FleetCloud {
   }
   operation def Stamped(f: Frame, epoch: uint) returns Envelope {
     /** A frame as an alder gateway session in slot 0 would submit it. */
-    return record Envelope {
+    return {
       frame = f;
       tenantId = "alder";
       slot = 0;
@@ -269,13 +269,13 @@ package FleetCloud {
   }
   operation def Sample(vehicleId: string, sequence: uint, speedKph: real) returns Telemetry {
     /** Normalized telemetry for stage-level tests. */
-    return record Telemetry {
+    return {
       vehicleId = vehicleId;
       tenantId = "alder";
       slot = 0;
       sequence = sequence;
       sentAtMs = sequence * 1000;
-      position = record GridPosition {
+      position = {
         xKm = 10.0;
         yKm = 10.0;
       };
@@ -290,7 +290,7 @@ package FleetCloud {
     return Sample("", 0, 0.0);
   }
   operation def Unknown(vehicleId: string) returns DeviceIdentity {
-    return record DeviceIdentity {
+    return {
       known = false;
       vehicleId = vehicleId;
       tenantId = "";
@@ -299,7 +299,7 @@ package FleetCloud {
     };
   }
   operation def Known(vehicleId: string, tenantId: string, slot: uint, epoch: uint) returns DeviceIdentity {
-    return record DeviceIdentity {
+    return {
       known = true;
       vehicleId = vehicleId;
       tenantId = tenantId;
@@ -308,7 +308,7 @@ package FleetCloud {
     };
   }
   operation def Anonymous() returns Principal {
-    return record Principal {
+    return {
       authenticated = false;
       operatorId = "anonymous";
       tenantId = "";
@@ -317,12 +317,12 @@ package FleetCloud {
   }
   operation def Refused(vehicleId: string, status: QueryStatus) returns VehicleView {
     /** A view that reveals nothing but the refusal. */
-    return record VehicleView {
+    return {
       status = status;
       vehicleId = vehicleId;
       tenantId = "";
       link = LinkState.offline;
-      position = record GridPosition {
+      position = {
         xKm = 0.0;
         yKm = 0.0;
       };
@@ -335,7 +335,7 @@ package FleetCloud {
     };
   }
   operation def NoAlert() returns Alert {
-    return record Alert {
+    return {
       alertId = 0;
       vehicleId = "";
       tenantId = "";
@@ -347,7 +347,7 @@ package FleetCloud {
     };
   }
   operation def WithStatus(a: Alert, status: AlertStatus) returns Alert {
-    return record Alert {
+    return {
       alertId = a.alertId;
       vehicleId = a.vehicleId;
       tenantId = a.tenantId;
@@ -359,7 +359,7 @@ package FleetCloud {
     };
   }
   operation def NoCommand() returns Command {
-    return record Command {
+    return {
       commandId = 0;
       tenantId = "";
       vehicleId = "";
@@ -370,7 +370,7 @@ package FleetCloud {
     };
   }
   operation def Outcome(c: Command, status: CommandStatus) returns CommandUpdate {
-    return record CommandUpdate {
+    return {
       commandId = c.commandId;
       tenantId = c.tenantId;
       vehicleId = c.vehicleId;
@@ -378,7 +378,7 @@ package FleetCloud {
     };
   }
   operation def Entry(kind: AuditKind, actor: string, tenantId: string, action: string, subject: string) returns AuditEntry {
-    return record AuditEntry {
+    return {
       kind = kind;
       actor = actor;
       tenantId = tenantId;
@@ -387,7 +387,7 @@ package FleetCloud {
     };
   }
   operation def Unprobed() returns PlatformHealth {
-    return record PlatformHealth {
+    return {
       registryUp = false;
       storeUp = false;
       ingestionUp = false;
@@ -564,7 +564,7 @@ package FleetCloud {
   }
   port def Intake {
     /** Frame submission with an idempotent request and a latest-value back-pressure signal. */
-    provides idempotent operation submit(e: Envelope) returns IngestOutcome;
+    provides operation submit(e: Envelope) returns IngestOutcome;
     provides attribute backlog: uint;
   }
   port def TelemetryStream {
@@ -593,8 +593,8 @@ package FleetCloud {
     provides operation vehicleView(tenantId: string, vehicleId: string) returns VehicleView;
   }
   port def SeriesApi {
-    provides idempotent operation append(t: Telemetry) returns bool;
-    provides idempotent operation appendRollup(r: Rollup) returns bool;
+    provides operation append(t: Telemetry) returns bool;
+    provides operation appendRollup(r: Rollup) returns bool;
   }
   port def AlertFeed {
     provides event alert(a: Alert);
@@ -724,13 +724,13 @@ package FleetCloud {
         sessionEpoch = identity.epoch;
       } else {
         if (authenticated) {
-          publish audit.logged(Entry(AuditKind.refusal, claimed, "", "device re-authentication refused: session kept", claimed));
+          send audit.logged(Entry(AuditKind.refusal, claimed, "", "device re-authentication refused: session kept", claimed));
         } else {
           clearSession();
-          publish audit.logged(Entry(AuditKind.refusal, claimed, "", "device session refused", claimed));
+          send audit.logged(Entry(AuditKind.refusal, claimed, "", "device session refused", claimed));
         }
       }
-      publish vehicle.welcome(identity.known);
+      send vehicle.welcome(identity.known);
       if (authenticated and announcedVehicle == sessionVehicle and announcedEpoch > sessionEpoch) {
         supersede();
       }
@@ -739,9 +739,9 @@ package FleetCloud {
     }
     operation supersede() {
       closedSessions = closedSessions + 1;
-      publish audit.logged(Entry(AuditKind.access, sessionVehicle, sessionTenant, "device session superseded", sessionVehicle));
+      send audit.logged(Entry(AuditKind.access, sessionVehicle, sessionTenant, "device session superseded", sessionVehicle));
       clearSession();
-      publish vehicle.welcome(false);
+      send vehicle.welcome(false);
     }
     operation clearSession() {
       /** Forget the session, so nothing later is attributed to its vehicle or tenant. */
@@ -769,7 +769,7 @@ package FleetCloud {
       /** Up to three attempts with 50 ms and 150 ms backoff; the idempotent submit makes a retried duplicate harmless. Counts retries and forwarded frames. */
       var outcome: IngestOutcome = IngestOutcome.unavailable;
       var attempt: uint = 0;
-      while (outcome == IngestOutcome.unavailable, 3 times) {
+      while (outcome == IngestOutcome.unavailable, 3) {
         if (attempt == 1) {
           wait 50ms;
         }
@@ -791,52 +791,52 @@ package FleetCloud {
       if (not authenticated or f.vehicleId != sessionVehicle) {
         refused = refused + 1;
         if (authenticated) {
-          publish audit.logged(Entry(AuditKind.refusal, sessionVehicle, sessionTenant, "frame refused: claims another vehicle", f.vehicleId));
+          send audit.logged(Entry(AuditKind.refusal, sessionVehicle, sessionTenant, "frame refused: claims another vehicle", f.vehicleId));
         } else {
-          publish audit.logged(Entry(AuditKind.refusal, f.vehicleId, "", "frame refused: no session", f.vehicleId));
+          send audit.logged(Entry(AuditKind.refusal, f.vehicleId, "", "frame refused: no session", f.vehicleId));
         }
-        publish vehicle.ack(f.sequence, IngestOutcome.unauthenticated);
+        send vehicle.ack(f.sequence, IngestOutcome.unauthenticated);
         return;
       }
-      var envelope: Envelope = record Envelope {
+      var envelope: Envelope = {
         frame = f;
         tenantId = sessionTenant;
         slot = sessionSlot;
         epoch = sessionEpoch;
       };
       var outcome: IngestOutcome = submitWithRetry(envelope);
-      publish vehicle.ack(f.sequence, outcome);
+      send vehicle.ack(f.sequence, outcome);
     }
     operation handleBacklog(level: uint) {
       backlog = level;
       if (authenticated and not throttled and level >= highWatermark) {
         throttled = true;
-        publish vehicle.throttle(throttledIntervalMs);
+        send vehicle.throttle(throttledIntervalMs);
       } else {
         if (throttled and level <= lowWatermark) {
           throttled = false;
-          publish vehicle.throttle(normalIntervalMs);
+          send vehicle.throttle(normalIntervalMs);
         }
       }
     }
     operation forwardBeat(id: string, sequence: uint) {
       if (authenticated and id == sessionVehicle) {
-        publish liveness.heartbeat(id, sessionSlot, sequence);
+        send liveness.heartbeat(id, sessionSlot, sequence);
       }
     }
     operation deliverCommand(c: Command) {
       if (authenticated and c.vehicleId == sessionVehicle) {
         pendingCommand = c.commandId;
-        publish vehicle.command(c);
+        send vehicle.command(c);
       }
     }
     operation relayAck(commandId: uint, executed: bool) {
       if (authenticated and pendingCommand != 0 and commandId == pendingCommand) {
         pendingCommand = 0;
-        publish commandAcks.ack(commandId, sessionVehicle, executed);
+        send commandAcks.ack(commandId, sessionVehicle, executed);
       } else {
         refusedAcks = refusedAcks + 1;
-        publish audit.logged(Entry(AuditKind.refusal, sessionVehicle, sessionTenant, "command acknowledgement refused", sessionVehicle));
+        send audit.logged(Entry(AuditKind.refusal, sessionVehicle, sessionTenant, "command acknowledgement refused", sessionVehicle));
       }
     }
     schedule {
@@ -897,7 +897,7 @@ package FleetCloud {
         if (active[i] and deviceKeys[i] == deviceKey and slotUsable(i)) {
           authentications = authentications + 1;
           epochs = WithValue(epochs, slots[i], epochs[slots[i]] + 1);
-          publish directory.sessionOpened(vehicleIds[i], epochs[slots[i]]);
+          send directory.sessionOpened(vehicleIds[i], epochs[slots[i]]);
           return identity(i);
         }
       }
@@ -917,9 +917,9 @@ package FleetCloud {
       return true;
     }
     schedule {
-      on call directory.authenticate(vehicle, deviceKey) authenticate(vehicle, deviceKey);
-      on call directory.lookup(vehicle) lookup(vehicle) concurrent;
-      on call health.ping() ping() concurrent;
+      on receive directory.authenticate(vehicle, deviceKey) authenticate(vehicle, deviceKey);
+      on receive directory.lookup(vehicle) lookup(vehicle) concurrent;
+      on receive health.ping() ping() concurrent;
     }
   }
   // ---------------------------------------------------------------------------------------------------------------
@@ -969,7 +969,7 @@ package FleetCloud {
         fuelPct = e.frame.fuel * 100.0;
         upgraded = upgraded + 1;
       }
-      return record Telemetry {
+      return {
         vehicleId = e.frame.vehicleId;
         tenantId = e.tenantId;
         slot = e.slot;
@@ -995,7 +995,7 @@ package FleetCloud {
       var reason: string = problem(e.frame);
       if (reason != "") {
         deadLettered = deadLettered + 1;
-        publish deadLetters.rejected(record DeadLetter {
+        send deadLetters.rejected({
           vehicleId = e.frame.vehicleId; sequence = e.frame.sequence; reason = reason;
         });
         if (e.frame.schemaVersion > newestSchema) {
@@ -1016,7 +1016,7 @@ package FleetCloud {
       lastEpoch = WithValue(lastEpoch, e.slot, e.epoch);
       lastSequence = WithValue(lastSequence, e.slot, e.frame.sequence);
       acceptedFrames = acceptedFrames + 1;
-      publish stream.accepted(normalize(e));
+      send stream.accepted(normalize(e));
       return IngestOutcome.accepted;
     }
     operation ping() returns bool {
@@ -1024,8 +1024,8 @@ package FleetCloud {
       return inFlight < saturationLimit;
     }
     schedule {
-      on call intake.submit(e) submit(e) deadline 100ms;
-      on call health.ping() ping() concurrent;
+      on receive intake.submit(e) submit(e) deadline 100ms;
+      on receive health.ping() ping() concurrent;
     }
   }
   component def DeadLetterStore {
@@ -1062,11 +1062,11 @@ package FleetCloud {
     operation route(t: Telemetry) {
       if (t.slot == 0) {
         routed = routed + 1;
-        publish slot0.reading(t);
+        send slot0.reading(t);
       } else {
         if (t.slot == 1) {
           routed = routed + 1;
-          publish slot1.reading(t);
+          send slot1.reading(t);
         } else {
           unroutable = unroutable + 1;
         }
@@ -1074,10 +1074,10 @@ package FleetCloud {
     }
     operation beat(id: string, slot: uint, sequence: uint) {
       if (slot == 0) {
-        publish slot0.beat(sequence);
+        send slot0.beat(sequence);
       }
       if (slot == 1) {
-        publish slot1.beat(sequence);
+        send slot1.beat(sequence);
       }
     }
     schedule {
@@ -1102,7 +1102,7 @@ package FleetCloud {
     const attribute overheatClearC: real = 95.0;
     const attribute lowFuelRaisePct: real = 10.0;
     const attribute lowFuelClearPct: real = 15.0;
-    const attribute zone: Zone = record Zone {
+    const attribute zone: Zone = {
       minXKm = 0.0;
       maxXKm = 40.0;
       minYKm = 0.0;
@@ -1125,7 +1125,7 @@ package FleetCloud {
     attribute tripDistanceKm: real = 0.0;
     attribute tripMaxSpeedKph: real = 0.0;
     operation condition(kind: AlertKind, severity: Severity, active: bool, detail: string) returns AlertCondition {
-      return record AlertCondition {
+      return {
         vehicleId = vehicleId;
         tenantId = tenantId;
         kind = kind;
@@ -1136,7 +1136,7 @@ package FleetCloud {
       };
     }
     operation currentView() returns VehicleView {
-      return record VehicleView {
+      return {
         status = QueryStatus.ok;
         vehicleId = vehicleId;
         tenantId = tenantId;
@@ -1151,7 +1151,7 @@ package FleetCloud {
       };
     }
     operation publishSnapshot() {
-      publish snapshots.changed(slot, currentView());
+      send snapshots.changed(slot, currentView());
     }
     operation watchTrip(t: Telemetry) {
       if (tripActive) {
@@ -1159,7 +1159,7 @@ package FleetCloud {
         tripMaxSpeedKph = max(tripMaxSpeedKph, t.speedKph);
         if (not t.ignitionOn) {
           tripActive = false;
-          publish trips.completed(record TripSummary {
+          send trips.completed({
             vehicleId = vehicleId; tenantId = tenantId; gridDistanceKm = tripDistanceKm; maxSpeedKph = tripMaxSpeedKph;
           });
         }
@@ -1174,33 +1174,33 @@ package FleetCloud {
     operation watchSpeed(speed: real) {
       if (not overspeeding and speed > overspeedRaiseKph) {
         overspeeding = true;
-        publish conditions.changed(condition(AlertKind.overspeed, Severity.warning, true, "speed above 110 km/h"));
+        send conditions.changed(condition(AlertKind.overspeed, Severity.warning, true, "speed above 110 km/h"));
       } else {
         if (overspeeding and speed < overspeedClearKph) {
           overspeeding = false;
-          publish conditions.changed(condition(AlertKind.overspeed, Severity.warning, false, "speed back below 100 km/h"));
+          send conditions.changed(condition(AlertKind.overspeed, Severity.warning, false, "speed back below 100 km/h"));
         }
       }
     }
     operation watchEngine(temperature: real) {
       if (not overheating and temperature > overheatRaiseC) {
         overheating = true;
-        publish conditions.changed(condition(AlertKind.engineOverheat, Severity.critical, true, "engine above 105 C"));
+        send conditions.changed(condition(AlertKind.engineOverheat, Severity.critical, true, "engine above 105 C"));
       } else {
         if (overheating and temperature < overheatClearC) {
           overheating = false;
-          publish conditions.changed(condition(AlertKind.engineOverheat, Severity.critical, false, "engine back below 95 C"));
+          send conditions.changed(condition(AlertKind.engineOverheat, Severity.critical, false, "engine back below 95 C"));
         }
       }
     }
     operation watchFuel(fuel: real) {
       if (not fuelLow and fuel < lowFuelRaisePct) {
         fuelLow = true;
-        publish conditions.changed(condition(AlertKind.lowFuel, Severity.warning, true, "fuel below 10 %"));
+        send conditions.changed(condition(AlertKind.lowFuel, Severity.warning, true, "fuel below 10 %"));
       } else {
         if (fuelLow and fuel > lowFuelClearPct) {
           fuelLow = false;
-          publish conditions.changed(condition(AlertKind.lowFuel, Severity.warning, false, "fuel above 15 %"));
+          send conditions.changed(condition(AlertKind.lowFuel, Severity.warning, false, "fuel above 15 %"));
         }
       }
     }
@@ -1209,11 +1209,11 @@ package FleetCloud {
       var excursion: real = max(max(zone.minXKm - p.xKm, p.xKm - zone.maxXKm), max(zone.minYKm - p.yKm, p.yKm - zone.maxYKm));
       if (insideZone and excursion > zone.marginKm) {
         insideZone = false;
-        publish conditions.changed(condition(AlertKind.geofenceBreach, Severity.critical, true, "left the permitted operating area"));
+        send conditions.changed(condition(AlertKind.geofenceBreach, Severity.critical, true, "left the permitted operating area"));
       } else {
         if (not insideZone and excursion < -zone.marginKm) {
           insideZone = true;
-          publish conditions.changed(condition(AlertKind.geofenceBreach, Severity.critical, false, "back inside the permitted operating area"));
+          send conditions.changed(condition(AlertKind.geofenceBreach, Severity.critical, false, "back inside the permitted operating area"));
         }
       }
     }
@@ -1271,15 +1271,15 @@ package FleetCloud {
         on entry {
           link = LinkState.offline;
           publishSnapshot();
-          publish conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, true, "no frames or heartbeats for 6 s"));
+          send conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, true, "no frames or heartbeats for 6 s"));
         }
         on receive feed.reading(t) {
-          publish conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, false, "vehicle reporting again"));
+          send conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, false, "vehicle reporting again"));
           apply(t);
           to Online;
         }
         on receive feed.beat(sequence) {
-          publish conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, false, "vehicle reporting again"));
+          send conditions.changed(condition(AlertKind.vehicleOffline, Severity.warning, false, "vehicle reporting again"));
           beats = beats + 1;
           to Online;
         }
@@ -1322,7 +1322,7 @@ package FleetCloud {
     schedule {
       on receive snapshots.changed(slot, v) remember(slot, v);
       on receive trips.completed(s) recordTrip(s);
-      on call api.vehicleView(tenant, vehicle) vehicleView(tenant, vehicle);
+      on receive api.vehicleView(tenant, vehicle) vehicleView(tenant, vehicle);
     }
   }
   // ---------------------------------------------------------------------------------------------------------------
@@ -1335,7 +1335,7 @@ package FleetCloud {
     attribute points: uint = 0;
     attribute rollups: uint = 0;
     attribute lastVehicle: string = "";
-    attribute lastRollup: Rollup = record Rollup {
+    attribute lastRollup: Rollup = {
       frames = 0;
       meanSpeedKph = 0.0;
     };
@@ -1363,9 +1363,9 @@ package FleetCloud {
       return true;
     }
     schedule {
-      on call data.append(t) append(t);
-      on call data.appendRollup(r) appendRollup(r);
-      on call health.ping() ping() concurrent;
+      on receive data.append(t) append(t);
+      on receive data.appendRollup(r) appendRollup(r);
+      on receive health.ping() ping() concurrent;
       on every 5s retention();
     }
   }
@@ -1464,7 +1464,7 @@ package FleetCloud {
         rollupsSkipped = rollupsSkipped + 1;
         return;
       }
-      var window: Rollup = record Rollup {
+      var window: Rollup = {
         frames = windowFrames;
         meanSpeedKph = windowSpeedSum / windowFrames;
       };
@@ -1535,7 +1535,7 @@ package FleetCloud {
       if (not deskBusy) {
         deskBusy = true;
         deskAlertId = a.alertId;
-        publish pages.page(a);
+        send pages.page(a);
       } else {
         if (waitingCount < 4) {
           waiting = WithAlert(waiting, (waitingHead + waitingCount) % 4, a);
@@ -1555,14 +1555,14 @@ package FleetCloud {
     }
     operation deskFree() {
       var sent: bool = false;
-      while (waitingCount > 0 and not sent, 4 times) {
+      while (waitingCount > 0 and not sent, 4) {
         var next: Alert = waiting[waitingHead];
         waitingHead = (waitingHead + 1) % 4;
         waitingCount = waitingCount - 1;
         if (stillOpen(next.alertId)) {
           sent = true;
           deskAlertId = next.alertId;
-          publish pages.page(next);
+          send pages.page(next);
         }
       }
       if (not sent) {
@@ -1590,11 +1590,11 @@ package FleetCloud {
     }
     operation replace(index: int, a: Alert) {
       recent = WithAlert(recent, index, a);
-      publish feed.alert(a);
+      send feed.alert(a);
     }
     operation onCondition(c: AlertCondition) {
       if (c.active) {
-        var a: Alert = record Alert {
+        var a: Alert = {
           alertId = nextAlertId;
           vehicleId = c.vehicleId;
           tenantId = c.tenantId;
@@ -1619,7 +1619,7 @@ package FleetCloud {
           replace(open, WithStatus(cleared, AlertStatus.resolved));
           if (deskBusy and cleared.alertId == deskAlertId) {
             withdrawn = withdrawn + 1;
-            publish pages.withdrawn(cleared.alertId);
+            send pages.withdrawn(cleared.alertId);
           }
         }
       }
@@ -1664,7 +1664,7 @@ package FleetCloud {
     attribute lastAcknowledgedBy: string = "";
     attribute withdrawals: uint = 0;
     operation compose(channel: Channel, recipient: string) returns Page {
-      return record Page {
+      return {
         alertId = current.alertId;
         channel = channel;
         recipient = recipient;
@@ -1686,8 +1686,8 @@ package FleetCloud {
       }
     }
     operation report(s: AlertStatus, action: string) {
-      publish status.changed(current.alertId, s);
-      publish audit.logged(Entry(AuditKind.alerting, "escalation-desk", current.tenantId, action, current.vehicleId));
+      send status.changed(current.alertId, s);
+      send audit.logged(Entry(AuditKind.alerting, "escalation-desk", current.tenantId, action, current.vehicleId));
     }
     operation escalation() {
       state Idle {
@@ -1801,20 +1801,20 @@ package FleetCloud {
       var owner: DeviceIdentity = try(directory.lookup(c.vehicleId), Unknown(c.vehicleId));
       if (not owner.known or owner.tenantId != c.tenantId) {
         rejected = rejected + 1;
-        publish audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command rejected: foreign or unknown vehicle", c.vehicleId));
+        send audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command rejected: foreign or unknown vehicle", c.vehicleId));
         return Outcome(c, CommandStatus.rejected);
       }
       if (owner.slot >= trackerCount) {
         rejected = rejected + 1;
-        publish audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command rejected: vehicle has no command tracker", c.vehicleId));
+        send audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command rejected: vehicle has no command tracker", c.vehicleId));
         return Outcome(c, CommandStatus.rejected);
       }
       if (inFlight[owner.slot] != 0) {
         busyRefusals = busyRefusals + 1;
-        publish audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command refused: vehicle busy", c.vehicleId));
+        send audit.logged(Entry(AuditKind.refusal, c.issuedBy, c.tenantId, "command refused: vehicle busy", c.vehicleId));
         return Outcome(c, CommandStatus.busy);
       }
-      var issued: Command = record Command {
+      var issued: Command = {
         commandId = nextCommandId;
         tenantId = c.tenantId;
         vehicleId = c.vehicleId;
@@ -1827,11 +1827,11 @@ package FleetCloud {
       inFlight = WithValue(inFlight, owner.slot, issued.commandId);
       accepted = accepted + 1;
       if (owner.slot == 0) {
-        publish dispatch0.queued(issued);
+        send dispatch0.queued(issued);
       } else {
-        publish dispatch1.queued(issued);
+        send dispatch1.queued(issued);
       }
-      publish audit.logged(Entry(AuditKind.command, c.issuedBy, c.tenantId, "command issued", c.vehicleId));
+      send audit.logged(Entry(AuditKind.command, c.issuedBy, c.tenantId, "command issued", c.vehicleId));
       return Outcome(issued, CommandStatus.pending);
     }
     operation relay(u: CommandUpdate) {
@@ -1849,10 +1849,10 @@ package FleetCloud {
       if (u.status == CommandStatus.timedOut) {
         timedOut = timedOut + 1;
       }
-      publish updates.update(u);
+      send updates.update(u);
     }
     schedule {
-      on call api.submit(c) submit(c) deadline 500ms;
+      on receive api.submit(c) submit(c) deadline 500ms;
       on receive resolved.update(u) relay(u);
     }
   }
@@ -1875,21 +1875,21 @@ package FleetCloud {
       }
       state AwaitingAck {
         on entry {
-          publish downlink.deliver(current);
+          send downlink.deliver(current);
         }
         after 1500ms {
           timedOut = timedOut + 1;
-          publish updates.update(Outcome(current, CommandStatus.timedOut));
+          send updates.update(Outcome(current, CommandStatus.timedOut));
           to Idle;
         }
         on receive acks.ack(commandId, vehicleId, executed) {
           if (commandId == current.commandId and vehicleId == current.vehicleId and executed) {
             delivered = delivered + 1;
-            publish updates.update(Outcome(current, CommandStatus.delivered));
+            send updates.update(Outcome(current, CommandStatus.delivered));
             to Idle;
           } else if (commandId == current.commandId and vehicleId == current.vehicleId) {
             refusedByVehicle = refusedByVehicle + 1;
-            publish updates.update(Outcome(current, CommandStatus.rejected));
+            send updates.update(Outcome(current, CommandStatus.rejected));
             to Idle;
           }
         }
@@ -1940,7 +1940,7 @@ package FleetCloud {
       for (var i: int = 0; i < 3; i = i + 1) {
         if (tokens[i] == token) {
           grants = grants + 1;
-          return record Principal {
+          return {
             authenticated = true;
             operatorId = operatorIds[i];
             tenantId = tenants[i];
@@ -1952,7 +1952,7 @@ package FleetCloud {
       return Anonymous();
     }
     schedule {
-      on call api.authorize(token) authorize(token);
+      on receive api.authorize(token) authorize(token);
     }
   }
   component def OperatorSession {
@@ -1983,31 +1983,31 @@ package FleetCloud {
       principal = p;
       subscribed = false;
       if (p.authenticated) {
-        publish audit.logged(Entry(AuditKind.access, p.operatorId, p.tenantId, "login", "console"));
+        send audit.logged(Entry(AuditKind.access, p.operatorId, p.tenantId, "login", "console"));
       } else {
-        publish audit.logged(Entry(AuditKind.refusal, "anonymous", "", "login refused", "console"));
+        send audit.logged(Entry(AuditKind.refusal, "anonymous", "", "login refused", "console"));
       }
       return p;
     }
     operation status(vehicle: string) returns VehicleView {
       if (not principal.authenticated) {
-        publish audit.logged(Entry(AuditKind.refusal, "anonymous", "", "query refused: not logged in", vehicle));
+        send audit.logged(Entry(AuditKind.refusal, "anonymous", "", "query refused: not logged in", vehicle));
         return Refused(vehicle, QueryStatus.unauthenticated);
       }
       if (budget == 0) {
-        publish audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "query throttled", vehicle));
+        send audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "query throttled", vehicle));
         return Refused(vehicle, QueryStatus.throttled);
       }
       budget = budget - 1;
       var tenant: string = principal.tenantId;
       var v: VehicleView = try(queries.vehicleView(tenant, vehicle), Refused(vehicle, QueryStatus.notFound));
       if (v.status == QueryStatus.forbidden) {
-        publish audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "query denied: foreign vehicle", vehicle));
+        send audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "query denied: foreign vehicle", vehicle));
       }
       return v;
     }
     operation command(vehicle: string, kind: CommandKind, argument: int) returns CommandUpdate {
-      var request: Command = record Command {
+      var request: Command = {
         commandId = 0;
         tenantId = principal.tenantId;
         vehicleId = vehicle;
@@ -2017,7 +2017,7 @@ package FleetCloud {
         ttlMs = 0;
       };
       if (not principal.authenticated or principal.role != Role.dispatcher) {
-        publish audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "command refused: role", vehicle));
+        send audit.logged(Entry(AuditKind.refusal, principal.operatorId, principal.tenantId, "command refused: role", vehicle));
         return Outcome(request, CommandStatus.rejected);
       }
       var update: CommandUpdate = try(commands.submit(request), serviceUnavailable(request));
@@ -2025,12 +2025,12 @@ package FleetCloud {
     }
     operation serviceUnavailable(request: Command) returns CommandUpdate {
       /** Fallback when the command service does not answer: the command is refused and the refusal audited. */
-      publish audit.logged(Entry(AuditKind.refusal, request.issuedBy, request.tenantId, "command refused: command service unavailable", request.vehicleId));
+      send audit.logged(Entry(AuditKind.refusal, request.issuedBy, request.tenantId, "command refused: command service unavailable", request.vehicleId));
       return Outcome(request, CommandStatus.rejected);
     }
     operation platformStatus() returns PlatformHealth {
       if (not principal.authenticated) {
-        publish audit.logged(Entry(AuditKind.refusal, "anonymous", "", "platform status refused: not logged in", "console"));
+        send audit.logged(Entry(AuditKind.refusal, "anonymous", "", "platform status refused: not logged in", "console"));
         return Unprobed();
       }
       return platform;
@@ -2041,17 +2041,17 @@ package FleetCloud {
     operation forwardSnapshot(slot: uint, v: VehicleView) {
       if (subscribed and principal.authenticated and v.tenantId == principal.tenantId) {
         forwardedUpdates = forwardedUpdates + 1;
-        publish console.vehicleUpdate(v);
+        send console.vehicleUpdate(v);
       }
     }
     operation forwardAlert(a: Alert) {
       if (subscribed and principal.authenticated and a.tenantId == principal.tenantId) {
-        publish console.alert(a);
+        send console.alert(a);
       }
     }
     operation forwardCommand(u: CommandUpdate) {
       if (principal.authenticated and u.tenantId == principal.tenantId) {
-        publish console.commandUpdate(u);
+        send console.commandUpdate(u);
       }
     }
     operation noteHealth(h: PlatformHealth) {
@@ -2063,10 +2063,10 @@ package FleetCloud {
       }
     }
     schedule {
-      on call console.login(token) signIn(token) deadline 900ms;
-      on call console.vehicleStatus(vehicle) status(vehicle) deadline 900ms;
-      on call console.issueCommand(vehicle, kind, argument) command(vehicle, kind, argument) deadline 900ms;
-      on call console.platformStatus() platformStatus() concurrent;
+      on receive console.login(token) signIn(token) deadline 900ms;
+      on receive console.vehicleStatus(vehicle) status(vehicle) deadline 900ms;
+      on receive console.issueCommand(vehicle, kind, argument) command(vehicle, kind, argument) deadline 900ms;
+      on receive console.platformStatus() platformStatus() concurrent;
       on receive console.subscribe() subscribe();
       on receive live.changed(slot, v) forwardSnapshot(slot, v);
       on receive alerts.alert(a) forwardAlert(a);
@@ -2136,7 +2136,7 @@ package FleetCloud {
       if (not registryUp or not ingestionUp or not storeUp) {
         failedProbes = failedProbes + 1;
       }
-      send report.health(record PlatformHealth {
+      send report.health({
         registryUp = registryUp; storeUp = storeUp; ingestionUp = ingestionUp; probes = probes;
       });
     }
@@ -2367,14 +2367,14 @@ package FleetCloud {
     /** A dispatcher subscribes to the live map, a truck connects and reports, and the dispatcher sees it move and queries it. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated and me.tenantId == "alder";
-    publish alderDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
+    send alderDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 12.0, 8.5, 64.0, 88.0, 72.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 12.0, 8.5, 64.0, 88.0, 72.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 1 and outcome == IngestOutcome.accepted;
     } or after 1s {
@@ -2395,7 +2395,7 @@ package FleetCloud {
     /** A dispatcher locks a truck remotely; the truck executes the command and the dispatcher sees it delivered. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.role == Role.dispatcher;
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -2405,7 +2405,7 @@ package FleetCloud {
     assert issued.status == CommandStatus.pending and issued.commandId > 0;
     on receive truck.link.command(c) {
       assert c.commandId == issued.commandId and c.kind == CommandKind.lockDoors and c.issuedBy == "ana" and c.ttlMs == 1500;
-      publish truck.link.commandAck(c.commandId, true);
+      send truck.link.commandAck(c.commandId, true);
     } or after 1s {
       fail "command not delivered to the vehicle";
     }
@@ -2419,25 +2419,25 @@ package FleetCloud {
     /** A truck's engine overheats: the on-call engineer is paged and acknowledges, and the dispatcher follows the alert to acknowledged. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish alderDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
+    send alderDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 12.0, 9.0, 80.0, 112.0, 60.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 12.0, 9.0, 80.0, 112.0, 60.0, true));
     var alertId: uint = 0;
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       assert p.channel == Channel.push and p.recipient == "oncall-primary";
       alertId = p.alertId;
       return true;
     } or after 2s {
       fail "on-call engineer not paged within the alert latency budget";
     }
-    publish onCall.console.acknowledge(alertId, "dana");
+    send onCall.console.acknowledge(alertId, "dana");
     var status: AlertStatus = AlertStatus.raised;
-    while (status != AlertStatus.acknowledged, 4 times) {
+    while (status != AlertStatus.acknowledged, 4) {
       on receive alderDispatcher.console.alert(a) {
         assert a.alertId == alertId and a.kind == AlertKind.engineOverheat;
         status = a.status;
@@ -2466,8 +2466,8 @@ package FleetCloud {
   // ---------------------------------------------------------------------------------------------------------------
   test 'Telemetry stored and visible' of backend {
     /** Frames of two vehicles are accepted, stored, rolled up and routed to their twins; the campaign sees one of two reporting vehicles on the target firmware. */
-    publish truck.link.hello("TRK-101", "key-101");
-    publish van.link.hello("VAN-202", "key-202");
+    send truck.link.hello("TRK-101", "key-101");
+    send van.link.hello("VAN-202", "key-202");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -2478,11 +2478,11 @@ package FleetCloud {
     } or after 1s {
       fail "van session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
-    publish truck.link.frame(Reading("TRK-101", 2, 2, 10.5, 10.0, 54.0, 86.0, 69.5, true));
-    publish van.link.frame(Reading("VAN-202", 1, 1, 20.0, 5.0, 40.0, 80.0, 0.5, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 2, 10.5, 10.0, 54.0, 86.0, 69.5, true));
+    send van.link.frame(Reading("VAN-202", 1, 1, 20.0, 5.0, 40.0, 80.0, 0.5, true));
     var acks: uint = 0;
-    while (acks < 2, 2 times) {
+    while (acks < 2, 2) {
       on receive truck.link.ack(sequence, outcome) {
         assert outcome == IngestOutcome.accepted;
         acks = acks + 1;
@@ -2509,37 +2509,37 @@ package FleetCloud {
   }
   test 'Duplicate frame dropped' of backend {
     /** A retransmitted frame is acknowledged as a duplicate and stored once; after a reconnect the vehicle's restarted sequence is accepted as new data, and a retransmission in the new session is again a duplicate. */
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 7, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 7, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 7 and outcome == IngestOutcome.accepted;
     } or after 1s {
       fail "first copy not acknowledged";
     }
-    publish truck.link.frame(Reading("TRK-101", 7, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 7, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 7 and outcome == IngestOutcome.duplicate;
     } or after 1s {
       fail "retransmission not acknowledged";
     }
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle could not reconnect";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 11.0, 10.0, 52.0, 85.0, 69.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 11.0, 10.0, 52.0, 85.0, 69.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 1 and outcome == IngestOutcome.accepted;
     } or after 1s {
       fail "first frame of the new session not acknowledged";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 11.0, 10.0, 52.0, 85.0, 69.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 11.0, 10.0, 52.0, 85.0, 69.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 1 and outcome == IngestOutcome.duplicate;
     } or after 1s {
@@ -2553,25 +2553,25 @@ package FleetCloud {
   }
   test 'Malformed frame dead-lettered' of backend {
     /** A corrupted frame and a frame in an unknown schema are quarantined; a schema 1 frame is upgraded and accepted. */
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Damaged(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true)));
+    send truck.link.frame(Damaged(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true)));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 1 and outcome == IngestOutcome.malformed;
     } or after 1s {
       fail "corrupted frame not acknowledged";
     }
-    publish truck.link.frame(Reading("TRK-101", 2, 3, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 3, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 2 and outcome == IngestOutcome.unsupportedSchema;
     } or after 1s {
       fail "schema 3 frame not acknowledged";
     }
-    publish truck.link.frame(Reading("TRK-101", 3, 1, 10.0, 10.0, 50.0, 85.0, 0.5, true));
+    send truck.link.frame(Reading("TRK-101", 3, 1, 10.0, 10.0, 50.0, 85.0, 0.5, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 3 and outcome == IngestOutcome.accepted;
     } or after 1s {
@@ -2586,49 +2586,49 @@ package FleetCloud {
   }
   test 'Device authentication enforced' of backend {
     /** A decommissioned vehicle, a wrong device key, a vehicle without twin capacity and a vehicle on an occupied slot cannot open a session; an authenticated session cannot submit frames in another vehicle's name. Each refusal is audited. */
-    publish truck.link.hello("TRK-099", "key-099");
+    send truck.link.hello("TRK-099", "key-099");
     on receive truck.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
       fail "no answer to the decommissioned vehicle";
     }
-    publish truck.link.frame(Reading("TRK-099", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-099", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
       fail "frame of an unauthenticated session not refused";
     }
-    publish truck.link.hello("TRK-101", "key-999");
+    send truck.link.hello("TRK-101", "key-999");
     on receive truck.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
       fail "no answer to the wrong key";
     }
-    publish truck.link.hello("TRK-303", "key-303");
+    send truck.link.hello("TRK-303", "key-303");
     on receive truck.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
       fail "no answer to a vehicle without twin capacity";
     }
-    publish truck.link.hello("VAN-404", "key-404");
+    send truck.link.hello("VAN-404", "key-404");
     on receive truck.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
       fail "no answer to a vehicle on an occupied slot";
     }
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "valid key not accepted";
     }
-    publish truck.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
       fail "frame in a foreign vehicle's name not refused";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.accepted;
     } or after 1s {
@@ -2643,14 +2643,14 @@ package FleetCloud {
   }
   test 'Burst throttles the vehicle' of backend {
     /** Twelve frames at once raise the ingestion backlog above the watermark: the vehicle is throttled, then released once the backlog drains. */
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
     for (var i: uint = 1; i <= 12; i = i + 1) {
-      publish truck.link.frame(Reading("TRK-101", i, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+      send truck.link.frame(Reading("TRK-101", i, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     }
     on receive truck.link.throttle(intervalMs) {
       assert intervalMs == 5000;
@@ -2663,7 +2663,7 @@ package FleetCloud {
       fail "throttle not released";
     }
     var acks: uint = 0;
-    while (acks < 12, 12 times) {
+    while (acks < 12, 12) {
       on receive truck.link.ack(sequence, outcome) {
         assert outcome == IngestOutcome.accepted;
         acks = acks + 1;
@@ -2681,53 +2681,53 @@ package FleetCloud {
     nobody acknowledges, so 2 s after paging the alert escalates by voice to the secondary, and 5 s later the voice
     escalation repeats. The secondary then acknowledges. Each timer is bracketed from both sides.
     */
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 72.0, 88.0, 55.0, true));
-    publish truck.link.frame(Reading("TRK-101", 2, 2, 41.2, 20.5, 76.0, 89.0, 54.5, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 72.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 2, 41.2, 20.5, 76.0, 89.0, 54.5, true));
     var alertId: uint = 0;
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       assert p.channel == Channel.push and p.recipient == "oncall-primary";
       alertId = p.alertId;
       return false;
     } or after 2s {
       fail "primary not paged within the alert latency budget";
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       fail "delivery retried before the 100 ms backoff";
     } or after 90ms {
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       assert p.channel == Channel.push and p.alertId == alertId;
       return true;
     } or after 20ms {
       fail "failed delivery not retried";
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       fail "escalated before 2 s";
     } or after 1800ms {
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       assert p.channel == Channel.voice and p.recipient == "oncall-secondary" and p.alertId == alertId;
       return true;
     } or after 200ms {
       fail "alert did not escalate 2 s after paging";
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       fail "escalation repeated before 5 s";
     } or after 4900ms {
     }
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       assert p.channel == Channel.voice and p.recipient == "oncall-secondary" and p.alertId == alertId;
       return true;
     } or after 200ms {
       fail "escalation not repeated after 5 s";
     }
-    publish onCall.console.acknowledge(alertId, "dana");
+    send onCall.console.acknowledge(alertId, "dana");
     wait 200ms;
     assert backend.alerting.desk.escalations == 2 and backend.alerting.desk.acknowledged == 1;
     assert backend.alerting.desk.pagesSent == 3 and backend.alerting.desk.deliveryFailures == 1;
@@ -2742,31 +2742,31 @@ package FleetCloud {
   }
   test 'Resolved alert stops paging' of backend {
     /** A truck 0.3 km outside the area stays within the margin and raises nothing; 1.2 km outside it is paged. Coming back to 0.2 km inside does not clear the breach, 1 km inside does, and paging is withdrawn without escalation. */
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 72.0, 88.0, 55.0, true));
-    publish truck.link.frame(Reading("TRK-101", 2, 2, 40.3, 20.0, 72.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 72.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 2, 40.3, 20.0, 72.0, 88.0, 55.0, true));
     wait 20ms;
     assert backend.alerting.router.raised == 0;
-    publish truck.link.frame(Reading("TRK-101", 3, 2, 41.2, 20.0, 72.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 3, 2, 41.2, 20.0, 72.0, 88.0, 55.0, true));
     var alertId: uint = 0;
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       alertId = p.alertId;
       return true;
     } or after 2s {
       fail "primary not paged";
     }
-    publish truck.link.frame(Reading("TRK-101", 4, 2, 39.8, 20.0, 70.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 4, 2, 39.8, 20.0, 70.0, 88.0, 55.0, true));
     wait 20ms;
     assert backend.alerting.router.resolved == 0 and backend.alerting.desk.withdrawals == 0;
-    publish truck.link.frame(Reading("TRK-101", 5, 2, 39.0, 20.0, 70.0, 88.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 5, 2, 39.0, 20.0, 70.0, 88.0, 55.0, true));
     wait 20ms;
     assert backend.alerting.router.resolved == 1 and backend.alerting.router.withdrawn == 1;
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       fail "paged after the alert resolved";
     } or after 3s {
     }
@@ -2779,43 +2779,43 @@ package FleetCloud {
     /** Overspeed and low fuel raise once, ignore values between the raise and clear thresholds and clear beyond them; switching the ignition off completes the trip with its grid distance. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish alderDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
+    send alderDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 60.0, 85.0, 50.0, true));
-    publish truck.link.frame(Reading("TRK-101", 2, 2, 11.0, 10.0, 115.0, 85.0, 50.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 60.0, 85.0, 50.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 2, 11.0, 10.0, 115.0, 85.0, 50.0, true));
     on receive alderDispatcher.console.alert(a) {
       assert a.kind == AlertKind.overspeed and a.status == AlertStatus.raised;
     } or after 500ms {
       fail "overspeed not raised above 110 km/h";
     }
-    publish truck.link.frame(Reading("TRK-101", 3, 2, 12.0, 10.0, 105.0, 85.0, 50.0, true));
+    send truck.link.frame(Reading("TRK-101", 3, 2, 12.0, 10.0, 105.0, 85.0, 50.0, true));
     on receive alderDispatcher.console.alert(a) {
       fail "overspeed changed between the thresholds";
     } or after 100ms {
     }
-    publish truck.link.frame(Reading("TRK-101", 4, 2, 13.0, 10.0, 95.0, 85.0, 50.0, true));
+    send truck.link.frame(Reading("TRK-101", 4, 2, 13.0, 10.0, 95.0, 85.0, 50.0, true));
     on receive alderDispatcher.console.alert(a) {
       assert a.kind == AlertKind.overspeed and a.status == AlertStatus.resolved;
     } or after 500ms {
       fail "overspeed not cleared below 100 km/h";
     }
-    publish truck.link.frame(Reading("TRK-101", 5, 2, 13.0, 11.0, 60.0, 85.0, 8.0, true));
+    send truck.link.frame(Reading("TRK-101", 5, 2, 13.0, 11.0, 60.0, 85.0, 8.0, true));
     on receive alderDispatcher.console.alert(a) {
       assert a.kind == AlertKind.lowFuel and a.status == AlertStatus.raised;
     } or after 500ms {
       fail "low fuel not raised below 10 %";
     }
-    publish truck.link.frame(Reading("TRK-101", 6, 2, 13.0, 12.0, 60.0, 85.0, 12.0, true));
+    send truck.link.frame(Reading("TRK-101", 6, 2, 13.0, 12.0, 60.0, 85.0, 12.0, true));
     on receive alderDispatcher.console.alert(a) {
       fail "low fuel changed between the thresholds";
     } or after 100ms {
     }
-    publish truck.link.frame(Reading("TRK-101", 7, 2, 13.0, 12.0, 0.0, 85.0, 16.0, false));
+    send truck.link.frame(Reading("TRK-101", 7, 2, 13.0, 12.0, 0.0, 85.0, 16.0, false));
     on receive alderDispatcher.console.alert(a) {
       assert a.kind == AlertKind.lowFuel and a.status == AlertStatus.resolved;
     } or after 500ms {
@@ -2829,21 +2829,21 @@ package FleetCloud {
     /** A truck reports once and sends one heartbeat 1 s later, then falls silent: the dispatcher sees it stale after 3 s and offline after another 3 s (each bracketed to 200 ms), with a warning alert that pages nobody. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish alderDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
+    send alderDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "vehicle session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 0.0, 70.0, 70.0, false));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 0.0, 70.0, 70.0, false));
     on receive alderDispatcher.console.vehicleUpdate(v) {
       assert v.link == LinkState.online;
     } or after 1s {
       fail "vehicle not shown online";
     }
     wait 1s;
-    publish truck.link.heartbeat("TRK-101", 2);
+    send truck.link.heartbeat("TRK-101", 2);
     on receive alderDispatcher.console.vehicleUpdate(v) {
       assert v.link == LinkState.online;
     } or after 100ms {
@@ -2885,8 +2885,8 @@ package FleetCloud {
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     var ben: Principal = birchDispatcher.console.login("tok-birch-ben");
     assert me.authenticated and ben.authenticated;
-    publish truck.link.hello("TRK-101", "key-101");
-    publish van.link.hello("VAN-202", "key-202");
+    send truck.link.hello("TRK-101", "key-101");
+    send van.link.hello("VAN-202", "key-202");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -2938,10 +2938,10 @@ package FleetCloud {
     var alder: Principal = alderDispatcher.console.login("tok-alder-ana");
     var birch: Principal = birchDispatcher.console.login("tok-birch-ben");
     assert alder.tenantId == "alder" and birch.tenantId == "birch";
-    publish alderDispatcher.console.subscribe();
-    publish birchDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
-    publish van.link.hello("VAN-202", "key-202");
+    send alderDispatcher.console.subscribe();
+    send birchDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
+    send van.link.hello("VAN-202", "key-202");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -2952,8 +2952,8 @@ package FleetCloud {
     } or after 1s {
       fail "van session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
-    publish van.link.frame(Reading("VAN-202", 1, 2, 20.0, 5.0, 40.0, 80.0, 65.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send van.link.frame(Reading("VAN-202", 1, 2, 20.0, 5.0, 40.0, 80.0, 65.0, true));
     on receive alderDispatcher.console.vehicleUpdate(v) {
       assert v.vehicleId == "TRK-101" and v.tenantId == "alder";
     } or after 1s {
@@ -2968,7 +2968,7 @@ package FleetCloud {
       fail "alder received another vehicle's update";
     } or after 500ms {
     }
-    publish van.link.frame(Reading("VAN-202", 2, 2, 21.0, 5.0, 118.0, 80.0, 65.0, true));
+    send van.link.frame(Reading("VAN-202", 2, 2, 21.0, 5.0, 118.0, 80.0, 65.0, true));
     on receive birchDispatcher.console.alert(a) {
       assert a.vehicleId == "VAN-202" and a.kind == AlertKind.overspeed;
     } or after 1s {
@@ -3046,14 +3046,14 @@ package FleetCloud {
     /** The truck reconnects over a second link: the old session is told it is closed, its frames are refused and its heartbeats no longer keep the twin online, while the new session carries on with a restarted sequence. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish alderDispatcher.console.subscribe();
-    publish truck.link.hello("TRK-101", "key-101");
+    send alderDispatcher.console.subscribe();
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "first session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 5, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 5, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.accepted;
     } or after 1s {
@@ -3064,7 +3064,7 @@ package FleetCloud {
     } or after 1s {
       fail "vehicle not shown online";
     }
-    publish van.link.hello("TRK-101", "key-101");
+    send van.link.hello("TRK-101", "key-101");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3075,18 +3075,18 @@ package FleetCloud {
     } or after 1s {
       fail "old session not told it is closed";
     }
-    publish truck.link.frame(Reading("TRK-101", 6, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 6, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert sequence == 6 and outcome == IngestOutcome.unauthenticated;
     } or after 1s {
       fail "old session frame not refused";
     }
-    publish truck.link.heartbeat("TRK-101", 7);
+    send truck.link.heartbeat("TRK-101", 7);
     on receive alderDispatcher.console.vehicleUpdate(v) {
       fail "old session heartbeat refreshed the twin";
     } or after 200ms {
     }
-    publish van.link.frame(Reading("TRK-101", 1, 2, 12.0, 10.0, 52.0, 85.0, 69.0, true));
+    send van.link.frame(Reading("TRK-101", 1, 2, 12.0, 10.0, 52.0, 85.0, 69.0, true));
     on receive van.link.ack(sequence, outcome) {
       assert sequence == 1 and outcome == IngestOutcome.accepted;
     } or after 1s {
@@ -3110,7 +3110,7 @@ package FleetCloud {
     */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3123,22 +3123,22 @@ package FleetCloud {
     } or after 1s {
       fail "command not delivered";
     }
-    publish van.link.commandAck(issued.commandId, true);
-    publish van.link.hello("VAN-202", "key-202");
+    send van.link.commandAck(issued.commandId, true);
+    send van.link.hello("VAN-202", "key-202");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "van session not opened";
     }
-    publish van.link.commandAck(issued.commandId, true);
-    publish truck.link.hello("TRK-101", "key-101");
+    send van.link.commandAck(issued.commandId, true);
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "truck could not re-authenticate on its link";
     }
-    publish truck.link.commandAck(issued.commandId, true);
-    publish van.link.hello("TRK-101", "key-101");
+    send truck.link.commandAck(issued.commandId, true);
+    send van.link.hello("TRK-101", "key-101");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3149,7 +3149,7 @@ package FleetCloud {
     } or after 1s {
       fail "old session not closed";
     }
-    publish truck.link.commandAck(issued.commandId, true);
+    send truck.link.commandAck(issued.commandId, true);
     on receive alderDispatcher.console.commandUpdate(u) {
       assert u.commandId == issued.commandId and u.status == CommandStatus.timedOut;
     } or after 2s {
@@ -3163,7 +3163,7 @@ package FleetCloud {
     }
     on receive van.link.command(c) {
       assert c.commandId == next.commandId;
-      publish van.link.commandAck(c.commandId, true);
+      send van.link.commandAck(c.commandId, true);
     } or after 1s {
       fail "new session did not receive the command";
     }
@@ -3181,8 +3181,8 @@ package FleetCloud {
     clears while queued, which withdraws nothing. When the breach is acknowledged the van overheat is handed over and
     paged; when it clears, its paging is withdrawn, and the resolved truck overheat is skipped instead of paged.
     */
-    publish truck.link.hello("TRK-101", "key-101");
-    publish van.link.hello("VAN-202", "key-202");
+    send truck.link.hello("TRK-101", "key-101");
+    send van.link.hello("VAN-202", "key-202");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3193,34 +3193,34 @@ package FleetCloud {
     } or after 1s {
       fail "van session not opened";
     }
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 60.0, 85.0, 55.0, true));
-    publish truck.link.frame(Reading("TRK-101", 2, 2, 41.2, 20.0, 60.0, 85.0, 55.0, true));
-    on call pager.api.deliver(p) {
+    send truck.link.frame(Reading("TRK-101", 1, 2, 30.0, 20.0, 60.0, 85.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 2, 2, 41.2, 20.0, 60.0, 85.0, 55.0, true));
+    on receive pager.api.deliver(p) {
       assert p.alertId == 1;
       return true;
     } or after 1s {
       fail "breach not paged";
     }
-    publish van.link.frame(Reading("VAN-202", 1, 2, 20.0, 5.0, 40.0, 80.0, 65.0, true));
-    publish van.link.frame(Reading("VAN-202", 2, 2, 20.0, 5.0, 40.0, 110.0, 65.0, true));
+    send van.link.frame(Reading("VAN-202", 1, 2, 20.0, 5.0, 40.0, 80.0, 65.0, true));
+    send van.link.frame(Reading("VAN-202", 2, 2, 20.0, 5.0, 40.0, 110.0, 65.0, true));
     wait 20ms;
-    publish truck.link.frame(Reading("TRK-101", 3, 2, 41.2, 20.0, 60.0, 110.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 3, 2, 41.2, 20.0, 60.0, 110.0, 55.0, true));
     wait 20ms;
     assert backend.alerting.router.paged == 3 and backend.alerting.router.waitingCount == 2;
-    publish truck.link.frame(Reading("TRK-101", 4, 2, 41.2, 20.0, 60.0, 90.0, 55.0, true));
+    send truck.link.frame(Reading("TRK-101", 4, 2, 41.2, 20.0, 60.0, 90.0, 55.0, true));
     wait 20ms;
     assert backend.alerting.router.resolved == 1 and backend.alerting.router.withdrawn == 0;
-    publish onCall.console.acknowledge(1, "dana");
-    on call pager.api.deliver(p) {
+    send onCall.console.acknowledge(1, "dana");
+    on receive pager.api.deliver(p) {
       assert p.alertId == 2 and p.channel == Channel.push;
       return true;
     } or after 1s {
       fail "queued page not handed over";
     }
-    publish van.link.frame(Reading("VAN-202", 3, 2, 20.0, 5.0, 40.0, 90.0, 65.0, true));
+    send van.link.frame(Reading("VAN-202", 3, 2, 20.0, 5.0, 40.0, 90.0, 65.0, true));
     wait 20ms;
     assert backend.alerting.router.withdrawn == 1 and backend.alerting.desk.withdrawals == 1;
-    on call pager.api.deliver(p) {
+    on receive pager.api.deliver(p) {
       fail "paged an alert that resolved while queued";
     } or after 1s {
     }
@@ -3229,7 +3229,7 @@ package FleetCloud {
   }
   test 'Gateway audit names the responsible tenant' of backend {
     /** A refusal carries a tenant only when an authenticated session is responsible: a refused re-hello keeps the truck session, a frame claiming the van is charged to the truck's tenant, and after the truck session is superseded its refusals, like an unauthenticated link's, carry no tenant. */
-    publish van.link.hello("VAN-202", "key-999");
+    send van.link.hello("VAN-202", "key-999");
     on receive van.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
@@ -3237,13 +3237,13 @@ package FleetCloud {
     }
     wait 10ms;
     assert backend.audit.lastEntry.actor == "VAN-202" and backend.audit.lastEntry.tenantId == "";
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "truck session not opened";
     }
-    publish truck.link.hello("TRK-101", "key-999");
+    send truck.link.hello("TRK-101", "key-999");
     on receive truck.link.welcome(accepted) {
       assert not accepted;
     } or after 1s {
@@ -3251,13 +3251,13 @@ package FleetCloud {
     }
     wait 10ms;
     assert backend.audit.lastEntry.action == "device re-authentication refused: session kept" and backend.audit.lastEntry.tenantId == "";
-    publish truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.accepted;
     } or after 1s {
       fail "session lost after a refused re-hello";
     }
-    publish truck.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
@@ -3265,7 +3265,7 @@ package FleetCloud {
     }
     wait 10ms;
     assert backend.audit.lastEntry.actor == "TRK-101" and backend.audit.lastEntry.tenantId == "alder" and backend.audit.lastEntry.subject == "VAN-202";
-    publish van.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send van.link.frame(Reading("VAN-202", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive van.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
@@ -3273,7 +3273,7 @@ package FleetCloud {
     }
     wait 10ms;
     assert backend.audit.lastEntry.actor == "VAN-202" and backend.audit.lastEntry.tenantId == "";
-    publish van.link.hello("TRK-101", "key-101");
+    send van.link.hello("TRK-101", "key-101");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3284,7 +3284,7 @@ package FleetCloud {
     } or after 1s {
       fail "old session not closed";
     }
-    publish truck.link.frame(Reading("VAN-202", 2, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("VAN-202", 2, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
@@ -3292,7 +3292,7 @@ package FleetCloud {
     }
     wait 10ms;
     assert backend.audit.lastEntry.actor == "VAN-202" and backend.audit.lastEntry.tenantId == "" and backend.audit.lastEntry.action == "frame refused: no session";
-    publish truck.link.commandAck(1001, true);
+    send truck.link.commandAck(1001, true);
     wait 10ms;
     assert backend.audit.lastEntry.action == "command acknowledgement refused" and backend.audit.lastEntry.tenantId == "" and backend.audit.lastEntry.actor == "";
     assert backend.audit.refusalEntries == 6 and backend.audit.accessEntries == 1 and backend.ingestion.acceptedFrames == 1;
@@ -3303,14 +3303,14 @@ package FleetCloud {
     /** The van link opens a new TRK-101 session while the truck link's re-hello with a wrong key is being authenticated: once the re-hello is refused, the truck session is still closed. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "truck session not opened";
     }
-    publish van.link.hello("TRK-101", "key-101");
-    publish truck.link.hello("TRK-101", "key-999");
+    send van.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-999");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3326,7 +3326,7 @@ package FleetCloud {
     } or after 300ms {
       fail "truck session not told it is closed";
     }
-    publish truck.link.frame(Reading("TRK-101", 9, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 9, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
@@ -3349,14 +3349,14 @@ package FleetCloud {
     /** The same race with the hellos in the opposite order: the truck re-hello with a wrong key is sent first, then the van link opens the new TRK-101 session; the truck session ends closed. */
     var me: Principal = alderDispatcher.console.login("tok-alder-ana");
     assert me.authenticated;
-    publish truck.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-101");
     on receive truck.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
       fail "truck session not opened";
     }
-    publish truck.link.hello("TRK-101", "key-999");
-    publish van.link.hello("TRK-101", "key-101");
+    send truck.link.hello("TRK-101", "key-999");
+    send van.link.hello("TRK-101", "key-101");
     on receive van.link.welcome(accepted) {
       assert accepted;
     } or after 1s {
@@ -3372,7 +3372,7 @@ package FleetCloud {
     } or after 300ms {
       fail "truck session not told it is closed";
     }
-    publish truck.link.frame(Reading("TRK-101", 9, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send truck.link.frame(Reading("TRK-101", 9, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive truck.link.ack(sequence, outcome) {
       assert outcome == IngestOutcome.unauthenticated;
     } or after 1s {
@@ -3522,29 +3522,29 @@ package FleetCloud::Resilience {
     is shed. After 2 s the half-open probe also times out, so the following arrival re-opens the breaker. After a
     second cool-down the next probe reaches the recovered store and closes the breaker.
     */
-    publish feed.stream.accepted(Sample("TRK-101", 1, 50.0));
-    publish feed.stream.accepted(Sample("TRK-101", 2, 52.0));
-    publish feed.stream.accepted(Sample("TRK-101", 3, 54.0));
+    send feed.stream.accepted(Sample("TRK-101", 1, 50.0));
+    send feed.stream.accepted(Sample("TRK-101", 2, 52.0));
+    send feed.stream.accepted(Sample("TRK-101", 3, 54.0));
     wait 1s;
     assert writer.consecutiveFailures == 3 and writer.breaker == Breaker.closed and writer.written == 0;
-    publish feed.stream.accepted(Sample("TRK-101", 4, 56.0));
+    send feed.stream.accepted(Sample("TRK-101", 4, 56.0));
     wait 10ms;
     assert writer.breaker == Breaker.open and writer.opened == 1 and writer.trippingArrivals == 1;
-    publish feed.stream.accepted(Sample("TRK-101", 5, 58.0));
+    send feed.stream.accepted(Sample("TRK-101", 5, 58.0));
     wait 1s;
     assert writer.breaker == Breaker.open and writer.written == 0;
     wait 1s;
     assert writer.breaker == Breaker.halfOpen and writer.consecutiveFailures == 0;
-    publish feed.stream.accepted(Sample("TRK-101", 6, 60.0));
+    send feed.stream.accepted(Sample("TRK-101", 6, 60.0));
     wait 300ms;
     assert writer.breaker == Breaker.closed and writer.consecutiveFailures == 3 and writer.written == 0;
-    publish feed.stream.accepted(Sample("TRK-101", 7, 62.0));
+    send feed.stream.accepted(Sample("TRK-101", 7, 62.0));
     wait 10ms;
     assert writer.breaker == Breaker.open and writer.opened == 2 and writer.trippingArrivals == 2;
     wait 2s;
     assert writer.breaker == Breaker.halfOpen;
-    publish feed.stream.accepted(Sample("TRK-101", 8, 64.0));
-    on call store.data.append(t) {
+    send feed.stream.accepted(Sample("TRK-101", 8, 64.0));
+    on receive store.data.append(t) {
       assert t.sequence == 8;
       return true;
     } or after 1s {
@@ -3605,8 +3605,8 @@ package FleetCloud::Edge {
   connect (gateway.audit, auditTrail.entries);
   test 'Gateway retries with backoff' of gateway {
     /** The first submission times out after 200 ms; the retry follows the 50 ms backoff, not earlier, and its success is acknowledged to the vehicle. */
-    publish vehicle.link.hello("TRK-101", "key-101");
-    on call directory.directory.authenticate(id, deviceKey) {
+    send vehicle.link.hello("TRK-101", "key-101");
+    on receive directory.directory.authenticate(id, deviceKey) {
       assert id == "TRK-101" and deviceKey == "key-101";
       return Known("TRK-101", "alder", 0, 1);
     } or after 1s {
@@ -3617,13 +3617,13 @@ package FleetCloud::Edge {
     } or after 1s {
       fail "session not opened";
     }
-    publish vehicle.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send vehicle.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     wait 201ms;
-    on call ingest.intake.submit(e) {
+    on receive ingest.intake.submit(e) {
       fail "retried before the 50 ms backoff";
     } or after 40ms {
     }
-    on call ingest.intake.submit(e) {
+    on receive ingest.intake.submit(e) {
       assert e.frame.sequence == 1 and e.tenantId == "alder" and e.epoch == 1;
       return IngestOutcome.accepted;
     } or after 20ms {
@@ -3638,8 +3638,8 @@ package FleetCloud::Edge {
   }
   test 'Gateway gives up after three attempts' of gateway {
     /** With ingestion silent, three attempts (at 0, 250 and 600 ms) time out and the vehicle is told the frame is unavailable at 800 ms, so it keeps it for retransmission. */
-    publish vehicle.link.hello("TRK-101", "key-101");
-    on call directory.directory.authenticate(id, deviceKey) {
+    send vehicle.link.hello("TRK-101", "key-101");
+    on receive directory.directory.authenticate(id, deviceKey) {
       return Known("TRK-101", "alder", 0, 1);
     } or after 1s {
       fail "no authentication request";
@@ -3649,7 +3649,7 @@ package FleetCloud::Edge {
     } or after 1s {
       fail "session not opened";
     }
-    publish vehicle.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
+    send vehicle.link.frame(Reading("TRK-101", 1, 2, 10.0, 10.0, 50.0, 85.0, 70.0, true));
     on receive vehicle.link.ack(sequence, outcome) {
       fail "gave up before the third attempt";
     } or after 790ms {
@@ -3663,8 +3663,8 @@ package FleetCloud::Edge {
   }
   test 'Back-pressure watermarks' of gateway {
     /** A backlog below the high watermark (6) does not throttle, reaching it does; a backlog above the low watermark (1) keeps the throttle, reaching it releases. */
-    publish vehicle.link.hello("TRK-101", "key-101");
-    on call directory.directory.authenticate(id, deviceKey) {
+    send vehicle.link.hello("TRK-101", "key-101");
+    on receive directory.directory.authenticate(id, deviceKey) {
       return Known("TRK-101", "alder", 0, 1);
     } or after 1s {
       fail "no authentication request";

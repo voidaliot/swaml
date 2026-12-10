@@ -1,10 +1,10 @@
 /** Portable name spelling shared by the language core and hosts. No host I/O. */
 import { SWAML_LANGUAGE_VERSION, editionRank } from './edition.js';
 export const BASIC_NAME = /^[_a-zA-Z]\w*$/;
-/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01). */
-export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'times', 'to', 'us', 'use', 'view']);
+/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01); 0.4 drops times (KWR-G01). */
+export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'to', 'us', 'use', 'view']);
 /** Reserved words need a quoted name, for example 'operation'. Checked against the grammar by the test suite. */
-export const RESERVED_WORDS: ReadonlySet<string> = new Set(['after', 'and', 'assert', 'attribute', 'bool', 'byte', 'call', 'component', 'concurrent', 'connect', 'const', 'datatype', 'deadline', 'def', 'deploy', 'deployment', 'else', 'entry', 'enum', 'event', 'every', 'exit', 'fail', 'false', 'for', 'idempotent', 'if', 'import', 'include', 'int', 'interruptible', 'not', 'of', 'on', 'operation', 'optional', 'or', 'package', 'port', 'provides', 'publish', 'qos', 'real', 'receive', 'record', 'recursive', 'redefines', 'requirement', 'requires', 'return', 'returns', 'satisfy', 'schedule', 'send', 'specializes', 'start', 'string', 'true', 'try', 'uint', 'until', 'var', 'verify', 'void', 'wait', 'where', 'while']);
+export const RESERVED_WORDS: ReadonlySet<string> = new Set(['after', 'and', 'assert', 'attribute', 'bool', 'byte', 'component', 'concurrent', 'connect', 'const', 'datatype', 'deadline', 'def', 'deploy', 'deployment', 'else', 'entry', 'enum', 'event', 'every', 'exit', 'fail', 'false', 'for', 'if', 'import', 'include', 'int', 'not', 'of', 'on', 'operation', 'optional', 'or', 'package', 'port', 'provides', 'qos', 'real', 'receive', 'recursive', 'redefines', 'requirement', 'requires', 'return', 'returns', 'satisfy', 'schedule', 'send', 'specializes', 'start', 'string', 'true', 'try', 'uint', 'until', 'var', 'verify', 'wait', 'where', 'while']);
 /** The words that were reserved in 2.2 and are contextual from 3.0 (WP2-S01). */
 export const CONTEXTUAL_FROM_3_0: ReadonlySet<string> = new Set(['in', 'out', 'state', 'view']);
 /**
@@ -19,10 +19,21 @@ export const KEYWORDS_FROM_3_1: ReadonlySet<string> = new Set(['parallel']);
  * still quotes them, a 3.0 workspace writes them as basic names.
  */
 export const RETIRED_IN_3_0: ReadonlySet<string> = new Set(['final', 'initial', 'when']);
+/**
+ * The words that were reserved up to 3.2 and are no words of 0.4 at all (KWR-G01): record, void, publish, call, idempotent
+ * and interruptible. A 3.2 or older workspace still quotes them, a 0.4 workspace writes them as basic names.
+ */
+export const RETIRED_IN_0_4: ReadonlySet<string> = new Set(['call', 'idempotent', 'interruptible', 'publish', 'record', 'void']);
+/** The words that were contextual up to 3.2 and are no words of 0.4 (KWR-G01): times. */
+export const CONTEXTUAL_RETIRED_IN_0_4: ReadonlySet<string> = new Set(['times']);
+/** The reserved words of a 3.0, 3.1 or 3.2 workspace. Checked against the kept 3.2 grammar by the test suite. */
+export const RESERVED_WORDS_3_2: ReadonlySet<string> = new Set([...RESERVED_WORDS, ...RETIRED_IN_0_4]);
+/** The contextual words of a 3.0, 3.1 or 3.2 workspace. */
+export const CONTEXTUAL_KEYWORDS_3_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS, ...CONTEXTUAL_RETIRED_IN_0_4]);
 /** The reserved words of a 2.2 (or earlier 2.x) workspace, which still quote view, state, in and out (WP2-M01). Checked against the kept 2.2 grammar by the test suite. */
-export const RESERVED_WORDS_2_2: ReadonlySet<string> = new Set([...RESERVED_WORDS, ...CONTEXTUAL_FROM_3_0, ...RETIRED_IN_3_0]);
+export const RESERVED_WORDS_2_2: ReadonlySet<string> = new Set([...RESERVED_WORDS_3_2, ...CONTEXTUAL_FROM_3_0, ...RETIRED_IN_3_0]);
 /** The contextual words of a 2.2 workspace. */
-export const CONTEXTUAL_KEYWORDS_2_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS].filter(word => !CONTEXTUAL_FROM_3_0.has(word) && !KEYWORDS_FROM_3_0.has(word) && !KEYWORDS_FROM_3_1.has(word)));
+export const CONTEXTUAL_KEYWORDS_2_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS_3_2].filter(word => !CONTEXTUAL_FROM_3_0.has(word) && !KEYWORDS_FROM_3_0.has(word) && !KEYWORDS_FROM_3_1.has(word)));
 /**
  * The swa.ml edition a name is spelled for, as MAJOR.MINOR. Name services are edition-aware (WP2-M01): a 3.0
  * workspace writes the contextual words as basic names, an earlier one keeps quoting the words reserved there.
@@ -43,8 +54,10 @@ const editionOf = (edition: unknown): NameEdition => typeof edition === 'string'
  * retired. Editions compare by editionRank, since the editions from 0.4 on follow 3.2 (docs/RELEASE_NUMBERS.md).
  */
 const before3_0 = (edition: unknown) => { const e = editionOf(edition), rank = editionRank(e); return Number.isNaN(rank) ? Number(e.split('.')[0]) < 3 : rank < editionRank('3.0'); };
+/** Whether an edition is older than 0.4 (3.2 and older): such a workspace still quotes the words 0.4 retired. */
+const before0_4 = (edition: unknown) => { const e = editionOf(edition), rank = editionRank(e); return Number.isNaN(rank) ? false : rank < editionRank('0.4'); };
 /** The words that need quotes in a workspace of the given edition. */
-export function reservedWords(edition: NameEdition | number = SWAML_LANGUAGE_VERSION): ReadonlySet<string> { return before3_0(edition) ? RESERVED_WORDS_2_2 : RESERVED_WORDS; }
+export function reservedWords(edition: NameEdition | number = SWAML_LANGUAGE_VERSION): ReadonlySet<string> { return before3_0(edition) ? RESERVED_WORDS_2_2 : before0_4(edition) ? RESERVED_WORDS_3_2 : RESERVED_WORDS; }
 /** True when a name can be written without quotes in a workspace of the given edition. */
 export function isBasicName(name: string, edition: NameEdition | number = SWAML_LANGUAGE_VERSION): boolean { return BASIC_NAME.test(name) && !reservedWords(edition).has(name); }
 /** Source spelling of one name: basic when possible, otherwise single-quoted with escapes. */

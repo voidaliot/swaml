@@ -60,21 +60,21 @@ package BodyCan {
   associate bcm, dcu to 'One policy for both members loses crash frames';
   test 'Crash frames queue, status frames keep the newest' of dcu {
     /** Three lock status frames and three crash frames in one burst. dcu takes the first status frame at once; while it is busy its status queue keeps only the newest of the two others (Cyclic, capacity 1, dropOldest) and its crash queue keeps every crash frame (CanEvent): two status frames, the last one true, and three crashes in the order 1, 2, 3. */
-    publish bcm.bus.lockStatus(true);
-    publish bcm.bus.lockStatus(false);
-    publish bcm.bus.lockStatus(true);
-    publish bcm.bus.crash(1);
-    publish bcm.bus.crash(2);
-    publish bcm.bus.crash(3);
+    send bcm.bus.lockStatus(true);
+    send bcm.bus.lockStatus(false);
+    send bcm.bus.lockStatus(true);
+    send bcm.bus.crash(1);
+    send bcm.bus.crash(2);
+    send bcm.bus.crash(3);
     wait 100ms;
     assert dcu.statuses == 2 and dcu.locked;
     assert dcu.crashes == 3 and dcu.crashOrder == 123;
   }
   test 'One policy for both members loses crash frames' of onePolicy {
     /** The same crash burst on the connection with the one policy Cyclic: onePolicy takes crash 1 at once, crash 2 is replaced by crash 3 in the queue, so it handles crash 1 and then only crash 3. dcu receives nothing. */
-    publish bcm.onePolicyBus.crash(1);
-    publish bcm.onePolicyBus.crash(2);
-    publish bcm.onePolicyBus.crash(3);
+    send bcm.onePolicyBus.crash(1);
+    send bcm.onePolicyBus.crash(2);
+    send bcm.onePolicyBus.crash(3);
     wait 100ms;
     assert onePolicy.crashes == 2 and onePolicy.crashOrder == 13;
     assert dcu.crashes == 0;

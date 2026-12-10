@@ -31,7 +31,6 @@ export interface ProjectionNode {
                 type: string;
                 direction: string;
             }[];
-            idempotent: boolean;
             /** The display text of an attribute member's initial value (WP6-S02); absent without one. */
             initial?: string;
         }[];
@@ -140,7 +139,7 @@ export function projectModel(models: readonly a.Model[]): Projection {
             // Computed periods and deadlines are values of an occurrence: a usage shows the evaluated nanoseconds and the
             // expression text, a definition the expression text only (WP4-M03).
             const occurrence = a.isComponentUsage(n);
-            p.ports = members(n).filter(a.isPortUsage).map(port => ({ name: port.name, optional: port.optional, reversed: port.reversed, members: portMembers(port).map(m => ({ name: m.name, kind: m.kind, direction: direction(port, m), type: typeKey(m.type ?? m.result), parameters: m.parameters.map(x => ({ name: x.name, type: typeKey(x.type), direction: x.direction ?? 'in' })), idempotent: m.idempotent, ...(m.initial ? { initial: displayText(m.initial) } : {}) })) }));
+            p.ports = members(n).filter(a.isPortUsage).map(port => ({ name: port.name, optional: port.optional, reversed: port.reversed, members: portMembers(port).map(m => ({ name: m.name, kind: m.kind, direction: direction(port, m), type: typeKey(m.type ?? m.result), parameters: m.parameters.map(x => ({ name: x.name, type: typeKey(x.type), direction: x.direction ?? 'in' })), ...(m.initial ? { initial: displayText(m.initial) } : {}) })) }));
             const sampled = [...sampledMembers(n)].sort();
             if (sampled.length)
                 p.sampled = sampled;

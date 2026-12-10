@@ -17,7 +17,7 @@ const bank = (members = '') => `package Banking {
   component def Customer {
     port panel: Panel;
     attribute paid: uint = 0;
-    operation arrive() { publish panel.cashRequested(200); }
+    operation arrive() { send panel.cashRequested(200); }
     operation take(amount: uint) { paid = amount; }
     schedule { on start arrive(); on receive panel.cashOut(amount) take(amount); }
   }
@@ -29,7 +29,7 @@ const bank = (members = '') => `package Banking {
       var ok: bool = try(link.authorize(amount), false);
       approved = ok;
       if (ok) {
-        publish panel.cashOut(amount);
+        send panel.cashOut(amount);
       }
     }
     schedule { on receive panel.cashRequested(amount) serve(amount); }
@@ -38,7 +38,7 @@ const bank = (members = '') => `package Banking {
     reversed port link: BankLink;
     attribute asked: uint = 0;
     operation authorize(amount: uint) returns bool { asked = amount; return amount <= 500; }
-    schedule { on call link.authorize(amount) authorize(amount); }
+    schedule { on receive link.authorize(amount) authorize(amount); }
   }
   component customer: Customer;
   component atm: ATM;
@@ -78,7 +78,7 @@ test('a component run executes one top-level occurrence alone with its ports ope
     const probe = await models(`package Probe {
   port def Link { requires operation ask(v: uint) returns bool; }
   component def Asker { port link: Link; attribute ok: bool = true; operation go() { ok = try(link.ask(1), false); } schedule { on start go(); } }
-  component def Answer { reversed port link: Link; operation ask(v: uint) returns bool { return true; } schedule { on call link.ask(v) ask(v); } }
+  component def Answer { reversed port link: Link; operation ask(v: uint) returns bool { return true; } schedule { on receive link.ask(v) ask(v); } }
   component asker: Asker;
   component answer: Answer;
   connect (asker.link, answer.link);
@@ -124,10 +124,10 @@ test('statement identities follow the statement structure of operations', async 
     operation 'run/0'() {
       operation inner() { n = 3; }
       for (var i: int = 0; i < 2; i = i + 1) {
-        while (n < 1, 3 times) { n = n + 1; }
+        while (n < 1, 3) { n = n + 1; }
       }
       on receive p.pong(v) { n = v; } or after 1 ms { n = 2; }
-      publish p.ping(n);
+      send p.ping(n);
     }
     operation machine() {
       state A { on entry { n = 4; } after 2 ms { n = 5; exit; } }
@@ -135,7 +135,7 @@ test('statement identities follow the statement structure of operations', async 
     }
     schedule { on start 'run/0'(); on start machine(); }
   }
-  component def Peer { reversed port p: P; operation take(v: int) { publish p.pong(v); } schedule { on receive p.ping(v) take(v); } }
+  component def Peer { reversed port p: P; operation take(v: int) { send p.pong(v); } schedule { on receive p.ping(v) take(v); } }
   component o: 'Slash/Owner';
   component peer: Peer;
   connect (o.p, peer.p);
@@ -239,7 +239,7 @@ test('an exact duplicate package connection is reported once', async () => {
 test('top-level port closure is reported on each top-level occurrence', async () => {
     const source = `package Pair {
   port def P { provides event ping(); }
-  component def Sender { port p: P; operation emit() { publish p.ping(); } schedule { on start emit(); } }
+  component def Sender { port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } }
   component first: Sender;
   component second: Sender;
 }`;
@@ -303,8 +303,8 @@ test('loop conditions belong to their loop statement on every iteration', async 
     attribute d: int = 1;
     attribute e: int = 1;
     attribute n: int = 0;
-    operation go() { while (10 / d > 0, 5 times) { n = n + 1; d = 0; } }
-    operation stop() { until (10 / e > 100, 5 times) { e = 0; } }
+    operation go() { while (10 / d > 0, 5) { n = n + 1; d = 0; } }
+    operation stop() { until (10 / e > 100, 5) { e = 0; } }
     operation f() { for (var i: int = 0; 10 / (1 - i) > 0; i = i + 1) { n = n + 1; } }
     schedule { on start go(); on start stop(); on start f(); }
   }
@@ -328,7 +328,7 @@ test('state waits belong to their state and guard failures to their if', async (
     }
     schedule { on start m(); }
   }
-  component def D { port p: P; operation emit() { wait 2 ms; publish p.go(0); } schedule { on start emit(); } }
+  component def D { port p: P; operation emit() { wait 2 ms; send p.go(0); } schedule { on start emit(); } }
   component c: C;
   component d: D;
   connect (d.p, c.p);
@@ -351,7 +351,7 @@ test('message lifecycle observations name the emitting statement', async () => {
   import Swaml::Qos;
   qos def One: Policy { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 1; overflow = Overflow.dropNewest; requestTimeout = 1s; }
   port def P { provides event e(); }
-  component def S { port p: P; operation go() { publish p.e(); publish p.e(); } schedule { on start go(); } }
+  component def S { port p: P; operation go() { send p.e(); send p.e(); } schedule { on start go(); } }
   component def R { reversed port p: P; operation take() { } schedule { on receive p.e() take(); } }
   component s: S;
   component r: R;

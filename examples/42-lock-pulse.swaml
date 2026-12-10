@@ -77,14 +77,14 @@ package LockPulse {
   associate body, literal to 'Recalibrated pulse';
   test 'Recalibrated pulse' of computed {
     /** Both locks pulse 250 ms; after recalibration to 400 ms only the computed timer follows. */
-    publish body.toLiteral.lock();
-    publish body.toComputed.lock();
+    send body.toLiteral.lock();
+    send body.toComputed.lock();
     wait 300ms;
     assert literal.pulseEndNs == 250000000 and computed.pulseEndNs == 250000000;
     computed.calibrate(400);
     literal.calibrate(400);
-    publish body.toLiteral.lock();
-    publish body.toComputed.lock();
+    send body.toLiteral.lock();
+    send body.toComputed.lock();
     wait 500ms;
     assert literal.pulses == 2 and computed.pulses == 2;
     assert literal.pulseEndNs == 550000000 and computed.pulseEndNs == 700000000;

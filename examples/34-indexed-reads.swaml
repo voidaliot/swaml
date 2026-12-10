@@ -16,19 +16,19 @@ package FleetBackend {
     speed: int;
   }
   component def AlertRouter {
-    attribute recent: Alert[4] = [record Alert {
+    attribute recent: Alert[4] = [{
       vehicleId = "TRK-101";
       kind = "overheat";
       status = AlertStatus.resolved;
-    }, record Alert {
+    }, {
       vehicleId = "TRK-101";
       kind = "overheat";
       status = AlertStatus.open;
-    }, record Alert {
+    }, {
       vehicleId = "VAN-7";
       kind = "overheat";
       status = AlertStatus.open;
-    }, record Alert {
+    }, {
       vehicleId = "TRK-101";
       kind = "tyre";
       status = AlertStatus.open;
@@ -62,7 +62,7 @@ package FleetBackend {
   }
   component def Twin {
     attribute link: LinkState = LinkState.offline;
-    attribute latest: VehicleView = record VehicleView {
+    attribute latest: VehicleView = {
       vehicleId = "";
       speed = 0;
     };

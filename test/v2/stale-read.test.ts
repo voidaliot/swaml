@@ -6,7 +6,7 @@ import { SwamlValidator } from '../../src/language/swaml-validator.js';
 import { isComponentUsage, isOperation } from '../../src/language/generated/ast.js';
 
 const wrap = (members: string, extra = '') => `package Test { ${extra} component Demo { ${members} } }`;
-const ports = 'port def Ticks { provides event tick(v: int); } component Source { port output: Ticks; operation go() { publish output.tick(1); } schedule { on start go(); } } connect (Source.output, Demo.input);';
+const ports = 'port def Ticks { provides event tick(v: int); } component Source { port output: Ticks; operation go() { send output.tick(1); } schedule { on start go(); } } connect (Source.output, Demo.input);';
 /** The SW2011 warnings of a valid model, as the source text of each reported node. */
 async function stale(members: string, extra = '') {
     const r = await valid(wrap(members, extra));
@@ -36,7 +36,7 @@ test('SW2011 accepts a re-read after resuming and a condition re-checked after r
     assert.deepEqual(await stale('attribute n: int = 1; attribute m: int = 1; attribute k: int = 0; operation f() { if (m > 0 and n > 0) { wait 1ms; if (n > 0) { k = 0; } } } schedule { on start f(); }'), ['k = 0;']);
     assert.deepEqual(await stale('attribute n: int = 1; operation f() { var before: int = n; wait 1ms; n = n + 1; } schedule { on start f(); }'), []);
     assert.deepEqual(await stale('attribute n: int = 1; operation f() { if (n > 0) { wait 1ms; if (n > 0) { n = n - 1; } } } schedule { on start f(); }'), []);
-    assert.deepEqual(await stale('attribute n: int = 1; operation f() { while (n > 0, 3 times) { wait 1ms; if (n > 0) { n = n - 1; } } } schedule { on start f(); }'), []);
+    assert.deepEqual(await stale('attribute n: int = 1; operation f() { while (n > 0, 3) { wait 1ms; if (n > 0) { n = n - 1; } } } schedule { on start f(); }'), []);
     // A value read after resuming may be written; one read before is only reported if it reaches the write.
     assert.deepEqual(await stale('attribute n: int = 1; attribute m: int = 0; operation f() { var x: int = m; wait 1ms; x = n; n = x + 1; } schedule { on start f(); }'), []);
     // A value read after a suspending call returns is fresh.
@@ -108,16 +108,11 @@ test('SW2011 on the showcase shapes: a re-check of what the write depends on cle
     // Recording the value read before signing after leaving running is re-checked, but the value is stale.
     assert.deepEqual(await stale(shape('operation f() { var frame: int = speed; sign(); if (not running) { return; } lastSpeed = frame; }')), ['lastSpeed = frame;']);
     // A loop condition input not involved in the write, whose own input is re-checked first: no warning.
-    assert.deepEqual(await stale(shape('operation f() { var proceed: bool = up; while (proceed and count > 0, 4 times) { sign(); if (count > 0) { count = count - 1; } proceed = up; } }')), []);
-});
-
-test('SW2011 interrupt handlers start from every suspension of the protected body', async () => {
-    assert.deepEqual(await stale('attribute n: int = 1; reversed port input: Ticks; operation f() { var x: int = 0; interruptible { x = n; wait 1ms; x = 0; wait 1ms; } on receive input.tick(v) { n = x; } } schedule { on start f(); }', ports), ['n = x;']);
-    assert.deepEqual(await stale('attribute n: int = 1; reversed port input: Ticks; operation f() { var x: int = 0; interruptible { wait 1ms; x = n; } on receive input.tick(v) { n = v; } } schedule { on start f(); }', ports), []);
+    assert.deepEqual(await stale(shape('operation f() { var proceed: bool = up; while (proceed and count > 0, 4) { sign(); if (count > 0) { count = count - 1; } proceed = up; } }')), []);
 });
 
 test('SW2011 loops reach a fixed point through long chains of locals', async () => {
-    const chain = (k: number) => `attribute n: int = 1; operation f() { ${Array.from({ length: k }, (_, i) => `var x${i}: int = 0;`).join(' ')} while (true, 9 times) { n = x${k - 1}; ${Array.from({ length: k - 1 }, (_, i) => `x${k - 1 - i} = x${k - 2 - i};`).join(' ')} x0 = n; wait 1ms; } } schedule { on start f(); }`;
+    const chain = (k: number) => `attribute n: int = 1; operation f() { ${Array.from({ length: k }, (_, i) => `var x${i}: int = 0;`).join(' ')} while (true, 9) { n = x${k - 1}; ${Array.from({ length: k - 1 }, (_, i) => `x${k - 1 - i} = x${k - 2 - i};`).join(' ')} x0 = n; wait 1ms; } } schedule { on start f(); }`;
     for (const k of [4, 6, 12])
         assert.deepEqual(await stale(chain(k)), [`n = x${k - 1};`]);
 });
@@ -126,7 +121,7 @@ test('SW2011 stays fast on deep call graphs with shared callees inside loops and
     const model = (depth: number, calls: number, loop: boolean) => {
         let ops = '';
         for (let i = 0; i < depth; i++)
-            ops += `operation o${i}() { ${loop ? 'while (n > 0, 2 times)' : 'if (n > 0)'} { ${Array.from({ length: calls }, () => `o${i + 1}();`).join(' ')} } } `;
+            ops += `operation o${i}() { ${loop ? 'while (n > 0, 2)' : 'if (n > 0)'} { ${Array.from({ length: calls }, () => `o${i + 1}();`).join(' ')} } } `;
         return `${ops}operation o${depth}() { n = n + 1; } operation f() { wait 1ms; o0(); } schedule { on start f(); }`;
     };
     await stale('attribute n: int = 1; ' + model(2, 2, true));
@@ -170,7 +165,7 @@ test('SW2011 summaries stay small and fast on valid graphs that once hit the ana
         for (let i = 0; i < 200; i++)
             attributes += `attribute q${i}: int = 0; `;
         for (let i = 0; i < count; i++)
-            ops += `operation r${i}(v: int) { while (v > 0, 3 times) { ${[0, 1, 2].map(j => cyclic ? `r${(i + j + 1) % count}(v + q${(i * 7 + j) % 200});` : i + j + 1 < count ? `r${i + j + 1}(v + q${(i * 7 + j) % 200});` : '').join(' ')} wait 1ms; q${i % 200} = v; } } `;
+            ops += `operation r${i}(v: int) { while (v > 0, 3) { ${[0, 1, 2].map(j => cyclic ? `r${(i + j + 1) % count}(v + q${(i * 7 + j) % 200});` : i + j + 1 < count ? `r${i + j + 1}(v + q${(i * 7 + j) % 200});` : '').join(' ')} wait 1ms; q${i % 200} = v; } } `;
         return `package Test { component Demo { ${attributes} ${ops} schedule { on start r0(1); } } }`;
     };
     for (const count of [20, 40, 60]) {

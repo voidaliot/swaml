@@ -7,6 +7,12 @@ export type Node = AstNode & {
     [key: string]: any;
 };
 export const expressionTypes = new WeakMap<a.Expression,string>();
+/**
+ * 0.4 (KWR-S02): the data type of a value in braces, { f = v; }, comes from its place: the type its place expects, as
+ * the validator types it (value()). The validator records it here, as it records expressionTypes; the simulator and
+ * the path services read it. A literal that has no entry is an error the validator reported (KWR-D02).
+ */
+export const recordTypes = new WeakMap<a.RecordLiteral, a.DataType>();
 export const workspaceModels = new WeakMap<a.Model, a.Model[]>();
 export type Structure = a.ComponentDef | a.ComponentUsage;
 export type Executable = a.Operation | a.OperationUsage;
@@ -261,14 +267,15 @@ export function hasNothingToLookAt(s: a.StateStep): boolean {
  * SW2024 quick fix and `swaml migrate` both use it, so they write the same text.
  */
 export function exitInsertion(text: string, start: number, end: number): { offset: number; text: string } {
-    const close = end - 1, lineStart = text.lastIndexOf('\n', close - 1) + 1;
+    // The source's own line ending, so that a CRLF source keeps CRLF (review B-1).
+    const close = end - 1, lineStart = text.lastIndexOf('\n', close - 1) + 1, eol = text.includes('\r\n') ? '\r\n' : '\n';
     if (/^[ \t]*$/.test(text.slice(lineStart, close))) {
         const stateLine = text.lastIndexOf('\n', start - 1) + 1, stateIndent = /^[ \t]*/.exec(text.slice(stateLine))![0];
         // The indentation of the last non-empty line inside the braces, when deeper than the state's own line.
-        const inner = text.slice(text.indexOf('{', start) + 1, lineStart).split('\n').filter(l => l.trim()).at(-1);
+        const inner = text.slice(text.indexOf('{', start) + 1, lineStart).split(/\r?\n/).filter(l => l.trim()).at(-1);
         const itemIndent = inner !== undefined ? /^[ \t]*/.exec(inner)![0] : '';
         const indent = itemIndent.length > stateIndent.length ? itemIndent : stateIndent + '  ';
-        return { offset: lineStart, text: `${indent}exit;\n` };
+        return { offset: lineStart, text: `${indent}exit;${eol}` };
     }
     // One line: `{ }` or `{ on entry { … } }`; exit; goes before the brace with one space on each side.
     const before = text.slice(0, close), gap = /[ \t]*$/.exec(before)![0].length;
@@ -537,7 +544,8 @@ export function localOperation(n: AstNode, name: string, c?: Structure): Executa
 export function typeKey(t?: a.TypeRef): string {
     if (!t)
         return 'void';
-    const base = t.primitive ?? (t.type?.ref ? identity(t.type.ref) : '?');
+    // A 3.2 returns void, an error in 0.4 (KWR-D01), types as no result, so that it is the only error reported for it.
+    const base = t.primitive ?? (t.type?.ref ? identity(t.type.ref) : t.type?.$refText === 'void' && t.size === undefined ? 'void' : '?');
     return t.size !== undefined ? `${base}[${t.size}]` : base;
 }
 export const numeric = (t: string) => ['byte', 'uint', 'int', 'real'].includes(t);
@@ -814,6 +822,23 @@ export function memberEndpoint(c: Structure, path: string): {
     const member = port && portMembers(port).find(x => x.name === m);
     return port && member ? { port, member } : undefined;
 }
+/**
+ * 0.4 (KWR-S01): on receive p.m(…) answers a request when m is an operation and takes a message otherwise; 3.2 spelled
+ * the first on call. The member is found where the trigger stands: a receive branch of a case script through the case
+ * (occurrence.port.member), any other trigger in structure c, by default the structure it is written in. A trigger whose
+ * member is unknown takes a message, so it keeps the diagnostics of an unknown input.
+ */
+export function servesRequest(n: a.ScheduleEntry | a.ReceiveBranch, c?: Structure): boolean {
+    if (n.kind !== 'receive' || !n.endpoint)
+        return false;
+    const script = a.isReceiveBranch(n) ? owner(n, a.isScenario) : undefined;
+    if (script) {
+        const t = caseTarget(script, n.endpoint);
+        return t?.kind === 'port' && t.member.kind === 'operation';
+    }
+    const s = c ?? container(n);
+    return !!s && memberEndpoint(s, n.endpoint)?.member.kind === 'operation';
+}
 export function compatibility(left: a.PortUsage, right: a.PortUsage, forwarding = false): string[] {
     const errors: string[] = [];
     const check = (requiredPort: a.PortUsage, providedPort: a.PortUsage) => {
@@ -969,7 +994,7 @@ export function sampledReads(c: Structure): SampledRead[] {
  * by the scope rules the validator types with: parameters of the nearest executable (a nested operation captures no
  * enclosing local), locals declared earlier in an enclosing block, a for local in its condition, update and body, a
  * for-in element in its body, the bindings of a receive or call schedule entry in its arguments and release guard, of a receive branch
- * in its body, of an interrupt region in its handler and of a receive transition in its guard and effect.
+ * in its body, and of a receive transition in its guard and effect.
  */
 export function localVisible(n: AstNode, name: string): boolean {
     let child = n, inAction = false;
@@ -990,17 +1015,17 @@ export function localVisible(n: AstNode, name: string): boolean {
         }
         else if (a.isFor(p) ? child !== p.initializer && p.initializer.name === name : a.isForEach(p) && child === p.body && p.variable.name === name)
             return true;
-        else if ((a.isReceiveBranch(p) && child === p.body || a.isInterruptible(p) && child === p.handler || a.isEventLine(p) && child === p.body) && (p.bindings ?? []).includes(name))
+        else if ((a.isReceiveBranch(p) && child === p.body || a.isEventLine(p) && child === p.body) && (p.bindings ?? []).includes(name))
             return true;
     }
     return false;
 }
-/** The endpoints c consumes input from: receive and call entries, receive branches, interrupt handlers and event lines. */
+/** The endpoints c consumes input from: receive entries (messages and requests), receive branches and event lines. */
 export function inputEndpoints(c: Structure): Set<string> {
     const result = new Set<string>(schedule(c).flatMap(e => e.endpoint ? [e.endpoint] : []));
     for (const op of members(c).filter(isExecutable))
         for (const n of body(op) ? nodes(body(op)!) : []) {
-            if ((a.isReceiveBranch(n) || a.isInterruptible(n) || a.isEventLine(n)) && n.endpoint)
+            if ((a.isReceiveBranch(n) || a.isEventLine(n)) && n.endpoint)
                 result.add(n.endpoint);
         }
     return result;
@@ -1075,7 +1100,7 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
         }
         if (a.isSend(n))
             result.communicates = true;
-        if (a.isWait(n) || a.isReceive(n) || a.isInterruptible(n) || a.isStateStep(n))
+        if (a.isWait(n) || a.isReceive(n) || a.isStateStep(n))
             result.suspends = true;
         if (a.isCallExpression(n)) {
             if (n.target.includes('.')) {

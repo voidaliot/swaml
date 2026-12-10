@@ -145,7 +145,7 @@ test('WP4-S03 WP4-R02 WP4-T01 a computed wait and timeout are evaluated when the
         on receive p.k() { } or after 2ms { }
       }
       schedule { on start f(); }`, 'port def Q { provides event m(); provides event k(); }').replace('component Demo: D;', `component Demo: D;
-  component def S { port q: Q; operation g() { if (false) { publish q.m(); publish q.k(); } } schedule { on start g(); } }
+  component def S { port q: Q; operation g() { if (false) { send q.m(); send q.k(); } } schedule { on start g(); } }
   component s: S;
   connect (s.q, Demo.p);`), 100000000);
     assert.deepEqual(out.stores.Demo, { delayMs: 5, woke: 3000000, timedOut: 9000000 });
@@ -263,7 +263,7 @@ test('WP4-R02 a computed timer expires at the state-update time plus its value, 
     }
     schedule { on start run(); on receive p.set(v) setDelay(v); }
   }
-  component def Env { port p: P; operation go() { wait 2ms; publish p.set(1); publish p.m(); } schedule { on start go(); } }
+  component def Env { port p: P; operation go() { wait 2ms; send p.set(1); send p.m(); } schedule { on start go(); } }
   component Demo: D;
   component env: Env;
   connect (env.p, Demo.p);
@@ -409,7 +409,7 @@ test('WP4-M02 one evaluator: constantValue per occurrence, entryPeriod and entry
 });
 
 test('WP4-S04 WP4-S05 places, selectors and the conditional inside durations; a const bool selects the period per usage', async () => {
-    const out = await run(wrap(`attribute delays: uint[3] = [1, 2, 3]; attribute cfg: R = record R { ms = 4; }; attribute fast: bool = true; attribute at: uint[3] = [0, 0, 0];
+    const out = await run(wrap(`attribute delays: uint[3] = [1, 2, 3]; attribute cfg: R = { ms = 4; }; attribute fast: bool = true; attribute at: uint[3] = [0, 0, 0];
       operation f() { var i: uint = 1; wait (delays[i] * 1ms); at[0] = now(); wait (cfg.ms * 1ms); at[1] = now(); wait ((if (fast) 1 else 5) * 1ms); at[2] = now(); }
       schedule { on start f(); }`, 'datatype R { ms: uint; }'), 100000000);
     assert.deepEqual(out.stores.Demo.at, [2000000, 6000000, 7000000]);
@@ -706,7 +706,7 @@ test('WP4 examples: computed backoff, lock pulse and derived period pass their c
 
 test('WP4-T01 2.2 forms add nothing to traces: a model of literal durations has no durationNs field and no timer observation', async () => {
     const out = await run(machine('state A { on entry { wait 1ms; } after 2ms exit; } state B { on receive p.m() to A; }', 'port p { requires event m(); requires event k(); }', 'operation pulse() { wait 3 ms; on receive p.k() { } or after 1ms { } } schedule { on every 10ms pulse() deadline 5ms; }').replace('schedule { on every 10ms pulse() deadline 5ms; }', '').replace('schedule { on start run(); }', 'schedule { on start run(); on every 10ms pulse() deadline 5ms; }').replace('component Demo: D;', `component Demo: D;
-  component def S { port q: P; operation g() { if (false) { publish q.m(); publish q.k(); } } schedule { on start g(); } }
+  component def S { port q: P; operation g() { if (false) { send q.m(); send q.k(); } } schedule { on start g(); } }
   component s: S;
   connect (s.q, Demo.p);`).replace('import Swaml::Time;', 'import Swaml::Time;\n  port def P { provides event m(); provides event k(); }'), 50000000);
     assert.ok(out.trace.length > 10);

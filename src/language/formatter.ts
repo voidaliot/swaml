@@ -1,7 +1,7 @@
 import { CstUtils, DefaultLexer, DefaultLexerErrorMessageProvider, DefaultTokenBuilder, type LangiumCoreServices, type LeafCstNode, type LangiumDocument, type Lexer } from 'langium';
 import type { Formatter } from 'langium/lsp';
 import type { TextEdit } from 'vscode-languageserver';
-import { isArrayLiteral, isAssociation, isInterruptible, isParallel, isUnaryExpression, type Association } from './generated/ast.js';
+import { isArrayLiteral, isAssociation, isParallel, isUnaryExpression, type Association } from './generated/ast.js';
 /** Whether an associate statement uses the list form (3.0). */
 const isAssociationListNode = (n: unknown): boolean => isAssociation(n) && ((n as Association).moreOccurrences.length > 0 || (n as Association).moreTargets.length > 0);
 import { SwamlGrammar } from './generated/grammar.js';
@@ -141,9 +141,8 @@ function canonical(tokens: LeafCstNode[], eol: string): string {
             p.flush();
             p.indent--;
             p.line = '}';
-            // Only else, or, the handler of an interruptible region and the next part of a parallel (} {, PAR-G01) continue
-            // after a closing brace.
-            const continues = [';', ',', ')', ']', 'else', 'or'].includes(next ?? '') || next === 'on' && isInterruptible(following!.astNode) || next === '{' && isParallel(following!.astNode?.$container);
+            // Only else, or and the next part of a parallel (} {, PAR-G01) continue after a closing brace.
+            const continues = [';', ',', ')', ']', 'else', 'or'].includes(next ?? '') || next === '{' && isParallel(following!.astNode?.$container);
             if (!continues)
                 p.flush();
         }

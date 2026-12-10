@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { ignoredEntries, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
+import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -133,8 +133,6 @@ export class SwamlValidator {
             if (a.isTypeRef(n)) {
                 if (n.size !== undefined && (!Number.isSafeInteger(n.size) || n.size <= 0))
                     this.report(n, 'SW2002', 'Array extent must be a positive safe integer.');
-                if (n.primitive === 'void' && (n.size !== undefined || !((a.isOperation(n.$container) || a.isPortMember(n.$container)) && n.$containerProperty === 'result')))
-                    this.report(n, 'SW2002', 'void is only an operation result.');
             }
             // A duration literal in a 2.2 position (wait 5ms, every, deadline, after, a policy setting) is positive; in
             // any other expression it is a uint value that must only be representable (WP4-S01).
@@ -261,10 +259,6 @@ export class SwamlValidator {
                 for (const path of [link.source, link.target])
                     counts.set(path, (counts.get(path) ?? 0) + 1);
                 // Per member route (WP6-S07, WP6-D07): without member policies every member has the connection's policy.
-                for (const ep of [l, r])
-                    for (const m of portMembers(ep.port))
-                        if (m.kind === 'operation' && direction(ep.port, m) === 'provides' && !m.idempotent && memberQos(link, m.name).delivery === 'atLeastOnce')
-                            this.report(link, 'SW2013', `atLeastOnce requires idempotent provided operation ${ep.path}.${m.name}.`);
             }
         }
         for (const [path, count] of counts) {
@@ -283,8 +277,8 @@ export class SwamlValidator {
         for (const m of ms) {
             if (m.kind === 'attribute' ? !m.type || m.parameters.length > 0 || !!m.result : !!m.type)
                 this.report(m, 'SW2004', 'Attributes use a type; events and operations use parameter lists.');
-            if (m.kind !== 'operation' && (m.idempotent || m.result || m.parameters.some(p => p.direction === 'out')))
-                this.report(m, 'SW2004', 'Only operations have out parameters, results or idempotent.');
+            if (m.kind !== 'operation' && (m.result || m.parameters.some(p => p.direction === 'out')))
+                this.report(m, 'SW2004', 'Only operations have out parameters or results.');
             this.unique(m.parameters, m);
             // WP6-S02, WP6-D04: an initial value is pure and assignable to the member type (the initializer messages),
             // checked where the members are declared rather than once per typed port usage.
@@ -523,12 +517,6 @@ export class SwamlValidator {
                         return undefined;
                     assigned = merged;
                 }
-                else if (a.isInterruptible(stmt)) {
-                    const merged = join([flow(stmt.body, assigned), flow(stmt.handler, assigned)]);
-                    if (!merged)
-                        return undefined;
-                    assigned = merged;
-                }
                 else if (a.isAssert(stmt))
                     read(stmt.condition, assigned);
                 else if (a.isSend(stmt))
@@ -563,7 +551,41 @@ export class SwamlValidator {
         const t = localOperation(call, call.target, c) ?? resolve(call, call.target, this.models);
         return t && isExecutable(t) ? t : undefined;
     }
+    /**
+     * 0.4 (KWR-S02): a value in braces, { f = v; }, has the data type its place expects. Gives that type to every value in
+     * braces that stands in e as a whole value: e itself, both branches of a conditional, the fallback of a try and the
+     * elements of an array literal where an array is expected. A place that expects no data type gives none, and typing
+     * the braces reports it (KWR-D02).
+     */
+    private braceType(e: a.Expression | undefined, expected: string): void {
+        if (a.isRecordLiteral(e)) {
+            const d = /\[\d+\]$/.test(expected) ? undefined : this.models.flatMap(m => m.packages.flatMap(p => p.elements)).find(x => a.isDataType(x) && identity(x) === expected);
+            if (a.isDataType(d))
+                recordTypes.set(e, d);
+            else
+                recordTypes.delete(e);
+            // A place whose type is unknown after an error elsewhere (an ambiguous or missing type) gives the braces no
+            // second error.
+            if (expected === '?')
+                this.unknownPlaces.add(e);
+            else
+                this.unknownPlaces.delete(e);
+        }
+        else if (a.isConditionalExpression(e)) {
+            this.braceType(e.then, expected);
+            this.braceType(e.otherwise, expected);
+        }
+        else if (a.isTryExpression(e))
+            this.braceType(e.fallback, expected);
+        else if (a.isArrayLiteral(e)) {
+            const match = /^(.*)\[(\d+)\]$/.exec(expected);
+            e.values.forEach(v => this.braceType(v, match ? match[1] : '?'));
+        }
+    }
+    /** Values in braces placed where the expected type is unknown after another error (see braceType). */
+    private unknownPlaces = new WeakSet<a.RecordLiteral>();
     private value(e: a.Expression, expected: string, env: Env, c?: Structure, op?: Executable, suspend = false): void {
+        this.braceType(e, expected);
         const actual = this.infer(e, env, c, op, suspend), match = /^(.*)\[(\d+)\]$/.exec(expected);
         if (a.isArrayLiteral(e) && match) {
             if (e.values.length !== Number(match[2]))
@@ -788,9 +810,13 @@ export class SwamlValidator {
             return `${t}[${ts.length}]`;
         }
         if (a.isRecordLiteral(e)) {
-            const d = e.type.ref;
-            if (!d)
+            const d = recordTypes.get(e);
+            if (!d) {
+                if (!this.unknownPlaces.has(e))
+                    this.report(e, 'SW2002', 'A value in braces needs a data type from its place: write it where a data type is expected, such as the value of a typed variable, attribute, field, parameter or result, or compare it with a typed value (KWR-D02).');
+                e.fields.forEach(f => this.infer(f.value, env, c, op));
                 return '?';
+            }
             this.unique(e.fields, e);
             for (const f of d.fields) {
                 const v = e.fields.find(x => x.name === f.name);
@@ -888,7 +914,20 @@ export class SwamlValidator {
                 this.report(e, 'SW2002', 'Minus needs a number.');
             return t === 'real' ? 'real' : 'int';
         }
-        const l = this.infer(e.left, env, c, op), r = this.infer(e.right, env, c, op);
+        // A value in braces compared with a typed value has its type (KWR-S02): the typed side is typed first.
+        const braces = (x: a.Expression): boolean => a.isRecordLiteral(x) || a.isConditionalExpression(x) && (braces(x.then) || braces(x.otherwise)) || a.isTryExpression(x) && !!x.fallback && braces(x.fallback);
+        let l: string, r: string;
+        if (['==', '!='].includes(e.operator) && braces(e.left) && !braces(e.right)) {
+            r = this.infer(e.right, env, c, op);
+            this.braceType(e.left, r);
+            l = this.infer(e.left, env, c, op);
+        }
+        else {
+            l = this.infer(e.left, env, c, op);
+            if (['==', '!='].includes(e.operator) && braces(e.right) && !braces(e.left))
+                this.braceType(e.right, l);
+            r = this.infer(e.right, env, c, op);
+        }
         if (['and', 'or'].includes(e.operator)) {
             if (![l, r].every(x => x === 'bool' || x === '?'))
                 this.report(e, 'SW2002', 'Boolean operators need bool.');
@@ -1098,7 +1137,7 @@ export class SwamlValidator {
                 if (cell?.outside)
                     this.report(s, 'SW2008', `Cannot assign ${formatName(s.target, MESSAGE_SPELLING)} in a part of a parallel: it is declared outside the parallel, and parts share only the component's attributes; write an attribute or declare the local in the part (PAR-S06).`);
                 else if (!cell?.mutable)
-                    this.report(s, 'SW2006', this.script ? `Cannot assign ${s.target}; a case script assigns only its own locals and the out bindings of on call, and a test never assigns its subject.` : `Cannot assign ${s.target}; inputs and const attributes are immutable.`);
+                    this.report(s, 'SW2006', this.script ? `Cannot assign ${s.target}; a case script assigns only its own locals and the out bindings of an on receive that answers a request, and a test never assigns its subject.` : `Cannot assign ${s.target}; inputs and const attributes are immutable.`);
                 this.value(s.value, cell?.type ?? '?', env, c, op, true);
             }
             else if (a.isExpressionStatement(s) && s.expression.$cstNode?.text === 'parallel')
@@ -1149,6 +1188,9 @@ export class SwamlValidator {
                 this.block(s.body, loop, c, op);
             }
             else if (a.isForEach(s)) {
+                // The elements of an array literal written as the collection have the element type of the loop (KWR-S02).
+                if (a.isArrayLiteral(s.collection))
+                    s.collection.values.forEach(v => this.braceType(v, typeKey(s.variable.type)));
                 const t = this.infer(s.collection, env, c, op), match = /^(.*)\[(\d+)\]$/.exec(t);
                 if (!match || !assignable(match[1], typeKey(s.variable.type)))
                     this.report(s, 'SW2002', 'for in needs a compatible fixed array.');
@@ -1163,14 +1205,17 @@ export class SwamlValidator {
             else if (a.isWait(s) && s.delay)
                 this.computedDuration(s.delay, env, c, op);
             else if (a.isSend(s)) {
-                const ep = this.script ? this.scriptPort(s, 'endpoint', s.endpoint, [s.kind === 'send' ? 'attribute' : 'event'], 'provides', s.kind, 'SW2004') : c && memberEndpoint(c, s.endpoint);
+                // 0.4 (KWR-S03): send emits an attribute value or an event, as the member is declared; 3.2 wrote publish for events.
+                const ep = this.script ? this.scriptPort(s, 'endpoint', s.endpoint, ['attribute', 'event'], 'provides', 'send', 'SW2004') : c && memberEndpoint(c, s.endpoint);
                 if (!this.script && s.endpoint.split('.').length === 3)
                     this.report(s, 'SW2004', 'occurrence.port.member endpoints belong to case scripts; an operation emits through its own port as port.member.', false, this.at(s, 'endpoint'));
                 else if (!ep) {
                     if (!this.script)
                         this.report(s, 'SW2004', 'Emission needs a matching owned provided member.');
                 }
-                else if (!this.script && (direction(ep.port, ep.member) !== 'provides' || ep.member.kind !== (s.kind === 'send' ? 'attribute' : 'event')))
+                else if (!this.script && ep.member.kind === 'operation')
+                    this.report(s, 'SW2004', `send emits an attribute value or an event, and ${formatPath(s.endpoint, MESSAGE_SPELLING)} is an operation: call a required operation as port.member(…), and serve a provided one with a schedule entry on receive (KWR-S03).`, false, this.at(s, 'endpoint'));
+                else if (!this.script && direction(ep.port, ep.member) !== 'provides')
                     this.report(s, 'SW2004', 'Emission needs a matching owned provided member.');
                 else if (ep.member.kind === 'attribute') {
                     if (s.args.length !== 1)
@@ -1186,9 +1231,9 @@ export class SwamlValidator {
                 if (s.timeoutValue)
                     this.computedDuration(s.timeoutValue, env, c, op);
                 for (const br of s.branches) {
-                    const call = br.kind === 'call';
+                    const call = servesRequest(br, c);
                     if (call && !this.script) {
-                        this.report(br, 'SW2006', 'on call branches answer requests at actor ports and belong to case scripts; a component serves a provided operation with a schedule on call entry.');
+                        this.report(br, 'SW2006', `on receive ${formatPath(br.endpoint, MESSAGE_SPELLING)}(…) answers a request; a receive that answers requests belongs to a case script, and a component serves a provided operation with a schedule entry on receive (KWR-S01).`);
                         continue;
                     }
                     const input = this.inputEnv(br, env, c, call);
@@ -1196,7 +1241,7 @@ export class SwamlValidator {
                         this.block(br.body, input, c, op);
                         continue;
                     }
-                    // Inside on call, return is the reply, exactly like a served operation.
+                    // Inside an on receive that answers a request, return is the reply, exactly like a served operation.
                     const answered = caseTarget(this.script.scenario, br.endpoint), saved = this.script.reply, result = answered?.kind === 'port' ? typeKey(answered.member.result) : '?';
                     this.script.reply = result;
                     this.block(br.body, input, c, op);
@@ -1211,23 +1256,12 @@ export class SwamlValidator {
                 if (s.timeoutBody)
                     this.block(s.timeoutBody, env, c, op);
             }
-            else if (a.isInterruptible(s) && this.script)
-                this.report(s, 'SW2006', 'Case scripts have no interrupt regions; wait with on receive or after D instead.');
             else if (a.isStateStep(s))
                 this.stateStep(s, env, c, op);
             else if (a.isParallel(s))
                 this.parallel(s, env, c, op);
             else if (a.isExit(s) || a.isJump(s))
                 this.leaveRule(s, op);
-            else if (a.isInterruptible(s)) {
-                if (op && flowStates(op).length)
-                    this.report(s, 'SW2008', 'An operation with states contains no interrupt region; write a state with an event line instead (SIF-S01).');
-                else if (enclosingParts(s).length)
-                    this.report(s, 'SW2008', 'An interrupt region does not stand in a part of a parallel; cancel the work with a state and an event line instead (PAR-S05).');
-                this.block(s.body, env, c, op);
-                this.block(s.handler, this.inputEnv(s, env, c), c, op);
-                this.report(s, 'SW2012', `Input ${s.endpoint} is discarded while this region is inactive.`, true);
-            }
         }
     }
     /** The source text of a place, such as statuses[i].confirmed, with decoded names (WP1-D01 to WP1-D03). */
@@ -1325,7 +1359,7 @@ export class SwamlValidator {
     } & AstNode, env: Env, c?: Structure, operation = false): Env {
         const result = new Map(env);
         if (this.script && a.isReceiveBranch(n)) {
-            const ep = this.scriptPort(n, 'endpoint', n.endpoint, operation ? ['operation'] : ['attribute', 'event'], operation ? 'provides' : 'requires', operation ? 'on call' : 'on receive', 'SW2005');
+            const ep = this.scriptPort(n, 'endpoint', n.endpoint, operation ? ['operation'] : ['attribute', 'event'], operation ? 'provides' : 'requires', 'on receive', 'SW2005');
             return ep ? this.bindings(n, ep.member, env, result, operation) : result;
         }
         if (n.endpoint?.split('.').length === 3) {
@@ -1348,7 +1382,7 @@ export class SwamlValidator {
             this.report(n, 'SW2001', `Input ${name} shadows a live name.`); result.set(name, { type: types[i] ?? '?', mutable: operation && ep.member.parameters[i]?.direction === 'out' }); });
         return result;
     }
-    private terminates(b: a.Block | a.ElseIf | a.OperationBody): boolean { return b.statements.some(s => a.isReturn(s) || a.isFail(s) || a.isIf(s) && !!s.otherwise && this.terminates(s.then) && this.terminates(s.otherwise) || a.isInterruptible(s) && this.terminates(s.body) && this.terminates(s.handler) || a.isUntil(s) && this.terminates(s.body) && (!s.limit||(constantNumber(s.limit)??0)>0) || a.isForEach(s) && /\[[1-9]\d*\]$/.test(expressionTypes.get(s.collection)??'') && this.terminates(s.body)); }
+    private terminates(b: a.Block | a.ElseIf | a.OperationBody): boolean { return b.statements.some(s => a.isReturn(s) || a.isFail(s) || a.isIf(s) && !!s.otherwise && this.terminates(s.then) && this.terminates(s.otherwise) || a.isUntil(s) && this.terminates(s.body) && (!s.limit||(constantNumber(s.limit)??0)>0) || a.isForEach(s) && /\[[1-9]\d*\]$/.test(expressionTypes.get(s.collection)??'') && this.terminates(s.body)); }
     private schedules(c: Structure, explained: ReadonlySet<a.ScheduleEntry>): void {
         const entries = schedule(c), keys = new Set<string>(), ignored = new Set(ignoredEntries(c).map(x => x.entry));
         for (const e of c.members.filter(a.isSchedule).flatMap(s => s.entries)) {
@@ -1357,8 +1391,8 @@ export class SwamlValidator {
                 if (expression)
                     this.constantDuration(expression, c);
             // A release guard belongs to every, receive and after entries (WP7-S01, WP7-D01); reported once, where written.
-            if (e.guard && (e.kind === 'start' || e.kind === 'call'))
-                this.report(e.guard, 'SW2007', 'A release guard is allowed only on every, receive and after entries.');
+            if (e.guard && (e.kind === 'start' || servesRequest(e, c)))
+                this.report(e.guard, 'SW2007', 'A release guard is allowed only on every, after and on receive entries that take a message, not on entries that serve an operation.');
             // An ignored entry (ADD-S04) replaces nothing and never releases, so it drops no guard; only ADD-D03 is reported for it.
             else if (!ignored.has(e))
                 this.guardWarnings(e, c);
@@ -1376,9 +1410,9 @@ export class SwamlValidator {
             const op = ops.find(x => x.name === e.operation), sig = op && signature(op);
             if (!op || !sig)
                 continue;
-            const env = e.endpoint ? this.inputEnv(e, this.env(c), c, e.kind === 'call') : this.env(c);
+            const env = e.endpoint ? this.inputEnv(e, this.env(c), c, servesRequest(e, c)) : this.env(c);
             this.arguments(e, sig.parameters, e.args, env, c, op);
-            if (e.guard && e.kind !== 'start' && e.kind !== 'call')
+            if (e.guard && e.kind !== 'start' && !servesRequest(e, c))
                 this.releaseGuard(e.guard, env, c, op);
             if (e.kind === 'every' && e.deadline && e.period && nanos(e.deadline) > nanos(e.period))
                 this.report(e, 'SW2007', 'Periodic deadline cannot exceed its period.');
@@ -1389,15 +1423,16 @@ export class SwamlValidator {
                 this.report(e, 'SW2007', `Unknown same-owner operation ${e.operation}.`);
                 continue;
             }
-            const env = e.endpoint ? this.inputEnv(e, this.env(c), c, e.kind === 'call') : this.env(c);
+            const env = e.endpoint ? this.inputEnv(e, this.env(c), c, servesRequest(e, c)) : this.env(c);
             if (!explained.has(e)) {
                 this.arguments(e, sig.parameters, e.args, env, c, op);
-                if (e.guard && e.kind !== 'start' && e.kind !== 'call')
+                if (e.guard && e.kind !== 'start' && !servesRequest(e, c))
                     this.releaseGuard(e.guard, env, c, op);
             }
-            if (e.kind !== 'call' && (typeKey(sig.result) !== 'void' || sig.parameters.some(p => p.direction === 'out')))
-                this.report(e, 'SW2007', 'Only on call entries may bind results/out parameters.');
-            if (e.kind === 'call') {
+            const serves = servesRequest(e, c);
+            if (!serves && (typeKey(sig.result) !== 'void' || sig.parameters.some(p => p.direction === 'out')))
+                this.report(e, 'SW2007', 'Only entries that serve a provided operation may bind results/out parameters.');
+            if (serves) {
                 const ep = memberEndpoint(c, e.endpoint!);
                 if (ep) {
                     if (!assignable(typeKey(sig.result), typeKey(ep.member.result)) || sig.parameters.length !== ep.member.parameters.length || sig.parameters.some((p, i) => (p.direction ?? 'in') !== (ep.member.parameters[i]?.direction ?? 'in')))
@@ -1450,12 +1485,12 @@ export class SwamlValidator {
      */
     private flowEntry(op: Executable, e: a.ScheduleEntry, entries: readonly a.ScheduleEntry[], c: Structure): void {
         const name = formatName(op.name, MESSAGE_SPELLING), keeps = `${name} contains states, so it keeps its place`, released = `${keeps} and can only be released by one on start or one on every entry.`;
-        if (e.kind === 'receive')
+        if (servesRequest(e, c))
+            this.report(e, 'SW2008', `${released} An operation with states cannot answer calls; answer in a plain operation and let it set an attribute that a state reads.`);
+        else if (e.kind === 'receive')
             this.report(e, 'SW2008', `${released} To react to ${formatPath(e.endpoint ?? '', MESSAGE_SPELLING)}, write on receive ${formatPath(e.endpoint ?? '', MESSAGE_SPELLING)}(…) { … } in its states.`);
         else if (e.kind === 'after')
             this.report(e, 'SW2008', `${released} To start after ${formatName(e.predecessor ?? '', MESSAGE_SPELLING)}, release ${name} on start and let its first state wait for a value that ${formatName(e.predecessor ?? '', MESSAGE_SPELLING)} sets.`);
-        else if (e.kind === 'call')
-            this.report(e, 'SW2008', `${released} An operation with states cannot answer calls; answer in a plain operation and let it set an attribute that a state reads.`);
         else if (e.concurrent)
             this.report(e, 'SW2008', `${keeps} and needs exactly one on start or one on every entry, not concurrent (SIF-S01).`);
         else {
@@ -1473,7 +1508,7 @@ export class SwamlValidator {
     private flowOperation(op: Executable, b: a.OperationBody): void {
         const sig = signature(op);
         if (sig && (sig.parameters.length || typeKey(sig.result) !== 'void'))
-            this.report(op, 'SW2008', `${formatName(op.name, MESSAGE_SPELLING)} contains states, so it is parameterless and returns void (SIF-S01).`);
+            this.report(op, 'SW2008', `${formatName(op.name, MESSAGE_SPELLING)} contains states, so it is parameterless and has no result (SIF-S01).`);
         // A nested operation has no schedule entry of its own; it could only be called, which an operation with states never is.
         if (a.isOperationBody(op.$container))
             this.report(op, 'SW2008', `${formatName(op.name, MESSAGE_SPELLING)} contains states, so it is directly owned by a component definition and released by its schedule, never nested in an operation (SIF-S01).`, false, this.at(op, 'name'));
@@ -1493,7 +1528,7 @@ export class SwamlValidator {
             if (hasNothingToLookAt(s) && s.$cstNode) {
                 const name = formatName(s.name, MESSAGE_SPELLING), text = s.$cstNode.root.fullText, insert = exitInsertion(text, s.$cstNode.offset, s.$cstNode.end);
                 const at = AstUtils.getDocument(s).textDocument.positionAt(insert.offset);
-                this.report(s, 'SW2024', `State ${name} rests here: nothing in it leaves it. 3.2 passed through such a state; write exit; in it to go on as 3.2 did.`, 'info', { ...this.at(s, 'name'), edits: [{ range: { start: at, end: at }, newText: insert.text }] });
+                this.report(s, 'SW2024', `State ${name} rests here: nothing in it leaves it, so only a state, line or part that holds it can end it. 3.2 passed through such a state; write exit; in it to go on as 3.2 did.`, 'info', { ...this.at(s, 'name'), edits: [{ range: { start: at, end: at }, newText: insert.text }] });
             }
     }
     /**
@@ -1524,8 +1559,8 @@ export class SwamlValidator {
             // A part of a parallel is a flow of its own (PAR-S01); where the parallel stands is its own rule.
             if (a.isParallel(p))
                 break;
-            if (a.isStateAction(p) || a.isEventLine(p) || a.isInterruptible(p) || a.isReceiveBranch(p) || a.isStateStep(p) && p !== s.$container) {
-                this.report(s, 'SW2008', `State ${name} stands in the flow or directly in a parent's braces, never in on entry, on exit, an event line, an interrupt region or a statement of a state (SIF-S04).`, false, this.at(s, 'name'));
+            if (a.isStateAction(p) || a.isEventLine(p) || a.isReceiveBranch(p) || a.isStateStep(p) && p !== s.$container) {
+                this.report(s, 'SW2008', `State ${name} stands in the flow or directly in a parent's braces, never in on entry, on exit, an event line or a statement of a state (SIF-S04).`, false, this.at(s, 'name'));
                 break;
             }
             if (a.isStateStep(p))
@@ -1600,14 +1635,14 @@ export class SwamlValidator {
         if (s.blocks.length < 2)
             this.report(s, 'SW2008', `parallel needs two or more blocks, one for each part that runs at the same time; it has ${s.blocks.length} (PAR-S02).`, false, at);
         // PAR-S01: in the flow (a statement list of the body, of a block of the flow or of a part) or directly in a state's
-        // braces (PAR-S03 says where there); never in on entry, on exit, an event line, a receive, an interrupt region or a
+        // braces (PAR-S03 says where there); never in on entry, on exit, an event line, a receive or a
         // statement standing in a state.
         if (!a.isStateStep(s.$container))
             for (let p: AstNode | undefined = s.$container; p && !isExecutable(p); p = p.$container) {
                 if (a.isParallel(p))
                     break;
-                if (a.isStateAction(p) || a.isEventLine(p) || a.isReceiveBranch(p) || a.isReceive(p) || a.isInterruptible(p) || a.isStateStep(p)) {
-                    this.report(s, 'SW2008', 'parallel stands in the flow or directly in a state\'s braces, never in on entry, on exit, an event line, a receive, an interrupt region or a statement of a state (PAR-S01).', false, at);
+                if (a.isStateAction(p) || a.isEventLine(p) || a.isReceiveBranch(p) || a.isReceive(p) || a.isStateStep(p)) {
+                    this.report(s, 'SW2008', 'parallel stands in the flow or directly in a state\'s braces, never in on entry, on exit, an event line, a receive or a statement of a state (PAR-S01).', false, at);
                     break;
                 }
             }
@@ -1647,8 +1682,8 @@ export class SwamlValidator {
         }
         let state: a.StateStep | undefined;
         for (let p: AstNode | undefined = n.$container; p && !isExecutable(p); p = p.$container) {
-            if (a.isStateAction(p) || a.isWhile(p) || a.isUntil(p) || a.isFor(p) || a.isForEach(p) || a.isInterruptible(p) || a.isReceiveBranch(p) || a.isReceive(p)) {
-                this.report(n, 'SW2008', `${word} cannot stand in on entry, on exit, a loop body or an interrupt region; it stands in a state's braces, their if blocks or an event line's block (SIF-S04).`);
+            if (a.isStateAction(p) || a.isWhile(p) || a.isUntil(p) || a.isFor(p) || a.isForEach(p) || a.isReceiveBranch(p) || a.isReceive(p)) {
+                this.report(n, 'SW2008', `${word} cannot stand in on entry, on exit, a loop body or a receive; it stands in a state's braces, their if blocks or an event line's block (SIF-S04).`);
                 return;
             }
             if (a.isParallel(p)) {
@@ -1734,7 +1769,7 @@ export class SwamlValidator {
      * `Replacing entry `, so a consumer tells them apart without a second code.
      */
     private guardWarnings(e: a.ScheduleEntry, c: Structure): void {
-        if (e.kind === 'start' || e.kind === 'call')
+        if (e.kind === 'start' || servesRequest(e, c))
             return;
         if (e.guard) {
             if (constantValue(e.guard, c).value === false && !this.redefinedConstant(e.guard, c))
@@ -1800,10 +1835,10 @@ export class SwamlValidator {
                 e.concurrent !== inherited.concurrent ? 'concurrent flag' : ''].filter(Boolean);
             const list = differs.length > 1 ? `${differs.slice(0, -1).join(', ')} and ${differs.at(-1)}` : differs[0];
             const doc = AstUtils.getDocument(e);
-            // The redefines fix is offered only where the rules the ignored entry skips cannot apply: a concurrent or call entry,
+            // The redefines fix is offered only where the rules the ignored entry skips cannot apply: a concurrent or serving entry,
             // a computed deadline or an operation with states would be checked anew once written redefines (round 4).
             const op = members(c).filter(isExecutable).find(x => x.name === e.operation);
-            const safe = !e.concurrent && e.kind !== 'call' && !e.deadlineValue && !(op && isStateful(op));
+            const safe = !e.concurrent && !servesRequest(e, c) && !e.deadlineValue && !(op && isStateful(op));
             this.report(e, 'SW2023', `Entry ${this.guardEntryText(e)} is already inherited from ${declared ? formatPath(identity(declared), MESSAGE_SPELLING) : 'its base'}; this one is ignored${list ? `, and its different ${list} ${differs.length > 1 || differs[0] === 'arguments' ? 'are' : 'is'} not used` : ''}. Write redefines to replace it.`, true, { edits: safe ? [{ range: { start: e.$cstNode.range.start, end: e.$cstNode.range.start }, newText: 'redefines ' }] : undefined, related: [inherited], data: { inherited: statementIdentity(inherited), differences: differs, alternativeEdits: [{ uri: doc.uri.toString(), range: e.$cstNode.range, newText: '' }] } });
         }
     }
@@ -1853,7 +1888,7 @@ export class SwamlValidator {
             for (const n of nodes(b)) {
                 if (a.isSend(n))
                     emitted.add(n.endpoint);
-                if (a.isReceiveBranch(n) || a.isInterruptible(n))
+                if (a.isReceiveBranch(n))
                     add(n.endpoint, n);
                 if (a.isEventLine(n) && n.endpoint)
                     add(n.endpoint, op);
@@ -2134,10 +2169,6 @@ export class SwamlValidator {
             for (const issue of compatibility(ends[0].port, ends[1].port))
                 this.report(link, 'SW2004', `Connection: ${issue}.`);
             this.memberPolicies(link, false, [ends[0].port, ends[1].port]);
-            for (const ep of ends)
-                for (const m of portMembers(ep!.port))
-                    if (m.kind === 'operation' && direction(ep!.port, m) === 'provides' && !m.idempotent && memberQos(link, m.name).delivery === 'atLeastOnce')
-                        this.report(link, 'SW2013', `atLeastOnce requires idempotent provided operation ${ep!.path}.${m.name}.`);
         }
         // Closure is per package: each required port of every occurrence needs a peer, either inside
         // its component or, for a port of a top-level occurrence, through a package connection.

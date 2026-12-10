@@ -17,7 +17,7 @@ test('both case kinds call their exact subject, retain return values and resume 
   component subject {
     port p: Done;
     attribute n: int = 0;
-    operation increment() returns int { n = n + 1; publish p.done(n); return n; }
+    operation increment() returns int { n = n + 1; send p.done(n); return n; }
   }
   component actor { reversed port p: Done; }
   connect (subject.p, actor.p);
@@ -64,12 +64,12 @@ test('subject calls use their own request route, resume on reply and restore the
     port p: Query;
     port done: Done;
     operation ask() returns int { var got: int = p.value(); return got; }
-    operation finish() { publish done.done(); }
+    operation finish() { send done.done(); }
   }
   component peer {
     reversed port p: Query;
     operation value() returns int { wait 1ns; return 7; }
-    schedule { on call p.value() value(); }
+    schedule { on receive p.value() value(); }
   }
   component actor { reversed port p: Done; }
   connect (subject.p, peer.p);
@@ -103,7 +103,7 @@ test('an operation called by a case can consume its own queued input', async () 
   }
   component actor { port p: Input; }
   connect (actor.p, subject.p);
-  ${kind} U of subject { publish actor.p.kick(9); var got: int = subject.awaitKick(); assert got == 9; }
+  ${kind} U of subject { send actor.p.kick(9); var got: int = subject.awaitKick(); assert got == 9; }
   associate actor to U;
 }`);
         assert.equal(result.result, 'pass', result.message);
@@ -210,7 +210,7 @@ test('failed calls retain their actual callee source while caught failures resto
     assert.deepEqual([failed.result, failed.reason, failed.source], ['fail', 'Assertion', 'P::subject.bad/0']);
     const caught = await run(`package P {
   port def Done { provides event done(); }
-  component subject { port p: Done; operation bad() { fail "bad"; } operation emit() { publish p.done(); } }
+  component subject { port p: Done; operation bad() { fail "bad"; } operation emit() { send p.done(); } }
   component actor { reversed port p: Done; }
   connect (subject.p, actor.p);
   use case U of subject { try(subject.bad()); subject.emit(); on receive actor.p.done() { assert true; } or after 1ns { fail "missing done"; } }
@@ -218,27 +218,6 @@ test('failed calls retain their actual callee source while caught failures resto
 }`);
     assert.equal(caught.result, 'pass', caught.message);
     assert.ok(caught.run!.trace.some(event => event.kind === 'caught' && event.subject === 'P::U' && event.source === 'P::U/0'));
-});
-
-test('interrupts unwind subject continuation and inactive input cannot resume the caller', async () => {
-    for (const kind of kinds) {
-        const result = await run(`package P {
-  port def Stop { provides event cancel(); }
-  component subject {
-    reversed port p: Stop;
-    attribute n: int = 0;
-    operation work() { interruptible { wait 5ns; n = 1; } on receive p.cancel() { n = 2; } }
-    operation read() returns int { return n; }
-  }
-  component driver { port p: Stop; operation pulse() { wait 1ns; publish p.cancel(); wait 1ns; publish p.cancel(); } schedule { on start pulse(); } }
-  connect (driver.p, subject.p);
-  ${kind} U of subject { subject.work(); wait 6ns; assert subject.read() == 2; }
-}`);
-        assert.equal(result.result, 'pass', result.message);
-        assert.equal(result.run!.trace.filter(event => event.kind === 'interrupt').length, 1);
-        assert.ok(result.run!.trace.some(event => event.kind === 'discardInput' && event.reason === 'inactiveOwner' && event.timeNs === 2));
-        assert.equal(result.run!.stores.subject.n, 2);
-    }
 });
 
 test('a suspended subject call stays bounded at the horizon with its actual waiting source', async () => {

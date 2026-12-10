@@ -30,7 +30,7 @@ package SampledIdleBusy {
     assert l.got == 5000;
   }
   test 'Busy' of l {
-    publish bench.c.k();
+    send bench.c.k();
     wait 1ms;
     send bench.out.current(5000);
     wait 5ms;

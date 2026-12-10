@@ -32,10 +32,10 @@ package Banking {
       var requested: uint = amount;
       var approved: bool = link.authorize(requested);
       if (approved) {
-        publish cash.pay(requested);
-        publish panel.cashOut(requested);
+        send cash.pay(requested);
+        send panel.cashOut(requested);
       } else {
-        publish panel.refused();
+        send panel.refused();
       }
     }
     schedule {
@@ -74,7 +74,7 @@ package Banking {
       return amount <= 500;
     }
     schedule {
-      on call link.authorize(amount) authorize(amount);
+      on receive link.authorize(amount) authorize(amount);
     }
   }
   component atm: ATM;
@@ -85,7 +85,7 @@ package Banking {
   use case Withdraw of atm {
     /** A customer withdraws 200 within the limit. */
     send customer.panel.amount(200);
-    publish customer.panel.cashRequested();
+    send customer.panel.cashRequested();
     on receive customer.panel.cashOut(paid) {
       assert paid == 200;
     } or after 2s {
@@ -116,8 +116,8 @@ package AtmTests {
   test 'Bank refusal' of atm {
     /** The bank refuses: the machine refuses the customer and pays nothing. */
     send customer.panel.amount(100);
-    publish customer.panel.cashRequested();
-    on call bank.link.authorize(amount) {
+    send customer.panel.cashRequested();
+    on receive bank.link.authorize(amount) {
       assert amount == 100;
       return false;
     } or after 1s {
@@ -132,8 +132,8 @@ package AtmTests {
   test 'Approved withdrawal' of atm {
     /** An approved request pays once and counts the amount. */
     send customer.panel.amount(300);
-    publish customer.panel.cashRequested();
-    on call bank.link.authorize(amount) {
+    send customer.panel.cashRequested();
+    on receive bank.link.authorize(amount) {
       return amount <= 500;
     } or after 1s {
       fail "no authorization request";

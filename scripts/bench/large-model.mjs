@@ -47,15 +47,15 @@ export function largeModel(scale = 1) {
             line(4, `reading${o} = reading${o} + i;`);
             line(3, '}');
             for (let s = 0; s < 5 + 2 * o; s++) {
-                line(3, `while (rest > ${40 + 5 * s}, 2 times) {`);
+                line(3, `while (rest > ${40 + 5 * s}, 2) {`);
                 line(4, `rest = rest - ${s + 2};`);
                 line(4, `reading${(s + o) % 5} = reading${(s + o) % 5} + 1;`);
                 line(3, '}');
             }
             for (const j of [[0, 1], [2, 3, 4], [5]][o])
-                line(3, `publish outlet.level${j}(rest);`);
+                line(3, `send outlet.level${j}(rest);`);
             if (o === 2)
-                line(3, 'publish outlet.alarm(faults);');
+                line(3, 'send outlet.alarm(faults);');
             line(2, '}');
         }
         line(2, 'schedule {');
@@ -120,7 +120,7 @@ export function largeModel(scale = 1) {
         line(1, `${keyword} '${name}' of site${k} {`);
         line(2, `/** The operator drives site ${k} through 20 commands and waits for its alarm report. */`);
         for (let s = 0; s < 20; s++)
-            line(2, `publish panel${k}.command.level${s % 3}(${10 * s});`);
+            line(2, `send panel${k}.command.level${s % 3}(${10 * s});`);
         line(2, `on receive panel${k}.display.alarm(code) {`);
         line(3, 'assert code == 0;');
         line(2, '} or after 1s {');
@@ -161,7 +161,7 @@ export function periodicModel({ producers = 4, periodMs = 1 } = {}) {
     line(2, 'attribute count: int = 0;');
     line(2, 'operation tick() {');
     line(3, 'count = count + 1;');
-    line(3, 'publish feed.sample(count);');
+    line(3, 'send feed.sample(count);');
     line(2, '}');
     line(2, 'schedule {');
     line(3, `on every ${periodMs}ms tick();`);
@@ -190,7 +190,7 @@ export function periodicModel({ producers = 4, periodMs = 1 } = {}) {
     line(2, '}');
     line(2, 'schedule {');
     for (let i = 0; i < producers; i++)
-        line(3, `on call ask${i}.total(value) add(value);`);
+        line(3, `on receive ask${i}.total(value) add(value);`);
     line(2, '}');
     line(1, '}');
     line(1, 'component server: Server;');
@@ -218,7 +218,7 @@ export function timerModel({ iterations = 20000, timeout = '1s' } = {}) {
     attribute n: int = 0;
     operation tick() {
       n = n + 1;
-      publish feed.ev(n);
+      send feed.ev(n);
     }
     schedule {
       on every 1ms tick();
@@ -229,7 +229,7 @@ export function timerModel({ iterations = 20000, timeout = '1s' } = {}) {
     attribute seen: int = 0;
     attribute idle: int = 0;
     operation listen() {
-      while (true, ${iterations} times) {
+      while (true, ${iterations}) {
         on receive feed.ev(v) {
           seen = v;
         } or after ${timeout} {

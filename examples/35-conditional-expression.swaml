@@ -29,20 +29,20 @@ package FaultDebounce {
     const attribute passedThreshold: int = -4;
     attribute helperCounters: int[2] = [0, 0];
     attribute counters: int[2] = [0, 0];
-    attribute statuses: DtcStatus[2] = [record DtcStatus {
+    attribute statuses: DtcStatus[2] = [ {
       testFailed = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       confirmed = false;
       occurrences = 0;
     }];
-    attribute helperStatuses: DtcStatus[2] = [record DtcStatus {
+    attribute helperStatuses: DtcStatus[2] = [ {
       testFailed = false;
       confirmed = false;
       occurrences = 0;
-    }, record DtcStatus {
+    }, {
       testFailed = false;
       confirmed = false;
       occurrences = 0;
@@ -58,7 +58,7 @@ package FaultDebounce {
       }
       helperCounters[index] = counter;
       var status: DtcStatus = helperStatuses[index];
-      helperStatuses[index] = pickStatus(counter >= failedThreshold and not status.testFailed, record DtcStatus {
+      helperStatuses[index] = pickStatus(counter >= failedThreshold and not status.testFailed, {
         testFailed = true; confirmed = true; occurrences = status.occurrences + 1;
       }, status);
     }
@@ -67,7 +67,7 @@ package FaultDebounce {
       var previous: int = counters[index];
       counters[index] = if (failed) clampInt((if (previous < 0) 0 else previous) + stepUp, passedThreshold, failedThreshold) else clampInt((if (previous > 0) 0 else previous) - stepDown, passedThreshold, failedThreshold);
       var status: DtcStatus = statuses[index];
-      statuses[index] = if (counters[index] >= failedThreshold and not status.testFailed) record DtcStatus {
+      statuses[index] = if (counters[index] >= failedThreshold and not status.testFailed) {
         testFailed = true;
         confirmed = true;
         occurrences = status.occurrences + 1;

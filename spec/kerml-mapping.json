@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "3.2",
+  "languageVersion": "0.4",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -462,15 +462,6 @@
         "Feature"
       ],
       "semantic": "ReceiveBranch: preserve suspending wait and receive, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/03-behavior.md"
-    },
-    {
-      "source": "Interruptible",
-      "kind": "lowering",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "Interruptible: preserve armed interrupt and cancellation, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
       "normative": "docs/spec/03-behavior.md"
     },
     {

@@ -2,10 +2,10 @@ package Loops {
   component Demo {
     attribute count: int = 0;
     operation boot() {
-      while (count < 2, 3 times) {
+      while (count < 2, 3) {
         count = count + 1;
       }
-      until (count == 4, 5 times) {
+      until (count == 4, 5) {
         count = count + 1;
       }
       for (var i: int = 0; i < 2; i = i + 1) {

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "3.2",
-  "edition": "3.2",
+  "languageVersion": "0.4",
+  "edition": "0.4",
   "entries": [
     {
       "keyword": "after",
@@ -10,7 +10,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Starts something after a time or after another operation, as a state timer, a receive timeout or a schedule entry that follows its predecessor.",
       "usage": "on every 20ms slot();\nafter slot checkpoint();",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry",
@@ -82,7 +82,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of the two values true and false.",
       "usage": "attribute ready: bool = false;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -111,24 +111,10 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of whole numbers from 0 to 255.",
       "usage": "attribute level: byte = 200;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
-      ]
-    },
-    {
-      "keyword": "call",
-      "meaning": "Serves a provided operation as an on call schedule trigger, or answers a request at an actor port as an on call branch of a case script.",
-      "concern": "Schedule entry and successful chaining",
-      "normative": "docs/spec/03-behavior.md",
-      "summary": "Answers a request for a provided operation, in a schedule entry or as a branch of a case script.",
-      "usage": "on call link.authorize(amount) authorize(amount);",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
-      "contextual": false,
-      "productions": [
-        "ScheduleEntry",
-        "ReceiveBranch"
       ]
     },
     {
@@ -166,7 +152,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Lets the activations of one schedule entry overlap others, as long as the operation writes no component state.",
       "usage": "on every 5ms report() concurrent;",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry"
@@ -203,7 +189,7 @@
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Declares a record type with named, typed fields.",
+      "summary": "Declares a record type with named, typed fields, whose values are written in braces where their place gives the type.",
       "usage": "datatype Reading {\n  value: real;\n  unit: string;\n}",
       "example": "'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';",
       "contextual": false,
@@ -218,7 +204,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Sets how long each activation of a schedule entry may take before it counts as a deadline violation.",
       "usage": "on every 20ms poll() deadline 5ms;",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry"
@@ -317,7 +303,7 @@
       "summary": "Declares a port member that carries a message whose parameters are copied to the receiver.",
       "where": "Inside a port definition or port body.",
       "usage": "provides event message(value: int);",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
+      "example": "direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
         "PortMember"
@@ -330,7 +316,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Runs a schedule entry periodically, once per period.",
       "usage": "on every 10ms poll();",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry"
@@ -392,27 +378,13 @@
       ]
     },
     {
-      "keyword": "idempotent",
-      "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
-      "concern": "Directed port members",
-      "normative": "docs/spec/02-communication.md",
-      "summary": "Declares that a port operation may safely run more than once, which an atLeastOnce policy requires.",
-      "where": "Inside a port definition, before operation.",
-      "usage": "provides idempotent operation store(value: int);",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
-      "contextual": false,
-      "productions": [
-        "PortMember"
-      ]
-    },
-    {
       "keyword": "if",
       "meaning": "Starts a decision: an if statement, whose else may be followed by another if (else if, SIF-G01), a whole-expression conditional (WP2-G01), or (from 3.0) the release guard of an every, receive or after schedule entry (WP7-S01).",
       "concern": "Statements and decisions",
       "normative": "docs/spec/03-behavior.md",
       "summary": "Runs a block only when a condition is true, and also chooses between two values or guards a schedule entry.",
       "usage": "if (count > 3) {\n  count = 0;\n}",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry",
@@ -469,23 +441,10 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of signed whole numbers between -9007199254740991 and 9007199254740991.",
       "usage": "var delta: int = -4;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
-      ]
-    },
-    {
-      "keyword": "interruptible",
-      "meaning": "Used in armed interrupt and cancellation; see its grammar contexts and normative constraints.",
-      "concern": "Armed interrupt and cancellation",
-      "normative": "docs/spec/03-behavior.md",
-      "summary": "Runs a block that a matching message cuts short, running the handler after on receive instead.",
-      "usage": "interruptible {\n  wait 8ms;\n  last = 99;\n} on receive input.message(value) {\n  last = value;\n}",
-      "example": "'interruptible' body=Block 'on' 'receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')' handler=Block;",
-      "contextual": false,
-      "productions": [
-        "Interruptible"
       ]
     },
     {
@@ -575,18 +534,17 @@
     },
     {
       "keyword": "on",
-      "meaning": "Starts a schedule trigger (on start, on every, on receive, on call), an action or event line of a state (on entry, on exit, on receive), a receive statement, an on call branch of a case script or an interrupt handler, or the target of a deployment or deploy statement.",
+      "meaning": "Starts a schedule trigger (on start, on every, on receive, which serves a provided operation when its member is an operation), an action or event line of a state (on entry, on exit, on receive), a receive statement, an on receive branch of a case script, which answers a request when its member is an operation (0.4, KWR-S01), or the target of a deployment or deploy statement.",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
-      "summary": "Starts a trigger or handler, such as on start, on every, on receive, on call, on entry and on exit, and names the platform or node in a deployment.",
+      "summary": "Starts a trigger or handler, such as on start, on every, on receive, on entry and on exit, and names the platform or node in a deployment.",
       "usage": "on receive input.message(value) accept(value);",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry",
         "EventLine",
         "Receive",
-        "Interruptible",
         "StateAction",
         "Deployment",
         "Placement"
@@ -599,7 +557,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Declares behavior that can be called or scheduled, or a port member that one side calls and the other implements.",
       "usage": "operation add(a: int, b: int) returns int {\n  return a + b;\n}",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
+      "example": "direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
         "PortMember",
@@ -714,23 +672,10 @@
       "summary": "Marks a port member that this side sends, for an attribute or event, or implements, for an operation.",
       "where": "Inside a port definition or port body.",
       "usage": "provides attribute speed: int;",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
+      "example": "direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
         "PortMember"
-      ]
-    },
-    {
-      "keyword": "publish",
-      "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
-      "concern": "Directed port members",
-      "normative": "docs/spec/02-communication.md",
-      "summary": "Emits an event through a port.",
-      "usage": "publish output.message(7);",
-      "example": "kind=('send'|'publish') endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';",
-      "contextual": false,
-      "productions": [
-        "Send"
       ]
     },
     {
@@ -754,7 +699,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of finite numbers with a fraction part, such as 21.5.",
       "usage": "attribute temperature: real = 21.5;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -765,28 +710,14 @@
       "meaning": "Used in suspending wait and receive; see its grammar contexts and normative constraints.",
       "concern": "Suspending wait and receive",
       "normative": "docs/spec/03-behavior.md",
-      "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names.",
+      "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names, and for an operation member serves or answers the request.",
       "usage": "on receive input.message(value) {\n  last = value;\n} or after 1ms {\n  last = -1;\n}",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry",
         "EventLine",
-        "ReceiveBranch",
-        "Interruptible"
-      ]
-    },
-    {
-      "keyword": "record",
-      "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
-      "concern": "Typed copied values",
-      "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Writes a value of a datatype by giving every field, and like every value it is copied when passed or assigned.",
-      "usage": "attribute origin: Point = record Point { x = 0; y = 0; };",
-      "example": "'record' type=[DataType:QualifiedName] '{' fields+=FieldValue* '}';",
-      "contextual": false,
-      "productions": [
-        "RecordLiteral"
+        "ReceiveBranch"
       ]
     },
     {
@@ -843,7 +774,7 @@
       "summary": "Marks a port member that this side receives, for an attribute or event, or calls, for an operation.",
       "where": "Inside a port definition or port body.",
       "usage": "requires operation authorize(amount: uint) returns bool;",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
+      "example": "direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
         "PortMember"
@@ -864,12 +795,12 @@
     },
     {
       "keyword": "returns",
-      "meaning": "Declares the result type; omitted result is void.",
+      "meaning": "Declares the result type; an operation without returns has no result.",
       "concern": "Operations and nested ownership",
       "normative": "docs/spec/03-behavior.md",
       "summary": "Gives the result type of an operation.",
       "usage": "operation def half(x: real) returns real {\n  return x / 2.0;\n}",
-      "example": "direction=('provides'|'requires') (idempotent?='idempotent')? kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
+      "example": "direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';",
       "contextual": false,
       "productions": [
         "PortMember",
@@ -937,9 +868,9 @@
       "meaning": "Used in directed port members; see its grammar contexts and normative constraints.",
       "concern": "Directed port members",
       "normative": "docs/spec/02-communication.md",
-      "summary": "Sets a new value of a provided port attribute, which the connected side receives.",
+      "summary": "Sets a new value of a provided port attribute or emits a provided port event, which the connected side receives.",
       "usage": "send status.level(3);",
-      "example": "kind=('send'|'publish') endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';",
+      "example": "kind='send' endpoint=EndpointPath '(' (args+=Expression (',' args+=Expression)*)? ')' ';';",
       "contextual": false,
       "productions": [
         "Send"
@@ -965,7 +896,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Runs a schedule entry once, right after the system has been initialized.",
       "usage": "on start boot();",
-      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind=('receive'|'call') endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
+      "example": "(redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';",
       "contextual": false,
       "productions": [
         "ScheduleEntry"
@@ -973,7 +904,7 @@
     },
     {
       "keyword": "state",
-      "meaning": "Declares a state, a step of an operation's flow that runs on entry once and looks at its items each time something happens to it (chapter 3.6).",
+      "meaning": "Declares a state, a step of an operation's flow that runs on entry once, looks at its items each time something happens to it and rests until exit; or to S; leaves it (0.4, RST-S01, chapter 3.6).",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
       "summary": "Declares a step of an operation's flow that waits until an event, a timer or a check written in it leaves it.",
@@ -992,7 +923,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of text written in double quotes.",
       "usage": "attribute label: string = \"ready\";",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -1009,22 +940,6 @@
       "contextual": true,
       "productions": [
         "CaseKind",
-        "Name"
-      ]
-    },
-    {
-      "keyword": "times",
-      "meaning": "Introduces a once-evaluated uint loop limit.",
-      "concern": "Loops and copied iteration",
-      "normative": "docs/spec/03-behavior.md",
-      "summary": "Limits a while or until loop to at most this many rounds.",
-      "where": "Inside the parentheses of while or until.",
-      "usage": "while (count < 10, 3 times) {\n  count = count + 1;\n}",
-      "example": "'while' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
-      "contextual": true,
-      "productions": [
-        "While",
-        "Until",
         "Name"
       ]
     },
@@ -1076,7 +991,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of whole numbers from 0 to 9007199254740991, which durations also use as nanoseconds.",
       "usage": "attribute count: uint = 0;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -1089,7 +1004,7 @@
       "normative": "docs/spec/03-behavior.md",
       "summary": "Runs a block and repeats it until a condition becomes true.",
       "usage": "until (count >= 3) {\n  count = count + 1;\n}",
-      "example": "'until' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
+      "example": "'until' '(' condition=Expression (',' limit=Expression)? ')' body=Block;",
       "contextual": false,
       "productions": [
         "Until"
@@ -1115,7 +1030,7 @@
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
       "summary": "Starts use case, a package member that describes how actors work with a subject occurrence.",
-      "usage": "use case 'Withdraw cash' of atm {\n  publish customer.panel.cashRequested(100);\n}",
+      "usage": "use case 'Withdraw cash' of atm {\n  send customer.panel.cashRequested(100);\n}",
       "example": "'use' 'case' | 'test';",
       "contextual": true,
       "productions": [
@@ -1167,19 +1082,6 @@
       ]
     },
     {
-      "keyword": "void",
-      "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
-      "concern": "Typed copied values",
-      "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "The result type of an operation that gives back no value, which is also what leaving out returns means.",
-      "usage": "operation reset() returns void {\n  count = 0;\n}",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'void') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
-      "contextual": false,
-      "productions": [
-        "TypeRef"
-      ]
-    },
-    {
       "keyword": "wait",
       "meaning": "Suspends for a duration and releases the serial lock.",
       "concern": "Suspending wait and receive",
@@ -1211,9 +1113,9 @@
       "meaning": "Used in loops and copied iteration; see its grammar contexts and normative constraints.",
       "concern": "Loops and copied iteration",
       "normative": "docs/spec/03-behavior.md",
-      "summary": "Repeats a block as long as a condition is true, testing it before each round.",
+      "summary": "Repeats a block as long as a condition is true, testing it before each round, and stops after at most the rounds of a limit written after a comma.",
       "usage": "while (count < 3) {\n  count = count + 1;\n}",
-      "example": "'while' '(' condition=Expression (',' limit=Expression 'times')? ')' body=Block;",
+      "example": "'while' '(' condition=Expression (',' limit=Expression)? ')' body=Block;",
       "contextual": false,
       "productions": [
         "While"

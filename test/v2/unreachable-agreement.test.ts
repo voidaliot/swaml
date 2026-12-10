@@ -27,7 +27,7 @@ const model = (body: string, entry: string, script: string) => {
   }
   component def Driver {
     ${events.length ? 'reversed port p: P;' : ''}
-    operation emitAll() { ${events.map(m => `publish p.${m}();`).join(' ')} }
+    operation emitAll() { ${events.map(m => `send p.${m}();`).join(' ')} }
     operation script() { ${script} }
     schedule { on start script(); }
   }
@@ -69,8 +69,8 @@ const cases: Case[] = [
     { name: 'a guarded exit the run never takes', body: 'state A { x = 1; if (go) exit; } x = 2;', reached: [1], unreachable: [] },
     // Event lines wait (SIF-R05).
     { name: 'a timer line without a leave', body: 'state A { after 1ms { x = 1; } } x = 2;', reached: [1], unreachable: [2] },
-    { name: 'a receive line without a leave', body: 'state A { on receive p.k() { x = 1; } } x = 2;', reached: [1], unreachable: [2], script: 'wait 1ms; publish p.k();' },
-    { name: 'a receive line that leaves', body: 'state A { on receive p.k() exit; } x = 1;', reached: [1], unreachable: [], script: 'wait 1ms; publish p.k();' },
+    { name: 'a receive line without a leave', body: 'state A { on receive p.k() { x = 1; } } x = 2;', reached: [1], unreachable: [2], script: 'wait 1ms; send p.k();' },
+    { name: 'a receive line that leaves', body: 'state A { on receive p.k() exit; } x = 1;', reached: [1], unreachable: [], script: 'wait 1ms; send p.k();' },
     // Parents (SIF-R11): inner states that exit cascade out of a parent with nothing to look at; without exit; they rest.
     { name: 'parent whose inner states have nothing to look at', body: 'state P { state a { } state b { on entry { x = 1; } } } x = 2;', reached: [], unreachable: [1, 2] },
     { name: 'parent whose inner states all exit', body: 'state P { state a { exit; } state b { on entry { x = 1; } exit; } } x = 2;', reached: [1, 2], unreachable: [] },

@@ -83,7 +83,7 @@ test('SIF-S01 SIF-D01 an operation with states is released by exactly one on sta
     const messages = async (entries: string, more = '') => (await parse(controller(entries, more))).errors.map(e => String(e.message));
     assert.ok((await messages('on receive p.m(v) run();')).some(m => m.startsWith('run contains states, so it keeps its place and can only be released by one on start or one on every entry. To react to p.m, write on receive p.m(…) { … } in its states.')));
     assert.ok((await messages('on start other(); after other run();')).some(m => m.includes('To start after other, release run on start and let its first state wait for a value that other sets.')));
-    assert.ok((await messages('on call p.q() run();')).some(m => m.includes('An operation with states cannot answer calls; answer in a plain operation and let it set an attribute that a state reads.')));
+    assert.ok((await messages('on receive p.q() run();')).some(m => m.includes('An operation with states cannot answer calls; answer in a plain operation and let it set an attribute that a state reads.')));
     assert.ok((await messages('on start other();')).some(m => m === 'run contains states, so it keeps its place and needs exactly one on start or one on every entry, not concurrent (SIF-S01).'));
     assert.ok((await messages('on start run(); on start run();')).length > 0);
     assert.ok((await messages('on start run() concurrent;')).some(m => m.startsWith('run contains states, so it keeps its place and needs exactly one')));
@@ -91,12 +91,11 @@ test('SIF-S01 SIF-D01 an operation with states is released by exactly one on sta
     assert.deepEqual(await messages('on start run(); on start other();'), []);
 });
 
-test('SIF-S01 an operation with states is parameterless void and contains no plain receive statement or interrupt region; cases contain no states', async () => {
+test('SIF-S01 an operation with states is parameterless void and contains no plain receive statement; cases contain no states', async () => {
     assert.ok((await errorsOf('run() { state s { on receive p.n() exit; } on receive p.k() { } }')).some(m => m.startsWith('An operation with states contains no plain receive statement')));
-    assert.ok((await errorsOf('run() { state s { on receive p.n() exit; } interruptible { x = 1; } on receive p.k() { } }')).some(m => m.startsWith('An operation with states contains no interrupt region')));
     const withParameter = sampleModel(machine('run() { state s { on receive p.n() exit; } }'), '').replace('operation run()', 'operation run(a: uint)').replace('on start run();', 'on start run(1);');
-    assert.ok((await parse(withParameter)).errors.some(e => e.message === 'run contains states, so it is parameterless and returns void (SIF-S01).'));
-    const scripted = `package Flow { port def P { provides event n(); } component def C { port p: P; operation e() { publish p.n(); } schedule { on start e(); } } component c: C; test t of c { state s { exit; } } }`;
+    assert.ok((await parse(withParameter)).errors.some(e => e.message === 'run contains states, so it is parameterless and has no result (SIF-S01).'));
+    const scripted = `package Flow { port def P { provides event n(); } component def C { port p: P; operation e() { send p.n(); } schedule { on start e(); } } component c: C; test t of c { state s { exit; } } }`;
     assert.ok((await parse(scripted)).errors.some(e => e.message === 'Case scripts contain no states (SIF-S01).'));
 });
 
@@ -112,7 +111,7 @@ test('SIF-S04 SIF-D02 exit; and to S; stand only in a state\'s braces, their if 
     const outside = await errorsOf('run() { state s { on receive p.n() exit; } exit; }');
     assert.ok(outside.includes('exit leaves a state and stands only inside a state\'s braces (SIF-S04).'), outside.join('\n'));
     for (const where of ['on entry { exit; }', 'on exit { exit; }', 'while (x < 3) { exit; }', 'for (i: uint in [1, 2]) { to s; }'])
-        assert.ok((await errorsOf(`run() { state s { ${where} on receive p.n() exit; } }`)).some(m => m.includes('cannot stand in on entry, on exit, a loop body or an interrupt region')), where);
+        assert.ok((await errorsOf(`run() { state s { ${where} on receive p.n() exit; } }`)).some(m => m.includes('cannot stand in on entry, on exit, a loop body or a receive')), where);
     assert.ok((await errorsOf('run() { state s { on receive p.n() { if (x > 0) { exit; } else { to s; } } } }')).length === 0);
     assert.ok((await errorsOf('run() { state s { on receive p.n() { state t { } } } }')).some(m => m.startsWith('State t stands in the flow or directly in a parent\'s braces')));
     // A state in on entry is not even parsed as one (the parser stops the block at state); either way it is an error.
@@ -146,7 +145,7 @@ test('SIF-S07 an event line\'s bindings are visible in its block only; on receiv
 test('SIF-R02 a look walks the items in written order; an event line runs at its place when its event is present; every statement runs at every look', async () => {
     // Kills: walk order reversed within a level; a statement skipped at a message look.
     const s = machine('run() { state s { x = x * 10 + 1; on receive p.n() { x = x * 10 + 2; } x = x * 10 + 3; after 5ms { x = x * 10 + 4; } on receive p.k() exit; } }');
-    const { store } = await drive(s, 'wait 1ms; publish p.n(); wait 9ms; publish p.k();');
+    const { store } = await drive(s, 'wait 1ms; send p.n(); wait 9ms; send p.k();');
     // Arrival 13; n: 123; the n line wrote x, which the first statement had read, so the state looks again at once (SIF-R08,
     // package 4): 13; 5 ms timer: 134, and again 13 (its line also wrote x); k: 13 and the look ends at the leave.
     assert.equal(store.x, 13123131341313);
@@ -155,7 +154,7 @@ test('SIF-R02 a look walks the items in written order; an event line runs at its
 test('SIF-R02 SIF-R09 a look ends at the first leave it runs; on exit runs after the leave\'s block, before the next state\'s entry', async () => {
     // Kills: look continuing after a leave; on exit before the leave's block.
     const s = machine('run() { state s { on exit { x = x * 10 + 2; } on receive p.n() { x = x * 10 + 1; exit; } y = y + 1; } state t { on entry { x = x * 10 + 3; } on receive p.k() exit; } }');
-    const { store } = await drive(s, 'publish p.n();');
+    const { store } = await drive(s, 'send p.n();');
     assert.equal(store.x, 123);
     assert.equal(store.y, 1, 'the statement after the line ran at the arrival look only');
 });
@@ -163,7 +162,7 @@ test('SIF-R02 SIF-R09 a look ends at the first leave it runs; on exit runs after
 test('SIF-R01 SIF-R05 input that arrives while on entry suspends stays queued; the first wait takes it in zero time', async () => {
     // Kills: dropping input while busy.
     const s = machine('run() { state s { on entry { wait 10ms; } on receive p.m(v) { x = v; exit; } } }');
-    const { store, trace } = await drive(s, 'wait 5ms; publish p.m(7);');
+    const { store, trace } = await drive(s, 'wait 5ms; send p.m(7);');
     assert.equal(store.x, 7);
     assert.equal(trace.find(o => o.kind === 'complete' && o.subject === 'c.run')?.timeNs, 10e6);
 });
@@ -171,7 +170,7 @@ test('SIF-R01 SIF-R05 input that arrives while on entry suspends stays queued; t
 test('SIF-R03 a timer is present at exactly one look per arrival of its state, counted from that arrival', async () => {
     // Kills: a timer present twice per arrival.
     const s = machine('run() { state s { after 5ms { x = x + 1; } on receive p.n() { y = y + 1; } on receive p.k() to s; } }');
-    const { store } = await drive(s, 'wait 6ms; publish p.n(); wait 1ms; publish p.k(); wait 2ms; publish p.n(); wait 10ms; publish p.n();', 30e6);
+    const { store } = await drive(s, 'wait 6ms; send p.n(); wait 1ms; send p.k(); wait 2ms; send p.n(); wait 10ms; send p.n();', 30e6);
     // First arrival: the timer at 5 ms once, n at 6 ms adds no timer run; to s at 7 ms restarts it: once more at 12 ms.
     assert.equal(store.x, 2);
     assert.equal(store.y, 3);
@@ -180,7 +179,7 @@ test('SIF-R03 a timer is present at exactly one look per arrival of its state, c
 test('SIF-R05 a timer that runs out at t is looked at in phase 1, before a delivery at t', async () => {
     // Kills: timer and delivery phases swapped.
     const s = machine('run() { state s { after 10ms { x = x * 10 + 1; } on receive p.n() { x = x * 10 + 2; } on receive p.k() exit; } }');
-    const { store } = await drive(s, 'wait 10ms; publish p.n(); publish p.k();');
+    const { store } = await drive(s, 'wait 10ms; send p.n(); send p.k();');
     assert.equal(store.x, 12);
 });
 
@@ -198,7 +197,7 @@ test('SIF-R05 a message queued when a state begins to wait is looked at before a
     attribute seen: int = 0;
     operation run() {
       state S0 {
-        on entry { seen = 0; publish o.res(1); }
+        on entry { seen = 0; send o.res(1); }
         on receive i.b(v) { seen = n; to S1; }
       }
       state S1 { on receive i.c() to S0; }
@@ -209,8 +208,8 @@ test('SIF-R05 a message queued when a state begins to wait is looked at before a
   component def D {
     port q: Out;
     port w: Ib;
-    operation emit() { publish q.b(3); }
-    operation other() { publish q.c(); }
+    operation emit() { send q.b(3); }
+    operation other() { send q.c(); }
     operation sink(v: int) { }
     schedule { on start emit(); on receive w.res(v) sink(v); }
   }
@@ -243,7 +242,7 @@ test('SIF-R05 a capacity-1 dropOldest overflow before the wait begins is respect
     operation run() { wait 5ms; state s { on entry { wait 5ms; } on receive p.m(v) { seen = seen + 1; x = v; } } }
     schedule { on start run(); }
   }
-  component def D { port p: P; operation go() { publish p.m(1); wait 10ms; publish p.m(2); } schedule { on start go(); } }
+  component def D { port p: P; operation go() { send p.m(1); wait 10ms; send p.m(2); } schedule { on start go(); } }
   component c: C;
   component d: D;
   connect: One (d.p, c.p);
@@ -255,26 +254,26 @@ test('SIF-R05 a capacity-1 dropOldest overflow before the wait begins is respect
 });
 
 test('SIF-R06 SIF-T04 a taken message whose lines ran only false tests is noEnabledTransition; a look that leaves before a line on its member leaves the message queued for the next state', async () => {
-    const false_ = await drive(machine('run() { state s { on receive p.m(v) { if (v > 5) exit; } on receive p.k() exit; } }'), 'publish p.m(1);');
+    const false_ = await drive(machine('run() { state s { on receive p.m(v) { if (v > 5) exit; } on receive p.k() exit; } }'), 'send p.m(1);');
     assert.ok(false_.lines.includes('0ms discard c.run (noEnabledTransition)'), false_.lines.join('\n'));
     // Review 4 P1, review 3 F3: the message look of s leaves before its line; m stays queued and t takes it.
-    const before = await drive(machine('run() { state s { x = x + 1; if (x > 1) exit; on receive p.m(v) { y = v; } } state t { on receive p.m(v) { z = v + 100; } on receive p.k() exit; } }'), 'publish p.m(1);');
+    const before = await drive(machine('run() { state s { x = x + 1; if (x > 1) exit; on receive p.m(v) { y = v; } } state t { on receive p.m(v) { z = v + 100; } on receive p.k() exit; } }'), 'send p.m(1);');
     assert.equal(before.store.y, 0);
     assert.equal(before.store.z, 101, before.lines.join('\n'));
     assert.ok(!before.lines.some(l => l.includes('discard')), before.lines.join('\n'));
     // A next state that does not name it drops it when it begins to wait.
-    const dropped = await drive(machine('run() { state s { x = x + 1; if (x > 1) exit; on receive p.m(v) { y = v; } } state t { on receive p.k() exit; } }'), 'publish p.m(1);');
+    const dropped = await drive(machine('run() { state s { x = x + 1; if (x > 1) exit; on receive p.m(v) { y = v; } } state t { on receive p.k() exit; } }'), 'send p.m(1);');
     assert.ok(dropped.lines.includes('0ms discard p.m (inactiveOwner)'), dropped.lines.join('\n'));
 });
 
 test('SIF-R05 SIF-R06 owned members not named at the waiting state are dropped (inactiveOwner): queued when the wait begins, and on arrival', async () => {
     const s = machine('run() { state a { on entry { wait 5ms; } on receive p.k() exit; } state b { on receive p.n() { x = x + 1; } on receive p.m(v) exit; } }');
-    const { store, lines } = await drive(s, 'publish p.n(); publish p.k(); wait 10ms; publish p.n(); publish p.m(1);');
+    const { store, lines } = await drive(s, 'send p.n(); send p.k(); wait 10ms; send p.n(); send p.m(1);');
     // The n queued during a's entry is dropped when a begins to wait; b names n and counts the one at 10 ms.
     assert.equal(store.x, 1);
     assert.equal(lines.filter(l => l.includes('discard p.n (inactiveOwner)')).length, 1, lines.join('\n'));
     // In a, an n delivered while it waits is dropped on arrival too.
-    const waiting = await drive(machine('run() { state a { on receive p.k() exit; } state b { on receive p.n() { x = x + 1; } } }'), 'wait 1ms; publish p.n(); wait 1ms; publish p.k(); publish p.n();');
+    const waiting = await drive(machine('run() { state a { on receive p.k() exit; } state b { on receive p.n() { x = x + 1; } } }'), 'wait 1ms; send p.n(); wait 1ms; send p.k(); send p.n();');
     assert.equal(waiting.store.x, 1);
     assert.ok(waiting.lines.includes('1ms discard p.n (inactiveOwner)'), waiting.lines.join('\n'));
 });
@@ -282,7 +281,7 @@ test('SIF-R05 SIF-R06 owned members not named at the waiting state are dropped (
 test('SIF-R01 SIF-R13 a state with exit; goes on with the next statement (the migrated 3.2 named step); completion discards later input', async () => {
     // Kills: exit; from a flow-level state not continuing with the next statement.
     const s = machine('run() { state a { on receive p.n() exit; } x = 1; state named { on entry { y = 1; } exit; } z = 1; }');
-    const { r, store, lines } = await drive(s, 'publish p.n(); wait 1ms; publish p.n();');
+    const { r, store, lines } = await drive(s, 'send p.n(); wait 1ms; send p.n();');
     assert.deepEqual([store.x, store.y, store.z], [1, 1, 1]);
     assert.ok(lines.includes('0ms run completes'), lines.join('\n'));
     assert.ok(lines.includes('1ms discard p.n (inactiveOwner)'), lines.join('\n'));
@@ -292,7 +291,7 @@ test('SIF-R01 SIF-R13 a state with exit; goes on with the next statement (the mi
 test('SIF-R01 (0.4, issue #77) a state with nothing to look at rests: the flow stops there, the machine stays live and drops input it does not name', async () => {
     // Kills: a state with nothing to look at that is passed through (the 3.2 named step).
     const s = machine('run() { state a { on receive p.n() exit; } x = 1; state rest { on entry { y = 1; } on exit { y = 2; } } z = 1; }');
-    const { r, store, lines } = await drive(s, 'publish p.n(); wait 1ms; publish p.n();');
+    const { r, store, lines } = await drive(s, 'send p.n(); wait 1ms; send p.n();');
     assert.deepEqual([store.x, store.y, store.z], [1, 1, 0]);
     assert.ok(!lines.some(l => l.endsWith('run completes')), lines.join('\n'));
     assert.ok(lines.includes('0ms state rest'), lines.join('\n'));
@@ -303,18 +302,18 @@ test('SIF-R01 (0.4, issue #77) a state with nothing to look at rests: the flow s
 test('SIF-R09 SIF-R10 a jump out of loops ends them; a backward jump that passes a declaration runs it again', async () => {
     // Kills: backward jump not re-running a declaration.
     const s = machine('run() { state top { on receive p.n() exit; } var k: uint = 5; k = k + 1; x = x * 10 + k; state back { on receive p.n() to top; } }');
-    const { store } = await drive(s, 'publish p.n(); wait 1ms; publish p.n(); wait 1ms; publish p.n(); wait 1ms; publish p.n();');
+    const { store } = await drive(s, 'send p.n(); wait 1ms; send p.n(); wait 1ms; send p.n(); wait 1ms; send p.n();');
     assert.equal(store.x, 66);
     const loops = machine('run() { while (y < 10) { y = y + 1; for (i: uint in xs) { z = z + i; state inner { on receive p.n() to done; on receive p.k() exit; } } } state done { on entry { x = y * 100 + z; } } }');
     loops.attributes += ' attribute xs: uint[3] = [1, 2, 3];';
-    const out = await drive(loops, 'publish p.k(); wait 1ms; publish p.k(); wait 1ms; publish p.n();');
+    const out = await drive(loops, 'send p.k(); wait 1ms; send p.k(); wait 1ms; send p.n();');
     // Two k leave inner and continue the for (z = 1 + 2 + 3); n ends both loops at once: y stays 1.
     assert.equal(out.store.x, 106);
 });
 
 test('SIF-T01 SIF-T02 state observations: one per arrival with the leave that led there, a stay only when a present line acted and did not leave', async () => {
     const s = machine('run() { state a { on receive p.m(v) { if (v > 1) { x = v; } } on receive p.n() to b; } state b { on receive p.k() exit; } }');
-    const { trace } = await drive(s, 'publish p.m(1); wait 1ms; publish p.m(2); wait 1ms; publish p.n();');
+    const { trace } = await drive(s, 'send p.m(1); wait 1ms; send p.m(2); wait 1ms; send p.n();');
     const states = trace.filter(o => o.kind === 'state' && o.subject === 'c.run').map(o => [o.timeNs / 1e6, o.state, o.stay ?? false, o.trigger ?? '']);
     assert.deepEqual(states, [[0, 'a', false, ''], [1, 'a', true, 'Flow::Controller.run/0/0'], [2, 'b', false, 'Flow::Controller.run/0/1/body/0']].map(([t, n, stay, trig]) => stay ? [t, n, stay, ''] : [t, n, stay, trig]));
     assert.equal(trace.find(o => o.kind === 'state' && o.stay)?.source, 'Flow::Controller.run/0/0');
@@ -336,7 +335,7 @@ test('SIF-R12 an if test in a state\'s braces is not a scheduling step: other ac
     operation run() { state s { ${tests} y = y + 1; on receive p.n() exit; } }
     schedule { on start run(); }
   }
-  component def D { port p: P; attribute k: uint = 0; operation go() { k = k + 1; k = k + 1; k = k + 1; k = k + 1; k = k + 1; k = k + 1; publish p.n(); } schedule { on start go(); } }
+  component def D { port p: P; attribute k: uint = 0; operation go() { k = k + 1; k = k + 1; k = k + 1; k = k + 1; k = k + 1; k = k + 1; send p.n(); } schedule { on start go(); } }
   component c: C;
   component d: D;
   connect (d.p, c.p);
@@ -355,15 +354,15 @@ test('SIF-R12 an if test in a state\'s braces is not a scheduling step: other ac
 test('SIF-R02 SIF-R03 a line that does not leave keeps the state and its timers; an if after it sees its write (WP5-R02, WP5-R05)', async () => {
     // Kills: a staying line restarting the timers; an if in the braces not checked again after a line.
     const s = machine('run() { state s { on receive p.m(v) { x = x + v; } if (x >= 3) exit; after 5ms { y = x; exit; } } }');
-    const kept = await drive(s, 'wait 1ms; publish p.m(1); wait 3ms; publish p.m(1);');
+    const kept = await drive(s, 'wait 1ms; send p.m(1); wait 3ms; send p.m(1);');
     // m at 1 ms and 4 ms stay (x = 2); the timer counted from the arrival at 0 leaves at 5 ms.
     assert.deepEqual([kept.store.x, kept.store.y], [2, 2]);
     assert.equal(kept.trace.find(o => o.kind === 'complete' && o.subject === 'c.run')?.timeNs, 5e6);
-    const left = await drive(s, 'wait 1ms; publish p.m(1); wait 1ms; publish p.m(2);');
+    const left = await drive(s, 'wait 1ms; send p.m(1); wait 1ms; send p.m(2);');
     assert.deepEqual([left.store.x, left.store.y], [3, 0]);
     assert.equal(left.trace.find(o => o.kind === 'complete' && o.subject === 'c.run')?.timeNs, 2e6);
     // A computed timer is evaluated at the arrival only: a line that changes what it reads does not move it (WP4-R02).
-    const computed = await drive(machine('run() { state s { after (x * 1ms + 2ms) { y = 1; exit; } on receive p.m(v) { x = x + v; } } }'), 'wait 1ms; publish p.m(5);');
+    const computed = await drive(machine('run() { state s { after (x * 1ms + 2ms) { y = 1; exit; } on receive p.m(v) { x = x + v; } } }'), 'wait 1ms; send p.m(5);');
     assert.deepEqual([computed.trace.filter(o => o.kind === 'timer').length, computed.trace.find(o => o.kind === 'complete' && o.subject === 'c.run')?.timeNs], [1, 2e6]);
 });
 
@@ -371,7 +370,7 @@ test('SIF-R03 SIF-R09 a timer is a moment: an if in its block that is false cons
     // Kills: a timer present again after a false test; equal timers out of written order.
     const equal = await drive(machine('run() { state s { after 1ms { if (y > 0) to b; } after 1ms { x = 1; exit; } } return; state b { on entry { x = 2; } } }'), '');
     assert.equal(equal.store.x, 1);
-    const once = await drive(machine('run() { state s { on receive p.n() { y = 1; } after 1ms { if (y > 0) exit; } after 3ms { x = x + 1; to s; } } }'), 'wait 2ms; publish p.n();', 5e6);
+    const once = await drive(machine('run() { state s { on receive p.n() { y = 1; } after 1ms { if (y > 0) exit; } after 3ms { x = x + 1; to s; } } }'), 'wait 2ms; send p.n();', 5e6);
     // The 1 ms timer was false at 1 ms and is not looked at again in this arrival; to s at 3 ms arrives again, and at 4 ms y is 1.
     assert.deepEqual([once.store.x, once.trace.find(o => o.kind === 'complete' && o.subject === 'c.run')?.timeNs], [1, 4e6]);
 });
@@ -379,7 +378,7 @@ test('SIF-R03 SIF-R09 a timer is a moment: an if in its block that is false cons
 test('SIF-R05 SIF-R12 a look suspended in its line holds the state: when it begins to wait, a timer that ran out comes before input queued meanwhile (WP5-R06)', async () => {
     // Kills: queued input taken before an elapsed timer when a suspended look ends.
     const s = machine('run() { state s { on receive p.m(v) { wait 3ms; x = v; } after 2ms { y = 1; exit; } on receive p.n() { z = 1; exit; } } }');
-    const { store, lines } = await drive(s, 'publish p.m(1); wait 1ms; publish p.n();');
+    const { store, lines } = await drive(s, 'send p.m(1); wait 1ms; send p.n();');
     assert.deepEqual([store.x, store.y, store.z], [1, 1, 0]);
     assert.ok(lines.includes('3ms discard p.n (inactiveOwner)'), lines.join('\n'));
 });
@@ -387,17 +386,17 @@ test('SIF-R05 SIF-R12 a look suspended in its line holds the state: when it begi
 test('SIF-R01 SIF-R05 input queued during an entry is looked at by the first state that waits, after states whose arrival look leaves (WP5-R13)', async () => {
     // Kills: input dropped or taken while the flow passes states that leave at their arrival look.
     const chain = (end: string) => machine(`run() { state a { on entry { wait 1ms; y = 1; } if (y == 1) exit; } state b { on entry { y = 2; } if (y == 2) exit; } ${end} }`);
-    const taken = await drive(chain('state c { on receive p.m(v) { x = v; exit; } }'), 'publish p.m(7);');
+    const taken = await drive(chain('state c { on receive p.m(v) { x = v; exit; } }'), 'send p.m(7);');
     assert.equal(taken.store.x, 7);
     // A first waiting state that does not name it drops it when it begins to wait.
-    const dropped = await drive(chain('state c { after 1ms exit; } state d { on receive p.m(v) { x = v; exit; } }'), 'publish p.m(7);');
+    const dropped = await drive(chain('state c { after 1ms exit; } state d { on receive p.m(v) { x = v; exit; } }'), 'send p.m(7);');
     assert.equal(dropped.store.x, 0);
     assert.ok(dropped.lines.includes('1ms discard p.m (inactiveOwner)'), dropped.lines.join('\n'));
 });
 
 test('SIF-R04 a look reads values as they are when it runs; what earlier items of the look wrote is seen by later items', async () => {
     const s = machine('run() { state s { var seen: uint = x; on receive p.m(v) { x = v + seen; } if (x > 10) exit; } }');
-    const { store } = await drive(s, 'publish p.m(4); wait 1ms; publish p.m(20);');
+    const { store } = await drive(s, 'send p.m(4); wait 1ms; send p.m(20);');
     // m(4): seen 0, x = 4; m(20): seen 4, x = 24 > 10, the if after the line sees it and leaves.
     assert.equal(store.x, 24);
 });
@@ -410,7 +409,7 @@ test('states in the flow: one machine per occurrence, also with a redefined oper
     schedule { on start run(); }
   }
   component def C2 specializes C { redefines operation run() { state s { on receive p.n() { x = x + 10; } } } }
-  component def D { port p: P; port q: P; operation go() { publish p.n(); publish q.n(); } schedule { on start go(); } }
+  component def D { port p: P; port q: P; operation go() { send p.n(); send q.n(); } schedule { on start go(); } }
   component c: C;
   component c2: C2;
   component d: D;
@@ -472,7 +471,10 @@ test('D-1 (review 1): a file in 2.2 state-machine syntax gets one error that nam
   }
 }`);
     assert.deepEqual(r.errors.map(e => [e.range.start.line + 1, String(e.code), e.message]), [[6, 'SW2000', 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.']]);
-    assert.deepEqual(projectModel([r.model]).edges.filter(e => e.kind === 'transition'), []);
+    // No dangling edge: a transition the recovered parse keeps (0.4 reads { } after to S1 as a value in braces) ends at a
+    // state node of the projection.
+    const projection = projectModel([r.model]), ids = new Set(projection.nodes.map(n => n.id));
+    assert.deepEqual(projection.edges.filter(e => e.kind === 'transition' && (!ids.has(e.source) || !ids.has(e.target))), []);
 });
 
 test('SIF-G01 half-typed states validate, project, index, build view candidates, format-refuse and simulate-refuse without throwing', async () => {
@@ -498,7 +500,7 @@ test('SIF-G01 half-typed states validate, project, index, build view candidates,
 
 test('SIF-R01 to SIF-R13 determinism: two runs of a reading sample give the same trace', async () => {
     const s = machine('run() { while (y < 3) { state a { on receive p.m(v) { x = x + v; exit; } after 2ms { y = y + 1; exit; } } } }');
-    const once = async (): Promise<SimulationResult> => (await runSample(s, 'run', 'publish p.m(1); wait 3ms; publish p.m(2);', 1e9)).result!;
+    const once = async (): Promise<SimulationResult> => (await runSample(s, 'run', 'send p.m(1); wait 3ms; send p.m(2);', 1e9)).result!;
     const text = async () => JSON.stringify((await once()).trace).replace(/file:\/\/\/\d+\.swaml/gu, 'file');
     assert.ok(await text() === await text(), 'two runs give the same trace');
 });
@@ -506,6 +508,6 @@ test('SIF-R01 to SIF-R13 determinism: two runs of a reading sample give the same
 test('states in the flow: the Timing projection draws one state band per arrival, ending at the next arrival or the completion', async () => {
     const { projectOperationTiming } = await import('../../src/simulation/timing.js');
     const s = machine('run() { state a { on receive p.n() exit; } state b { after 3ms exit; } }');
-    const { r } = await drive(s, 'wait 2ms; publish p.n();');
+    const { r } = await drive(s, 'wait 2ms; send p.n();');
     assert.deepEqual(projectOperationTiming(r).states?.map(b => [b.state, b.startNs / 1e6, (b.endNs ?? -1) / 1e6]), [['a', 0, 2], ['b', 2, 5]]);
 });

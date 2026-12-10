@@ -1,5 +1,5 @@
 // Seeded random swa.ml models for differential runs of the reference interpreter. Each seed picks
-// policies, periods, waits, timeouts, deadlines, concurrency, failures, state machines, interruptible
+// policies, periods, waits, timeouts, deadlines, concurrency, failures, state machines, interrupting states
 // regions and the number of producer/consumer pairs, so simultaneous events, overflow, timeouts, late
 // replies, retries and age discards occur in many interleavings. Some seeds yield invalid models; the
 // caller skips those and reports how many it ran.
@@ -30,7 +30,7 @@ export function randomModel(seed) {
     line(2, 'provides attribute level: int;');
     line(1, '}');
     line(1, 'port def Ask {');
-    line(2, 'provides idempotent operation ask(v: int) returns int;');
+    line(2, 'provides operation ask(v: int) returns int;');
     line(1, '}');
     // Producers: one period for all or one each, so simultaneous releases are common.
     const shared = r.int(1, 4);
@@ -42,7 +42,7 @@ export function randomModel(seed) {
         line(3, 'n = n + 1;');
         if (r.chance(0.3))
             line(3, `wait ${ms()};`);
-        line(3, 'publish feed.ev(n);');
+        line(3, 'send feed.ev(n);');
         line(3, 'send feed.level(n);');
         line(2, '}');
         line(2, 'operation also() {');
@@ -70,7 +70,7 @@ export function randomModel(seed) {
         const listen = r.pick(['loop', 'machine', 'interrupt', 'schedule']), done = r.chance(0.3);
         if (listen === 'loop') {
             line(2, 'operation listen() {');
-            line(3, `while (true, ${r.int(5, 400)} times) {`);
+            line(3, `while (true, ${r.int(5, 400)}) {`);
             line(4, 'on receive feed.level(v) {');
             line(5, 'seen = v;');
             line(4, `} or after ${ms()} {`);
@@ -100,18 +100,22 @@ export function randomModel(seed) {
             line(3, '}');
             if (done) {
                 line(3, 'state Done {');
+                line(4, 'exit;');
                 line(3, '}');
             }
             line(2, '}');
         }
         else if (listen === 'interrupt') {
+            // 0.4: the interruptible region of 3.2 is a state whose line on receive leaves the wait.
             line(2, 'operation listen() {');
-            line(3, `while (true, ${r.int(5, 200)} times) {`);
-            line(4, 'interruptible {');
-            line(5, `wait ${ms()};`);
+            line(3, 'state Listening {');
+            line(4, `after ${ms()} {`);
             line(5, 'seen = seen + 1;');
-            line(4, '} on receive feed.level(v) {');
+            line(5, 'to Listening;');
+            line(4, '}');
+            line(4, 'on receive feed.level(v) {');
             line(5, 'seen = v;');
+            line(5, 'to Listening;');
             line(4, '}');
             line(3, '}');
             line(2, '}');
@@ -149,7 +153,7 @@ export function randomModel(seed) {
     line(2, '}');
     line(2, 'schedule {');
     for (let i = 0; i < pairs; i++)
-        line(3, r.chance(0.3) ? `on call ask${i}.ask(v) peek(v) concurrent;` : `on call ask${i}.ask(v) add(v);`);
+        line(3, r.chance(0.3) ? `on receive ask${i}.ask(v) peek(v) concurrent;` : `on receive ask${i}.ask(v) add(v);`);
     line(2, '}');
     line(1, '}');
     line(1, 'component Demo {');

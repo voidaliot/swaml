@@ -59,7 +59,7 @@ test('SIF-R01 SIF-S06 direct entry three levels deep enters the parents outermos
           }
         }
       }
-    }`, 'publish p.n(); wait 1ms; publish p.m(0);');
+    }`, 'send p.n(); wait 1ms; send p.m(0);');
     // Entries A, B, c (1, 2, 3), then exits c, B, A (4, 5, 6), then s again.
     assert.equal(store.x, 123456);
     assert.equal(store.y, 2);
@@ -76,7 +76,7 @@ test('SIF-R11 to P enters a parent at its first inner state', async () => {
         state a { on entry { y = 1; } on receive p.k() exit; }
         state b { on receive p.k() exit; }
       }
-    }`, 'publish p.n();');
+    }`, 'send p.n();');
     assert.deepEqual(states(lines), ['0ms state s', '0ms state P', '0ms state a']);
 });
 
@@ -97,7 +97,7 @@ test('SIF-R09 exit; of the last inner state leaves the parent too, and the flow 
         on entry { x = x * 10 + 4; }
         on receive p.n() exit;
       }
-    }`, 'publish p.k(); wait 1ms; publish p.k();');
+    }`, 'send p.k(); wait 1ms; send p.k();');
     assert.equal(store.x, 12394);
     assert.equal(store.y, 7);
     assert.deepEqual(states(lines), ['0ms state P', '0ms state a', '0ms state b', '1ms state last']);
@@ -135,7 +135,7 @@ test('SIF-R05 SIF-R11 input a state and its parents do not name is dropped acros
         state a { on receive p.k() to Q; }
       }
       state Q { on receive p.m(v) { z = v; } }
-    }`, 'publish p.m(5); publish p.n(); wait 1ms; publish p.k(); wait 1ms; publish p.m(7);');
+    }`, 'send p.m(5); send p.n(); wait 1ms; send p.k(); wait 1ms; send p.m(7);');
     assert.equal(store.y, 1);
     assert.equal(store.z, 7);
     assert.equal(lines.filter(l => /discard .*\(inactiveOwner\)/.test(l)).length, 1, lines.join('\n'));
@@ -148,7 +148,7 @@ test('SIF-R11 a state with nothing to look at inside a parent with lines waits (
         state a { on entry { x = 1; } }
       }
       state Q { on entry { y = 1; } on receive p.k() exit; }
-    }`, 'wait 5ms; publish p.n();');
+    }`, 'wait 5ms; send p.n();');
     assert.equal(store.x, 1);
     assert.equal(store.y, 1);
     assert.deepEqual(states(lines), ['0ms state P', '0ms state a', '5ms state Q']);
@@ -164,7 +164,7 @@ test('SIF-R11 a parent line runs before an inner line on the same member, and wh
         state a { on receive p.m(v) { x = x * 10 + 2; } }
       }
       state Q { on receive p.k() exit; }
-    }`, 'publish p.m(1); wait 1ms; publish p.m(9);');
+    }`, 'send p.m(1); wait 1ms; send p.m(9);');
     assert.equal(store.x, 121);
     assert.deepEqual(states(lines).at(-1), '1ms state Q');
 });
@@ -174,7 +174,7 @@ test('SIF-R11 nothing starves: a parent query during a pulse is answered at once
       state powered {
         on receive p.n() {
           z = z + 1;
-          publish o.out(z);
+          send o.out(z);
         }
         state unlocked { on receive p.m(v) exit; }
         state locking {
@@ -183,7 +183,7 @@ test('SIF-R11 nothing starves: a parent query during a pulse is answered at once
         }
         state locked { on receive p.k() exit; }
       }
-    }`, 'publish p.m(1); wait 100ms; publish p.n();');
+    }`, 'send p.m(1); wait 100ms; send p.n();');
     assert.ok(lines.includes('100ms publish o.out(1)'), lines.join('\n'));
     assert.ok(states(lines).includes('250ms state locked'), lines.join('\n'));
     assert.equal(store.x, 1);
@@ -199,7 +199,7 @@ test('SIF-R12 a look runs to completion: a suspending parent line delays an inne
         state pulse { after 250ms to done; }
       }
       state done { on receive p.k() exit; }
-    }`, 'wait 240ms; publish p.n();');
+    }`, 'wait 240ms; send p.n();');
     assert.equal(store.y, 1);
     // The 250 ms timer runs out while the parent line waits (240 to 260 ms); it is looked at when that look ends.
     assert.ok(states(lines).includes('260ms state done'), lines.join('\n'));
@@ -218,7 +218,7 @@ test('SIF-R11 a substate shields itself with a variable set in on entry and clea
         }
       }
       state Q { on receive p.m(v) exit; }
-    }`, 'publish p.k(); wait 1ms; publish p.n(); wait 1ms; publish p.k(); wait 1ms; publish p.n();');
+    }`, 'send p.k(); wait 1ms; send p.n(); wait 1ms; send p.k(); wait 1ms; send p.n();');
     assert.deepEqual(states(lines), ['0ms state P', '0ms state a', '0ms state b', '2ms state a', '3ms state Q']);
 });
 
@@ -275,14 +275,14 @@ test('SIF-R09 a jump written on a parent leaves everything inside it: B is left 
         }
       }
     }`;
-    const c = await drive(control('c'), 'wait 6ms; publish p.n(); wait 12ms;', 30e6);
+    const c = await drive(control('c'), 'wait 6ms; send p.n(); wait 12ms;', 30e6);
     assert.equal(c.store.x, 191, c.lines.join('\n'));
     assert.deepEqual(states(c.lines), ['0ms state P', '0ms state B', '0ms state b0', '6ms state B', '6ms state c']);
     // B's timer counts from its second arrival: 16 ms, once.
     assert.equal(c.store.y, 1);
     assert.ok(c.lines.some(l => l.startsWith('16ms')), c.lines.join('\n'));
     // A jump to the current leaf written on P leaves B too.
-    const b0 = await drive(control('b0'), 'publish p.n();', 5e6);
+    const b0 = await drive(control('b0'), 'send p.n();', 5e6);
     assert.equal(b0.store.x, 191, b0.lines.join('\n'));
 });
 
@@ -312,7 +312,7 @@ test('SIF-R10 a var written in a parent\'s braces is visible in its inner states
         var t: uint = 3;
         state a { y = t; on receive p.m(v) { x = t + v; } on receive p.k() exit; }
       }
-    }`, 'publish p.m(4);', 5e6);
+    }`, 'send p.m(4);', 5e6);
     assert.deepEqual([r.store.x, r.store.y], [7, 3]);
     const p = await parseSample(sampleModel(machine(`run() {
       state P {
@@ -330,7 +330,7 @@ test('SIF-R09 exit; of the last inner state of P inside G enters G\'s next inner
         state R { on entry { y = 1; } on receive p.n() exit; }
       }
       z = 3;
-    }`, 'publish p.k();', 5e6);
+    }`, 'send p.k();', 5e6);
     assert.deepEqual([r.store.x, r.store.y, r.store.z], [1, 1, 0]);
 });
 
@@ -341,7 +341,7 @@ test('SIF-R05 a parent timer that ran out while a line was suspended makes its o
         z = z + 1;
         state a { on receive p.n() { wait 20ms; } on receive p.m(v) { x = x * 10 + 2; } }
       }
-    }`, 'wait 5ms; publish p.n(); wait 10ms; publish p.m(1);', 40e6);
+    }`, 'wait 5ms; send p.n(); wait 10ms; send p.m(1);', 40e6);
     assert.deepEqual([r.store.x, r.store.z], [12, 4], r.lines.join('\n'));
 });
 
@@ -352,7 +352,7 @@ test('Timing (4.6) a band ends when its state is left: into plain flow, a state 
       }
       wait 50ms;
       state b { on receive p.n() exit; }
-    }`, 'publish p.k();', 100e6);
+    }`, 'send p.k();', 100e6);
     const bands = (r: typeof plain) => (projectOperationTiming(r.r).states ?? []).map(b => `${b.state} ${b.startNs / 1e6}..${b.endNs === undefined ? '' : b.endNs / 1e6}`);
     assert.deepEqual(bands(plain), ['P 0..0', 'a 0..0', 'b 50..']);
     const step = await drive(`run() {
@@ -365,19 +365,19 @@ test('Timing (4.6) a band ends when its state is left: into plain flow, a state 
       state P {
         state a { on receive p.k() to a; on receive p.n() exit; }
       }
-    }`, 'wait 5ms; publish p.k();', 10e6);
+    }`, 'wait 5ms; send p.k();', 10e6);
     assert.deepEqual(bands(again), ['P 0..', 'a 0..5', 'a 5..']);
     assert.deepEqual((projectOperationTiming(again.r).states ?? []).map(b => [b.depth, b.parent]), [[0, undefined], [1, 'P'], [1, 'P']]);
     // In plain flow after every state, machines has no state; a completed machine reports the last state it was in.
     const between = await drive(`run() {
       state P { state a { on receive p.k() exit; } }
       wait 1s;
-    }`, 'publish p.k();', 500e6);
+    }`, 'send p.k();', 500e6);
     assert.deepEqual(between.r.machines['c.run'], { state: '', live: true });
     const done = await drive(`run() {
       state P { state a { on receive p.k() exit; } }
       wait 1ms;
-    }`, 'publish p.k();', 500e6);
+    }`, 'send p.k();', 500e6);
     assert.deepEqual(done.r.machines['c.run'], { state: 'P', live: false });
     assert.ok(between.trace.some(e => e.kind === 'leave' && e.subject === 'c.run'));
 });
@@ -427,7 +427,7 @@ const PARENTS = new Set(['moving', 'driven']);
  */
 const GATE_D_CASES = `
   test 'Gate D, motion inhibited during a pinch reversal' of dcu {
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     send passenger.body.handInWindow(true);
@@ -439,7 +439,7 @@ const GATE_D_CASES = `
     wait 800ms;
   }
   test 'Gate D, obstacle during a one-touch close' of dcu {
-    send bcm.bus.vehicleStatus(record VehicleStatusPdu {
+    send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = true; rolling = 0;
     });
     door.setBlockedLoad(9000.0);

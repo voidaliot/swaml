@@ -107,7 +107,7 @@ function guardStateForms(result: LexerResult, ifType: TokenKind | undefined): vo
             (t as unknown as { tokenTypeIdx?: number }).tokenTypeIdx = (ifType as unknown as { tokenTypeIdx?: number }).tokenTypeIdx;
             continue;
         }
-        if (type === 'or' && inner === 'state' && (['receive', 'call', 'after'].includes(all[i + 1]?.tokenType.name ?? '') || all[i - 1]?.image === ')' && nameToken(all[i + 1]?.tokenType) && all[i + 2]?.image === '.')) {
+        if (type === 'or' && inner === 'state' && (['receive', 'after'].includes(all[i + 1]?.tokenType.name ?? '') || all[i - 1]?.image === ')' && nameToken(all[i + 1]?.tokenType) && all[i + 2]?.image === '.')) {
             const start = bodyStart(i + 1);
             // Joined heads: the first head keeps the body. A joined branch after a body: dropped with its own body.
             const end = all[i - 1]?.image === ')' ? start : all[i - 1]?.image === '}' ? bodyEnd(start) : -1;
@@ -128,8 +128,8 @@ function guardStateForms(result: LexerResult, ifType: TokenKind | undefined): vo
 /**
  * WP2-D05: the reference parser's bracket nesting limits (SW2013). The guard scans the tokens of every statement or
  * declaration: the tokens between two ;, { or } that appear while no bracket is open. Within it, an open bracket
- * is a ( or [, a { that opens a record literal (after record and a qualified name), and any other { while a
- * bracket is open; ) ] } close the innermost one when it is of their kind. The statement ends at the next ;, { or
+ * is a ( or [, a { that opens a value in braces (KWR-S02: a { with no bracket open after =, ==, !=, return or assert
+ * of the same statement), and any other { while a bracket is open; ) ] } close the innermost one when it is of their kind. The statement ends at the next ;, { or
  * } with no bracket open, or, unbalanced, at a ) ] } that does not match the innermost open bracket, at a ; while
  * a ( or [ other than the parenthesis of a for statement is innermost, or at the end of the file.
  * (a) Open nesting deeper than BRACKET_NESTING_LIMIT anywhere in a statement stops it at the first bracket beyond
@@ -142,7 +142,7 @@ function guardStateForms(result: LexerResult, ifType: TokenKind | undefined): vo
  */
 function guardNesting(result: LexerResult): void {
     const all = result.tokens, dropped: [number, number][] = [], open: string[] = [];
-    let start = 0, deepest = 0, over = -1, record = false;
+    let start = 0, deepest = 0, over = -1, value = false;
     const finish = (to: number, unclosed: boolean) => {
         const limit = over >= 0 ? BRACKET_NESTING_LIMIT : unclosed && deepest > UNCLOSED_NESTING_LIMIT ? UNCLOSED_NESTING_LIMIT : 0;
         if (limit) {
@@ -154,17 +154,18 @@ function guardNesting(result: LexerResult): void {
         }
         open.length = deepest = 0;
         over = -1;
+        value = false;
     };
     for (let i = 0; i < all.length; i++) {
         const text = all[i].image;
         if (text.length !== 1 || !'([{}]);'.includes(text)) {
-            // A record literal's brace follows record and a qualified name.
-            record = text === 'record' ? all[i].tokenType.name === 'record' : record && (text === '::' || nameToken(all[i].tokenType));
+            // A value stands after =, ==, !=, return or assert written with no bracket open: a { there opens a value in braces.
+            if (!open.length && ['=', '==', '!=', 'return', 'assert'].includes(text) && !nameToken(all[i].tokenType))
+                value = true;
             continue;
         }
-        const recordBrace = text === '{' && record, top = open[open.length - 1];
-        record = false;
-        if (text === '(' || text === '[' || recordBrace || text === '{' && top) {
+        const valueBrace = text === '{' && value && !open.length, top = open[open.length - 1];
+        if (text === '(' || text === '[' || valueBrace || text === '{' && top) {
             open.push(text === '(' && all[i - 1]?.image === 'for' ? 'for' : text);
             if (open.length > deepest)
                 deepest = open.length;
@@ -464,7 +465,7 @@ export function recoverStatements(inner: LookaheadStrategy): LookaheadStrategy {
                             return predicted;
                         depth += token.image === '(' ? 1 : token.image === ')' ? -1 : 0;
                         if (depth === 0)
-                            return this.LA(i + 1).image === '{' ? operator : predicted;
+                            return this.LA(i + 1).image !== '{' || valueBranch(this, i + 1) ? predicted : operator;
                     }
                 };
         }
@@ -533,6 +534,23 @@ export function recoverStatements(inner: LookaheadStrategy): LookaheadStrategy {
         };
     };
     return strategy;
+}
+/**
+ * 0.4 (KWR-S02): whether the { at LA(open) after if (…) opens a value in braces that is the then branch of a conditional
+ * rather than the block of an if statement: it is empty or starts with a field name and =, and else follows its }.
+ */
+function valueBranch(parser: Lookahead, open: number): boolean {
+    const first = parser.LA(open + 1);
+    if (first.image !== '}' && !(nameToken(first.tokenType) && parser.LA(open + 2).image === '='))
+        return false;
+    for (let i = open + 1, depth = 1; ; i++) {
+        const token = parser.LA(i);
+        if (token.tokenType.name === 'EOF')
+            return false;
+        depth += ['(', '[', '{'].includes(token.image) ? 1 : [')', ']', '}'].includes(token.image) ? -1 : 0;
+        if (depth === 0)
+            return parser.LA(i + 1).tokenType.name === 'else';
+    }
 }
 /**
  * Recovery of an unclosed on entry or on exit block of a state. The block that is still being typed ends where the next

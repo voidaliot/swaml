@@ -5,7 +5,7 @@ package Receiving {
   component def Sender {
     port output: Messages;
     operation emit() {
-      publish output.message(8);
+      send output.message(8);
     }
     schedule {
       on start emit();

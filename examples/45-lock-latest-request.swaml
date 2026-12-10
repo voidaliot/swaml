@@ -67,19 +67,19 @@ package LockLatestRequest {
   associate body, fob to 'Requests during the pulse', 'Unlock during the lock pulse', 'Request order across the pulse';
   test 'Requests during the pulse' of lock {
     /** lock at 0 ms, then unlock at 100 ms and lock at 200 ms, both during the pulse. The latest request is lock, so isLocked, reached at 250 ms, finds nothing to do: one pulse, locked. */
-    publish body.toLock.request(true);
+    send body.toLock.request(true);
     wait 100ms;
-    publish body.toLock.request(false);
+    send body.toLock.request(false);
     wait 100ms;
-    publish body.toLock.request(true);
+    send body.toLock.request(true);
     wait 600ms;
     assert lock.locked and lock.pulses == 1;
   }
   test 'Unlock during the lock pulse' of lock {
     /** An unlock at 100 ms is remembered during the lock pulse. At 250 ms isLocked sets locked and its arrival look leaves at once for the unlock pulse, which ends at 500 ms in unlocked: two pulses. */
-    publish body.toLock.request(true);
+    send body.toLock.request(true);
     wait 100ms;
-    publish body.toLock.request(false);
+    send body.toLock.request(false);
     wait 200ms;
     assert lock.locked and lock.pulses == 2;
     wait 300ms;
@@ -87,10 +87,10 @@ package LockLatestRequest {
   }
   test 'Request order across the pulse' of lock {
     /** Two requests during one pulse are looked at in delivery order across their queues: the fob's unlock, then the body's lock, so wanted ends true and the lock rests locked after one pulse. Taking the older queue (the body's) first would leave wanted false: two pulses, unlocked. */
-    publish body.toLock.request(true);
+    send body.toLock.request(true);
     wait 10ms;
-    publish fob.toLock.request(false);
-    publish body.toLock.request(true);
+    send fob.toLock.request(false);
+    send body.toLock.request(true);
     wait 900ms;
     assert lock.locked and lock.pulses == 1;
   }

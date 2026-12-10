@@ -20,7 +20,7 @@ package CircuitBreaker {
       down = value;
     }
     schedule {
-      on call api.put(t) handle(t);
+      on receive api.put(t) handle(t);
     }
   }
   component def Breaker {
@@ -88,18 +88,18 @@ package CircuitBreaker {
     /** The store is down; arrivals every 5 ms from 0 to 30 ms. The breaker trips right after its third failed write, at 11 ms, sheds the four arrivals from 15 to 30 ms without restarting the cool-down, and is half open at 31 ms. The store is back for the next arrival, which closes the breaker. */
     store.setDown(true);
     for (var i: uint = 0; i <= 6; i = i + 1) {
-      publish feed.out.accepted(i);
+      send feed.out.accepted(i);
       wait 5ms;
     }
     wait 1ms;
     assert breaker.trips == 1 and breaker.shedArrivals == 4 and breaker.halfOpenAtNs == 31000000;
     assert store.puts == 3;
     store.setDown(false);
-    publish feed.out.accepted(7);
+    send feed.out.accepted(7);
     wait 5ms;
     assert breaker.written == 1 and breaker.consecutiveFailures == 0 and store.puts == 4;
     // The successful probe closed the breaker: the next arrival is written, not shed.
-    publish feed.out.accepted(8);
+    send feed.out.accepted(8);
     wait 5ms;
     assert breaker.written == 2 and breaker.shedArrivals == 4 and breaker.trips == 1 and store.puts == 5;
   }
@@ -107,11 +107,11 @@ package CircuitBreaker {
     /** Three failures trip the breaker at 11 ms; it is half open at 31 ms. The probe at 35 ms fails at 36 ms and opens the breaker again, with a fresh cool-down: half open at 56 ms. */
     store.setDown(true);
     for (var i: uint = 0; i < 3; i = i + 1) {
-      publish feed.out.accepted(i);
+      send feed.out.accepted(i);
       wait 5ms;
     }
     wait 20ms;
-    publish feed.out.accepted(3);
+    send feed.out.accepted(3);
     wait 25ms;
     assert breaker.trips == 2 and breaker.halfOpenAtNs == 56000000 and store.puts == 4;
   }

@@ -13,7 +13,7 @@ package Policies {
   component def Sender {
     port output: Messages;
     operation emit() {
-      publish output.message(7);
+      send output.message(7);
     }
     schedule {
       on start emit();

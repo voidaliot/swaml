@@ -5,7 +5,7 @@ package Gateway {
   component def Sender {
     port output: Messages;
     operation emit() {
-      publish output.message(9);
+      send output.message(9);
     }
     schedule {
       on start emit();

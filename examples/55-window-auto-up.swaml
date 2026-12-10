@@ -66,7 +66,7 @@ package WindowAutoUp {
   associate door to 'Closes fast, then slowly into the seal', 'Stop works in both inner states', 'The parent timer covers both inner states';
   test 'Closes fast, then slowly into the seal' of lift {
     /** Fast until 300 ms, slow into the seal, stopped at the end stop at 350 ms. */
-    publish door.toSwitch.autoUp();
+    send door.toSwitch.autoUp();
     wait 100ms;
     assert lift.drive == Drive.fast;
     wait 199500us;
@@ -74,28 +74,28 @@ package WindowAutoUp {
     wait 1ms;
     assert lift.drive == Drive.slow;
     wait 19500us;
-    publish door.toEndStop.reached();
+    send door.toEndStop.reached();
     wait 1ms;
     assert lift.drive == Drive.stop and lift.closings == 1 and lift.timeouts == 0;
   }
   test 'Stop works in both inner states' of lift {
     /** A stop at 100 ms leaves fast, and a stop at 550 ms, during the second closing, leaves seal: one line on closing for both. */
-    publish door.toSwitch.autoUp();
+    send door.toSwitch.autoUp();
     wait 100ms;
-    publish door.toSwitch.stop();
+    send door.toSwitch.stop();
     wait 1ms;
     assert lift.drive == Drive.stop;
     wait 99ms;
-    publish door.toSwitch.autoUp();
+    send door.toSwitch.autoUp();
     wait 350ms;
     assert lift.drive == Drive.slow;
-    publish door.toSwitch.stop();
+    send door.toSwitch.stop();
     wait 1ms;
     assert lift.drive == Drive.stop and lift.closings == 2 and lift.timeouts == 0;
   }
   test 'The parent timer covers both inner states' of lift {
     /** The end stop never comes. seal is entered at 300 ms, but closing's timer counts from 0 ms: the motor stops at 400 ms, not 700 ms. */
-    publish door.toSwitch.autoUp();
+    send door.toSwitch.autoUp();
     wait 399500us;
     assert lift.drive == Drive.slow;
     wait 1ms;

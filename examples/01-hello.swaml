@@ -5,7 +5,7 @@ package Hello {
   component def Sender {
     port output: Messages;
     operation emit() {
-      publish output.message("Hello, SWAML");
+      send output.message("Hello, SWAML");
     }
     schedule {
       on start emit();

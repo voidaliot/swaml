@@ -418,7 +418,7 @@ test('ADD-R01 an addition keeps its part in place: adding an operation does not 
 test('ADD-S07 an addition may add ports and the instance may connect them; the single-owner rules apply to the combined part', async () => {
     const r = await valid(`package Ports {
   port def Tick { provides event tick(); }
-  component def Source { operation emit() { publish out.tick(); } schedule { on every 5ms emit(); } port out: Tick; }
+  component def Source { operation emit() { send out.tick(); } schedule { on every 5ms emit(); } port out: Tick; }
   component def Sink { attribute n: uint = 0; }
   component def Box { component src: Source; component sink: Sink; }
   component box: Box {

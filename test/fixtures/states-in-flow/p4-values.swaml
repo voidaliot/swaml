@@ -86,7 +86,7 @@ package Values {
     }
     operation run() {
       state watching {
-        if (over(record Reading { v = 0; })) { exit; }
+        if (over({ v = 0; })) { exit; }
       }
       left = true;
     }
@@ -184,9 +184,9 @@ package Values {
     assert ownBefore.ready and ownBefore.left;
   }
   test 'Helper read set, write by another activation' of heater {
-    publish bench.toHeater.temp(30);
+    send bench.toHeater.temp(30);
     wait 1ms;
-    publish bench.toHeater.temp(70);
+    send bench.toHeater.temp(70);
     wait 1ms;
     assert heater.trips == 1;
   }
@@ -208,21 +208,21 @@ package Values {
     assert not shadowed.left;
   }
   test 'Redefinition per occurrence' of base {
-    publish bench.toBase.b(10);
-    publish bench.toSpecial.a(10);
-    publish bench.toUsage.a(10);
+    send bench.toBase.b(10);
+    send bench.toSpecial.a(10);
+    send bench.toUsage.a(10);
     wait 1ms;
     assert base.trips == 0 and special.trips == 0 and usage.trips == 0;
-    publish bench.toBase.a(10);
-    publish bench.toSpecial.b(10);
-    publish bench.toUsage.b(10);
+    send bench.toBase.a(10);
+    send bench.toSpecial.b(10);
+    send bench.toUsage.b(10);
     wait 1ms;
     assert base.trips == 1 and special.trips == 1 and usage.trips == 1;
   }
   test 'Write while the look is suspended' of busy {
-    publish bench.toBusy.go();
+    send bench.toBusy.go();
     wait 2ms;
-    publish bench.toBusy.a(1);
+    send bench.toBusy.a(1);
     wait 10ms;
     assert busy.left;
   }

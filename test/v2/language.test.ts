@@ -27,7 +27,7 @@ for (const [name, source, code] of [
     ['zero duration', wrap('operation f() { wait 0ms; }'), 'SW2013'],
     ['unsafe duration', wrap('operation f() { wait 9007199254740991s; }'), 'SW2013'],
     ['nonbool condition', wrap('operation f() { while (1) { } }'), 'SW2002'],
-    ['loop bound type', wrap('operation f() { while (true, 1.0 times) { } }'), 'SW2002'],
+    ['loop bound type', wrap('operation f() { while (true, 1.0) { } }'), 'SW2002'],
     ['duplicate schedule', wrap('operation f() { } schedule { on start f(); on start f(); }'), 'SW2007'],
     ['two schedule blocks', wrap('operation f() { } schedule { on start f(); } schedule { on every 1s f(); }'), 'SW2007'],
     ['period deadline', wrap('operation f() { } schedule { on every 1ms f() deadline 2ms; }'), 'SW2007'],
@@ -48,7 +48,7 @@ for (const [name, source, code] of [
     ['zero multiplicity', 'package Test { component def C { } component Demo { component child: C[0]; } }', 'SW2003'],
     ['record cycle', 'package Test { datatype A { self: A; } }', 'SW2002'],
     ['void data', wrap('attribute x: void = 0;'), 'SW2002'],
-    ['missing record field', wrap('attribute x: R = record R { };', 'datatype R { x: int; }'), 'SW2002'],
+    ['missing record field', wrap('attribute x: R = { };', 'datatype R { x: int; }'), 'SW2002'],
     ['enum mismatch', wrap('attribute x: A = B.x;', 'enum A { x } enum B { x }'), 'SW2002'],
 ] as const)
     test(name, () => invalid(source, code));
@@ -56,15 +56,15 @@ for (const legacy of ['class def C { }', 'interface service P version "1.0" { }'
     test(`rejects retired syntax: ${legacy}`, () => invalid(`package Test { ${legacy} }`));
 for (const partial of ['package', 'package P { component', 'package P { component C { operation f( {', 'package P { port def X { provides operation f( ;', 'package P { component C { operation f() { try(; } }', 'package P { component C { schedule { on receive p.e( f(); } }'])
     test(`malformed recovery ${partial}`, async () => { const r = await parse(partial); assert.ok(r.errors.length); assert.ok(!r.errors.some(x => /exception/i.test(String(x.message)))); });
-test('nested operations, contextual names, copied arrays and both loops', () => valid(wrap(`attribute times: int = 0; operation work() { operation double(v: int) returns int { return v * 2; } var from: int = double(2); while (from < 9, 3 times) { from = from + 1; } until (from > 9, 4 times) { from = from + 1; } for (var i: int = 0; i < 2; i = i + 1) { times = times + i; } for (v: int in [1, 2]) { times = times + v; } } schedule { on start work(); }`)));
+test('nested operations, contextual names, copied arrays and both loops', () => valid(wrap(`attribute times: int = 0; operation work() { operation double(v: int) returns int { return v * 2; } var from: int = double(2); while (from < 9, 3) { from = from + 1; } until (from > 9, 4) { from = from + 1; } for (var i: int = 0; i < 2; i = i + 1) { times = times + i; } for (v: int in [1, 2]) { times = times + v; } } schedule { on start work(); }`)));
 test('operation usage keeps signature and whole-body replacement', () => valid('package Test { operation def Clamp(v: real) returns real { return v; } component Demo { operation narrow: Clamp { return 0.0; } operation f() { var x: real = narrow(1.0); } schedule { on start f(); } } }'));
 test('typed root body redefines state and adds behavior', () => valid('package Test { component def C { attribute n: int = 0; operation set() { n = 1; } } component Demo: C { redefines attribute n: int = 4; operation go() { set(); } schedule { on start go(); } } }'));
 test('pure library initializer and nominal value', () => valid('package Test { import Swaml::Math; enum Mode { off, active } component Demo { attribute v: int = floor(1.5); attribute m: Mode = Mode.active; } }'));
-test('import and qualified multi-segment package resolution', async () => { const r = await workspace(['package Shared::Values { datatype R { v: int; } }', 'package Test { import Shared::Values; component Demo { attribute r: R = record R { v = 3; }; } }']); assert.deepEqual(r.docs.flatMap(d => d.diagnostics?.filter(x => x.severity === 1) ?? []), []); });
-test('ambiguous imports rejected independent of document order', async () => { const r = await workspace(['package A { datatype R { } }', 'package B { datatype R { } }', 'package Test { import A; import B; component Demo { attribute x: R = record R { }; } }']); assert.ok(r.docs[2].diagnostics?.some(x => x.severity === 1)); });
+test('import and qualified multi-segment package resolution', async () => { const r = await workspace(['package Shared::Values { datatype R { v: int; } }', 'package Test { import Shared::Values; component Demo { attribute r: R = { v = 3; }; } }']); assert.deepEqual(r.docs.flatMap(d => d.diagnostics?.filter(x => x.severity === 1) ?? []), []); });
+test('ambiguous imports rejected independent of document order', async () => { const r = await workspace(['package A { datatype R { } }', 'package B { datatype R { } }', 'package Test { import A; import B; component Demo { attribute x: R = { }; } }']); assert.ok(r.docs[2].diagnostics?.some(x => x.severity === 1)); });
 test('views use stable occurrence union and exact operation kind', async () => { const r = await valid('package Test { import Swaml::Views; component def C { operation tick() { } } component Demo { component cells: C[2]; } view v: General { include Demo recursive where kind == "operation"; include Demo.cells[0].tick; } }'); const v = r.model.packages[0].elements.find(a.isView)!; assert.deepEqual(selectView(v, [r.model]).map(s => s.path), ['Test::Demo.cells[0].tick', 'Test::Demo.cells[1].tick']); });
 test('stale state read produces a structured warning', async () => { const r = await valid(wrap('attribute n: int = 1; operation f() { var before: int = n; wait 1ms; n = before + 1; } schedule { on start f(); }')); assert.ok(r.warnings.some(x => x.code === 'SW2011' && x.data.declaration)); });
 test('import ambiguity is resolved before filtering classifier categories', async () => {
-  await invalid('package A { datatype R { value: int; } } package B { port def R { provides event pulse(); } } package Test { import A; import B; component Demo { attribute value: R = record A::R { value = 1; }; } }');
-  await valid('package A { datatype R { value: int; } } package B { port def R { provides event pulse(); } } package Test { import A; import B; component Demo { attribute value: A::R = record A::R { value = 1; }; } }');
+  await invalid('package A { datatype R { value: int; } } package B { port def R { provides event pulse(); } } package Test { import A; import B; component Demo { attribute value: R = { value = 1; }; } }');
+  await valid('package A { datatype R { value: int; } } package B { port def R { provides event pulse(); } } package Test { import A; import B; component Demo { attribute value: A::R = { value = 1; }; } }');
 });

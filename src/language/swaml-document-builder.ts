@@ -65,6 +65,35 @@ const LEGACY_MACHINE = /(?<=[;{}]\s*)initial\s+(?:[A-Za-z_]\w*|'(?:[^'\\\n]|\\.)
 const codeOnly = (text: string) => text.replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '));
 /** Where text holds 2.2 state-machine syntax outside comments and strings, if anywhere. */
 export function legacyMachineSyntax(text: string): RegExpExecArray | null { return LEGACY_MACHINE.exec(codeOnly(text)); }
+const NAME = String.raw`(?:[A-Za-z_]\w*|'(?:[^'\\\n]|\\.)*')`;
+/**
+ * The 3.2 forms that 0.4 removes (KWR-D01), each with the word reported and what 0.4 writes instead. The pattern
+ * matches the form; the reported range is the removed word, which is the first word that the pattern captures.
+ */
+const REMOVED_FORMS: readonly { form: RemovedForm; pattern: RegExp; message: string }[] = [
+    { form: 'record', pattern: new RegExp(String.raw`\b(record)\s+${NAME}(?:\s*::\s*${NAME})*\s*\{`, 'dg'), message: 'record T { … } is 3.2 syntax: 0.4 writes a value in braces, { f = v; }, whose data type comes from its place.' },
+    { form: 'void', pattern: /\breturns\s+(void)\b/dg, message: 'returns void is 3.2 syntax: 0.4 leaves the result out, and an operation without returns has no result.' },
+    { form: 'publish', pattern: new RegExp(String.raw`(?<=[;{}]\s*)(publish)\s+${NAME}\s*\.`, 'dg'), message: 'publish is 3.2 syntax: 0.4 sends an event with send, as it sends an attribute value.' },
+    { form: 'call', pattern: new RegExp(String.raw`\bon\s+(call)\s+${NAME}\s*\.`, 'dg'), message: 'on call is 3.2 syntax: 0.4 writes on receive, which answers a request when the member is an operation.' },
+    { form: 'times', pattern: /\b(?:while|until)\s*\([^;{}]*,[^;{}]*?[\w')\]]\s+(times)\s*\)/dg, message: 'A limit with times is 3.2 syntax: 0.4 writes the limit alone, as in while (c, 5).' },
+    { form: 'idempotent', pattern: /\b(?:provides|requires)\s+(idempotent)\s+(?:attribute|event|operation)\b/dg, message: 'idempotent is 3.2 syntax: 0.4 has no idempotent operations, and a connection with delivery atLeastOnce may serve a request more than once.' },
+    { form: 'interruptible', pattern: /(?<=[;{}]\s*)(interruptible)\s*\{/dg, message: 'interruptible is 3.2 syntax: 0.4 cancels work with a state whose event line on receive leaves it.' }
+];
+/** A 3.2 form that 0.4 removes (KWR-D01). */
+export type RemovedForm = 'record' | 'void' | 'publish' | 'call' | 'times' | 'idempotent' | 'interruptible';
+/** The end of every removed-form message: what rewrites the source. */
+export const REMOVED_FORM_HINT = ' swaml migrate <file> rewrites it.';
+/**
+ * The 3.2 forms in text that 0.4 removes (KWR-D01), outside comments and strings, in text order: the form, the offset
+ * and length of its removed word, and the message without REMOVED_FORM_HINT.
+ */
+export function removedForms(text: string): { form: RemovedForm; offset: number; length: number; message: string }[] {
+    const code = codeOnly(text), found: { form: RemovedForm; offset: number; length: number; message: string }[] = [];
+    for (const { form, pattern, message } of REMOVED_FORMS)
+        for (const m of code.matchAll(pattern))
+            found.push({ form, offset: m.indices![1][0], length: m[1].length, message });
+    return found.sort((x, y) => x.offset - y.offset);
+}
 export const LEGACY_MACHINE_MESSAGE = 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.';
 /** The portable service supplies the same stable diagnostics to CLI and LSP hosts. */
 export class SwamlDocumentValidator extends DefaultDocumentValidator {
@@ -87,6 +116,18 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
         if (machine) {
             const start = document.textDocument.positionAt(machine.index), end = document.textDocument.positionAt(machine.index + machine[0].length);
             diagnostics = [{ severity: 1, range: { start, end }, message: LEGACY_MACHINE_MESSAGE, data: { code: 'parsing-error' }, source: 'swaml' } as Diagnostic, ...diagnostics.filter(d => d.data?.code !== 'parsing-error')];
+        }
+        // A 3.2 form that 0.4 removes (KWR-D01) is an error that names it, what 0.4 writes and swaml migrate. The forms
+        // other than returns void are syntax errors: when the parser reports any, one error per form replaces them. A
+        // returns void parses as a reference to a type named void: its error replaces the linking error there, and it
+        // is reported with the other forms when the parser reports errors.
+        const forms = removedForms(document.textDocument.getText()), parsing = document.parseResult.parserErrors.length > 0;
+        const at = (offset: number) => document.textDocument.positionAt(offset), covers = (d: Diagnostic, f: { offset: number; length: number }) => document.textDocument.offsetAt(d.range.start) <= f.offset && document.textDocument.offsetAt(d.range.end) >= f.offset + f.length;
+        const reported = forms.filter(f => parsing || f.form === 'void' && diagnostics.some(d => d.data?.code === 'linking-error' && covers(d, f)));
+        if (reported.length) {
+            const syntax = reported.some(f => f.form !== 'void');
+            diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic),
+                ...diagnostics.filter(d => d.message !== LEGACY_MACHINE_MESSAGE && !(syntax && d.data?.code === 'parsing-error') && !(d.data?.code === 'linking-error' && reported.some(f => f.form === 'void' && covers(d, f))))];
         }
         return diagnostics.map(d => {
             if (d.code !== undefined)

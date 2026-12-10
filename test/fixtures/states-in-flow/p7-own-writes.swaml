@@ -55,6 +55,7 @@ package OwnWrites {
       }
       state safeStop {
         on entry { safe = true; }
+        exit;
       }
     }
     schedule { on start run(); }
@@ -67,7 +68,7 @@ package OwnWrites {
     attribute published: uint = 0;
     operation run() {
       state s {
-        if (alarmOn) { published = published + 1; publish out.alarm(); }
+        if (alarmOn) { published = published + 1; send out.alarm(); }
         on receive in.raise() { alarmOn = true; }
         on receive in.stop() { exit; }
       }
@@ -132,11 +133,11 @@ package OwnWrites {
   connect (bench.toPeriodic, periodicCounter.in);
   associate bench to 'Counter leaves at the third x', 'Own timer write', 'Parent condition and inner line', 'Alarm acts once more, not forever', 'Statement writes cause no look', 'Periodic sees its write at the next release';
   test 'Counter leaves at the third x' of counter {
-    publish bench.toCounter.x();
+    send bench.toCounter.x();
     wait 1ms;
-    publish bench.toCounter.x();
+    send bench.toCounter.x();
     wait 1ms;
-    publish bench.toCounter.x();
+    send bench.toCounter.x();
     wait 1ms;
     assert counter.left and counter.counted == 3;
   }
@@ -145,31 +146,31 @@ package OwnWrites {
     assert ownTimer.left;
   }
   test 'Parent condition and inner line' of parentAlarm {
-    publish bench.toParent.fault();
+    send bench.toParent.fault();
     wait 1ms;
     assert parentAlarm.safe;
   }
   test 'Alarm acts once more, not forever' of alarm {
-    publish bench.toAlarm.raise();
+    send bench.toAlarm.raise();
     wait 1ms;
     assert alarm.published == 1;
-    publish bench.toAlarm.stop();
+    send bench.toAlarm.stop();
     wait 1ms;
     assert alarm.published == 2;
   }
   test 'Statement writes cause no look' of during {
-    publish bench.toDuring.x();
+    send bench.toDuring.x();
     wait 1ms;
-    publish bench.toDuring.x();
+    send bench.toDuring.x();
     wait 1ms;
     assert during.k == 3 and not during.left;
-    publish bench.toDuring.x();
+    send bench.toDuring.x();
     wait 1ms;
     assert during.left;
   }
   test 'Periodic sees its write at the next release' of periodicCounter {
     wait 25ms;
-    publish bench.toPeriodic.x();
+    send bench.toPeriodic.x();
     wait 30ms;
     assert periodicCounter.left;
   }

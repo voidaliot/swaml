@@ -131,7 +131,7 @@ test('WP2-S02 WP2-D01 the condition is bool and the branches have a common type 
     assert.equal(await typeOf('attribute b: byte = 1;', 'var v: real = if (c) 1.5 else b;'), 'real');
     assert.equal(await typeOf('', 'var v: string = if (c) "a" else "b";'), 'string');
     assert.equal(await typeOf('', 'var v: Color = if (c) Color.red else Color.green;'), 'Test::Color');
-    assert.equal(await typeOf('', 'var v: R = if (c) record R { n = 1; ok = true; } else record R { n = 2; ok = false; };'), 'Test::R');
+    assert.equal(await typeOf('', 'var v: R = if (c) { n = 1; ok = true; } else { n = 2; ok = false; };'), 'Test::R');
     assert.equal(await typeOf('', 'var v: int[2] = if (c) [1, 2] else [3, 4];'), 'int[2]');
     assert.equal(await typeOf('', 'var v: bool = if (c) t else false;'), 'bool');
     const rejected = async (expression: string, message: string) => assert.ok((await errors(wrap(`operation f(c: bool, i: int) { ${expression} } schedule { on start f(true, 1); }`))).some(([code, m]) => code === 'SW2002' && m === message), `${expression}: ${message}`);
@@ -139,7 +139,8 @@ test('WP2-S02 WP2-D01 the condition is bool and the branches have a common type 
     await rejected('var v: int = if ("yes") 1 else 2;', 'Condition must be bool, found string.');
     await rejected('var v: int = if (c) 1 else true;', 'Conditional branches have no common type: int and bool.');
     await rejected('var v: int = if (c) 1 else "1";', 'Conditional branches have no common type: int and string.');
-    await rejected('var v: R = if (c) record R { n = 1; ok = true; } else record Q { n = 1; ok = true; };', 'Conditional branches have no common type: Test::R and Test::Q.');
+    // 0.4: a value in braces in a branch has the type of the place (KWR-S02); a typed value of another type has none in common.
+    await rejected('var w: Q = { n = 1; ok = true; }; var v: R = if (c) { n = 1; ok = true; } else w;', 'Conditional branches have no common type: Test::R and Test::Q.');
     await rejected('var v: Color = if (c) Color.red else 1;', 'Conditional branches have no common type: Test::Color and int.');
     // Arrays must be identical types: no element widening and no extent change.
     await rejected('var v: real[2] = if (c) [1, 2] else [1.5, 2.5];', 'Conditional branches have no common type: int[2] and real[2].');
@@ -169,11 +170,11 @@ test('WP2-S04 WP2-D02 a suspending call cannot appear anywhere in a conditional;
     const source = (statement: string) => `package Test {
   port def Api { provides operation get() returns int; }
   datatype R { n: int; ok: bool; }
-  component def Server { port api: Api; operation get() returns int { return 3; } schedule { on call api.get() get(); } }
+  component def Server { port api: Api; operation get() returns int { return 3; } schedule { on receive api.get() get(); } }
   component def Client {
     reversed port api: Api;
     attribute x: int = 0;
-    attribute r: R = record R { n = 0; ok = false; };
+    attribute r: R = { n = 0; ok = false; };
     operation waits() returns int { wait 1ms; return 1; }
     operation f(c: bool) { ${statement} }
     schedule { on start f(true); }
@@ -181,7 +182,7 @@ test('WP2-S04 WP2-D02 a suspending call cannot appear anywhere in a conditional;
   component Demo { component client: Client; component server: Server; connect (client.api, server.api); }
 }`;
     const message = 'A suspending call cannot appear in a conditional expression.';
-    for (const statement of ['x = if (c) api.get() else 0;', 'x = if (c) 0 else waits();', 'x = if (api.get() > 0) 1 else 0;', 'x = if (c) try(api.get(), 0) else 1;', 'r = if (c) record R { n = api.get(); ok = true; } else r;', 'x = if (c) 1 + (if (c) waits() else 0) else 2;', 'var v: int = if (c) api.get() else 0;']) {
+    for (const statement of ['x = if (c) api.get() else 0;', 'x = if (c) 0 else waits();', 'x = if (api.get() > 0) 1 else 0;', 'x = if (c) try(api.get(), 0) else 1;', 'r = if (c) { n = api.get(); ok = true; } else r;', 'x = if (c) 1 + (if (c) waits() else 0) else 2;', 'var v: int = if (c) api.get() else 0;']) {
         const found = await errors(source(statement));
         assert.ok(found.some(([code, m]) => code === 'SW2006' && m === message), `${statement}: ${JSON.stringify(found)}`);
         assert.ok(!found.some(([, m]) => String(m).startsWith('Suspending calls must be standalone')), `${statement}: the 3.0 message replaces the 2.2 one inside a conditional`);
@@ -238,7 +239,7 @@ test('WP2-R01 a failing unselected branch never runs; a failing selected branch 
 test('WP2-R01 a conditional in a test script, a guard and a send argument runs its selected branch', async () => {
     const source = `package Test {
   port def P { provides event level(v: int); }
-  component def Sender { port p: P; attribute n: int = 0; operation run() { n = 3; publish p.level(if (n > 2) n * 10 else 0); } schedule { on start run(); } }
+  component def Sender { port p: P; attribute n: int = 0; operation run() { n = 3; send p.level(if (n > 2) n * 10 else 0); } schedule { on start run(); } }
   component def Receiver {
     reversed port p: P;
     attribute got: int = 0;
@@ -275,12 +276,12 @@ test('WP2-S04 SW2011 tracks attributes read by a conditional before a suspension
 });
 
 test('WP2-S02 places and selector reads take conditionals as index expressions; member access needs a value path', async () => {
-    const r = await valid(wrap(`attribute rs: R[2] = [record R { n = 1; ok = false; }, record R { n = 2; ok = true; }]; attribute x: int = 0;
+    const r = await valid(wrap(`attribute rs: R[2] = [{ n = 1; ok = false; }, { n = 2; ok = true; }]; attribute x: int = 0;
       operation f(c: bool) { rs[if (c) 0 else 1].n = 5; x = rs[if (c) 1 else 0].n + (if (rs[0].ok) 1 else 0); }
       schedule { on start f(true); }`));
     assert.deepEqual(simulate([r.model], 'Test::Demo', { untilNs: 1000 }).stores.Demo, { rs: [{ n: 5, ok: false }, { n: 2, ok: true }], x: 2 });
     // (if (c) r1 else r2).f is not a value path: selectors follow a path and its first index only (WP1-G02).
-    assert.ok((await syntax(wrap('attribute x: int = 0; attribute r1: R = record R { n = 1; ok = true; }; operation f(c: bool) { x = (if (c) r1 else r1).n; }'))).length > 0);
+    assert.ok((await syntax(wrap('attribute x: int = 0; attribute r1: R = { n = 1; ok = true; }; operation f(c: bool) { x = (if (c) r1 else r1).n; }'))).length > 0);
 });
 
 // ---------------------------------------------------------------- conditional: recovery
@@ -362,7 +363,7 @@ const everyPosition = `package view::state {
   }
   component def Session {
     attribute state: Mode = Mode.state;
-    attribute view: Fields = record Fields { view = 1; state = Mode.out; in = true; out = 0.5; };
+    attribute view: Fields = { view = 1; state = Mode.out; in = true; out = 0.5; };
     attribute in: int[3] = [1, 2, 3];
     attribute sum: int = 0;
     port gate: Gate;
@@ -374,7 +375,7 @@ const everyPosition = `package view::state {
       twice(total(in), out);
       state = if (in[0] > 0) Mode.in else Mode.out;
       view.view = out;
-      publish gate.view(out, state);
+      send gate.view(out, state);
     }
     operation machine() {
       state state {
@@ -393,7 +394,7 @@ const everyPosition = `package view::state {
     operation out(in: int) returns int { return in + 1; }
     operation take(in: int, out: Mode) { state = out; got = in; }
     operation report() { send gate.in(7); }
-    schedule { on receive gate.view(in, out) take(in, out); on call gate.out(in) out(in); on start report(); }
+    schedule { on receive gate.view(in, out) take(in, out); on receive gate.out(in) out(in); on start report(); }
   }
   component in {
     component state: Session;
@@ -500,7 +501,7 @@ const positions = [
     (w: string) => `operation f() { for (${w}: int in ${w}) { }`,
     (w: string) => `operation f() { for (${w}: int in`,
     (w: string) => `operation f() { for (x: int in ${w}`,
-    (w: string) => `operation f() { publish ${w}.`,
+    (w: string) => `operation f() { send ${w}.`,
     (w: string) => `operation f() { send p.${w}(`,
     (w: string) => `operation f() { state ${w} {`,
     (w: string) => `operation f() { state s { to ${w}`,
@@ -576,8 +577,8 @@ const cases = (links: string) => `package Shop {
   component store: Store;
   connect (alice.till, register.a);
   connect (bob.till, register.b);
-  use case Pay of register { publish alice.till.paid(1); publish bob.till.paid(2); wait 1ms; }
-  test Totals of register { publish bob.till.paid(5); wait 1ms; assert register.total == 5 and store.kept == 3; }
+  use case Pay of register { send alice.till.paid(1); send bob.till.paid(2); wait 1ms; }
+  test Totals of register { send bob.till.paid(5); wait 1ms; assert register.total == 5 and store.kept == 3; }
   ${links}
 }`;
 test('WP2-G03 WP2-S06 an association list associates every listed occurrence with every listed case', async () => {
@@ -739,7 +740,7 @@ test('WP2-M01 diagnostics on 2.2 sources keep the 2.2 quoting of view, state, in
   component 'in': Env;
   connect ('in'.p, sys.p);
   use case 'state' of sys {
-    publish 'in'.p.e(1);
+    send 'in'.p.e(1);
   }
 }`);
     assert.ok(hint.some(([, m]) => m === "in takes part in state only when associated: write associate 'in' to 'state'; in package Test."), JSON.stringify(hint));

@@ -11,7 +11,7 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     control: `control() {
   var wanted: bool = false;
   state powered {
-    on receive status.query() { publish status.report(locked, pulses); }
+    on receive status.query() { send status.report(locked, pulses); }
     on receive requests.request(lock) { wanted = lock; }
     on receive power.off() { exit; }
     state unlocked {
@@ -35,11 +35,11 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
   }
   reportShutdown();
 }` },
-    q: [['Q1 lock 0, lock 100', 'publish requests.request(true); wait 100ms; publish requests.request(true);', 1e9],
-      ['Q2 lock 0, unlock 100', 'publish requests.request(true); wait 100ms; publish requests.request(false);', 1e9],
-      ['Q3 lock 0, query 100', 'publish requests.request(true); wait 100ms; publish status.query();', 1e9],
-      ['Q4 lock 0, unlock 100, off 300', 'publish requests.request(true); wait 100ms; publish requests.request(false); wait 200ms; publish power.off();', 1e9],
-      ['Q5 off, then lock', 'publish power.off(); wait 10ms; publish requests.request(true); publish status.query();', 1e9]] },
+    q: [['Q1 lock 0, lock 100', 'send requests.request(true); wait 100ms; send requests.request(true);', 1e9],
+      ['Q2 lock 0, unlock 100', 'send requests.request(true); wait 100ms; send requests.request(false);', 1e9],
+      ['Q3 lock 0, query 100', 'send requests.request(true); wait 100ms; send status.query();', 1e9],
+      ['Q4 lock 0, unlock 100, off 300', 'send requests.request(true); wait 100ms; send requests.request(false); wait 200ms; send power.off();', 1e9],
+      ['Q5 off, then lock', 'send power.off(); wait 10ms; send requests.request(true); send status.query();', 1e9]] },
   2: { s: { pkg: 'TrafficSample', types: '  enum Light { red, yellow, green }', entry: 'cycle',
     ports: { ped: ['requires event button()'], lamps: ['provides attribute set: Light'], walkSign: ['provides attribute set: bool'] },
     control: `cycle() {
@@ -74,11 +74,11 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     }
   }
 }` },
-    q: [['Q1 press at 3s', 'wait 3s; publish ped.button();', 40e9],
-      ['Q2 press at 20s', 'wait 20s; publish ped.button();', 50e9],
+    q: [['Q1 press at 3s', 'wait 3s; send ped.button();', 40e9],
+      ['Q2 press at 20s', 'wait 20s; send ped.button();', 50e9],
       ['Q3 no press', '', 140e9],
-      ['Q4 press at 3s and during walk (25s)', 'wait 3s; publish ped.button(); wait 22s; publish ped.button();', 100e9],
-      ['Q5 no press in green, press during yellow (61s)', 'wait 61s; publish ped.button();', 140e9]] },
+      ['Q4 press at 3s and during walk (25s)', 'wait 3s; send ped.button(); wait 22s; send ped.button();', 100e9],
+      ['Q5 no press in green, press during yellow (61s)', 'wait 61s; send ped.button();', 140e9]] },
   3: { s: { pkg: 'ModesFlat', ...modes, ports: Object.fromEntries(Object.entries(modes.ports).filter(([k]) => k !== 'ecu')), entry: 'modes',
     control: `modes() {
   while (true) {
@@ -106,11 +106,11 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     }
   }
 }` },
-    q: [['Q1 go while off, then ignitionOn', 'publish cmd.go(); wait 10ms; publish key.ignitionOn();', 1e9],
-      ['Q2 running; halt and ignitionOff at one instant', 'publish key.ignitionOn(); wait 10ms; publish cmd.go(); wait 10ms; publish cmd.halt(); publish key.ignitionOff();', 1e9],
-      ['Q3 running; diag.enter, then diag.leave', 'publish key.ignitionOn(); wait 10ms; publish cmd.go(); wait 10ms; publish diag.enter(); wait 10ms; publish diag.leave();', 1e9],
-      ['Q4 standby; diag.leave', 'publish key.ignitionOn(); wait 10ms; publish diag.leave();', 1e9],
-      ['Q5 ends? (long run with every input)', 'publish key.ignitionOn(); wait 10ms; publish cmd.go(); wait 10ms; publish key.ignitionOff(); wait 10ms; publish key.ignitionOn(); wait 10ms; publish diag.enter(); wait 10ms; publish key.ignitionOff();', 2e9]] },
+    q: [['Q1 go while off, then ignitionOn', 'send cmd.go(); wait 10ms; send key.ignitionOn();', 1e9],
+      ['Q2 running; halt and ignitionOff at one instant', 'send key.ignitionOn(); wait 10ms; send cmd.go(); wait 10ms; send cmd.halt(); send key.ignitionOff();', 1e9],
+      ['Q3 running; diag.enter, then diag.leave', 'send key.ignitionOn(); wait 10ms; send cmd.go(); wait 10ms; send diag.enter(); wait 10ms; send diag.leave();', 1e9],
+      ['Q4 standby; diag.leave', 'send key.ignitionOn(); wait 10ms; send diag.leave();', 1e9],
+      ['Q5 ends? (long run with every input)', 'send key.ignitionOn(); wait 10ms; send cmd.go(); wait 10ms; send key.ignitionOff(); wait 10ms; send key.ignitionOn(); wait 10ms; send diag.enter(); wait 10ms; send key.ignitionOff();', 2e9]] },
   4: { s: { pkg: 'ConnSample', entry: 'manage',
     ports: { link: ['provides event hello(n: uint)', 'requires event ack(id: uint)', 'requires event down()'], status: ['provides event connected(up: bool)'] },
     control: `manage() {
@@ -120,7 +120,7 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     var up: bool = false;
     while (attempt < 5 and not up) {
       attempt = attempt + 1;
-      publish link.hello(attempt);
+      send link.hello(attempt);
       state awaiting {
         on receive link.ack(id) { if (id == attempt) { up = true; exit; } }
         after (backoffMs * 1ms) {
@@ -131,8 +131,8 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     }
     if (up) {
       state connected {
-        on entry { publish status.connected(true); }
-        on exit { publish status.connected(false); }
+        on entry { send status.connected(true); }
+        on exit { send status.connected(false); }
         on receive link.down() { exit; }
       }
     } else {
@@ -143,10 +143,10 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
   }
 }` },
     q: [['Q1 no answer', '', 31e9],
-      ['Q2 late ack(1) at 12ms', 'wait 12ms; publish link.ack(1);', 100e6],
-      ['Q3 ack(2) at 30ms', 'wait 30ms; publish link.ack(2);', 100e6],
-      ['Q4 ack(1) at 5ms, down at 50ms', 'wait 5ms; publish link.ack(1); wait 45ms; publish link.down();', 70e6],
-      ['Q5 ack during cooldown (1s)', 'wait 1s; publish link.ack(1);', 2e9]] },
+      ['Q2 late ack(1) at 12ms', 'wait 12ms; send link.ack(1);', 100e6],
+      ['Q3 ack(2) at 30ms', 'wait 30ms; send link.ack(2);', 100e6],
+      ['Q4 ack(1) at 5ms, down at 50ms', 'wait 5ms; send link.ack(1); wait 45ms; send link.down();', 70e6],
+      ['Q5 ack during cooldown (1s)', 'wait 1s; send link.ack(1);', 2e9]] },
   5: { s: { pkg: 'DebounceSample', entry: 'debounce',
     ports: { sw: ['requires event level(v: bool)'], out: ['provides event pressed()', 'provides event released()'] },
     control: `debounce() {
@@ -156,22 +156,22 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     }
     state risingCheck {
       on receive sw.level(v) { if (not v) to low; }
-      after 20ms { publish out.pressed(); exit; }
+      after 20ms { send out.pressed(); exit; }
     }
     state high {
       on receive sw.level(v) { if (not v) exit; }
     }
     state fallingCheck {
       on receive sw.level(v) { if (v) to high; }
-      after 20ms { publish out.released(); exit; }
+      after 20ms { send out.released(); exit; }
     }
   }
 }` },
-    q: [['Q1 true 0, false 5, true 8', 'publish sw.level(true); wait 5ms; publish sw.level(false); wait 3ms; publish sw.level(true);', 100e6],
-      ['Q2 true 0, true 10', 'publish sw.level(true); wait 10ms; publish sw.level(true);', 100e6],
-      ['Q3 true 0, false 20', 'publish sw.level(true); wait 20ms; publish sw.level(false);', 100e6],
-      ['Q4 false in low', 'publish sw.level(false);', 100e6],
-      ['Q5 pressed; false 100, true 105, false 110', 'publish sw.level(true); wait 100ms; publish sw.level(false); wait 5ms; publish sw.level(true); wait 5ms; publish sw.level(false);', 300e6]] },
+    q: [['Q1 true 0, false 5, true 8', 'send sw.level(true); wait 5ms; send sw.level(false); wait 3ms; send sw.level(true);', 100e6],
+      ['Q2 true 0, true 10', 'send sw.level(true); wait 10ms; send sw.level(true);', 100e6],
+      ['Q3 true 0, false 20', 'send sw.level(true); wait 20ms; send sw.level(false);', 100e6],
+      ['Q4 false in low', 'send sw.level(false);', 100e6],
+      ['Q5 pressed; false 100, true 105, false 110', 'send sw.level(true); wait 100ms; send sw.level(false); wait 5ms; send sw.level(true); wait 5ms; send sw.level(false);', 300e6]] },
   6: { s: { pkg: 'OwnerSample', types: '  enum Lamp { waiting, go, retry }', entry: 'run', attributes: 'attribute processed: uint = 0; attribute reported: uint = 0;',
     ops: 'operation process() { processed = processed + 1; } operation report() { reported = reported + 1; }',
     ports: { cmd: ['requires event go(v: bool)', 'requires event retry()'], lamp: ['provides attribute set: Lamp'] },
@@ -198,11 +198,11 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
     exit;
   }
 }` },
-    q: [['Q1 go(false)', 'publish cmd.go(false);', 100e6],
-      ['Q2 retry 5ms, go(false) 10ms', 'wait 5ms; publish cmd.retry(); wait 5ms; publish cmd.go(false);', 100e6],
-      ['Q3 go(true) 0, go 5ms', 'publish cmd.go(true); wait 5ms; publish cmd.go(true);', 100e6],
-      ['Q4 go(true) 0: when process()', 'publish cmd.go(true);', 100e6],
-      ['Q5 after state4: go again', 'publish cmd.go(true); wait 50ms; publish cmd.go(true); publish cmd.retry();', 100e6]] },
+    q: [['Q1 go(false)', 'send cmd.go(false);', 100e6],
+      ['Q2 retry 5ms, go(false) 10ms', 'wait 5ms; send cmd.retry(); wait 5ms; send cmd.go(false);', 100e6],
+      ['Q3 go(true) 0, go 5ms', 'send cmd.go(true); wait 5ms; send cmd.go(true);', 100e6],
+      ['Q4 go(true) 0: when process()', 'send cmd.go(true);', 100e6],
+      ['Q5 after state4: go again', 'send cmd.go(true); wait 50ms; send cmd.go(true); send cmd.retry();', 100e6]] },
   7: { s: { pkg: 'ModesParent', ...modes, entry: 'modes',
     control: `modes() {
   state system {
@@ -232,10 +232,10 @@ export const readingSamples: Record<string, { s: Sample; q: Question[] }> = {
   }
   send status.mode(Mode.off);
 }` },
-    q: [['Q1 running; ecu.shutdown', 'publish key.ignitionOn(); wait 10ms; publish cmd.go(); wait 10ms; publish ecu.shutdown(); wait 10ms; publish key.ignitionOn();', 1e9],
-      ['Q2 diagnostic; ignitionOff', 'publish key.ignitionOn(); wait 10ms; publish diag.enter(); wait 10ms; publish key.ignitionOff();', 1e9],
-      ['Q3 standby; cmd.halt', 'publish key.ignitionOn(); wait 10ms; publish cmd.halt();', 1e9],
-      ['Q4 running; halt, go, ignitionOff at one instant', 'publish key.ignitionOn(); wait 10ms; publish cmd.go(); wait 10ms; publish cmd.halt(); publish cmd.go(); publish key.ignitionOff();', 1e9],
-      ['Q4b running; same three queued while the machine is busy (delivered at one instant before it waits)', 'publish key.ignitionOn(); publish cmd.go(); wait 10ms; publish cmd.halt(); publish cmd.go(); publish key.ignitionOff(); publish ecu.shutdown();', 1e9],
-      ['Q5 shutdown from off', 'publish ecu.shutdown();', 1e9]] },
+    q: [['Q1 running; ecu.shutdown', 'send key.ignitionOn(); wait 10ms; send cmd.go(); wait 10ms; send ecu.shutdown(); wait 10ms; send key.ignitionOn();', 1e9],
+      ['Q2 diagnostic; ignitionOff', 'send key.ignitionOn(); wait 10ms; send diag.enter(); wait 10ms; send key.ignitionOff();', 1e9],
+      ['Q3 standby; cmd.halt', 'send key.ignitionOn(); wait 10ms; send cmd.halt();', 1e9],
+      ['Q4 running; halt, go, ignitionOff at one instant', 'send key.ignitionOn(); wait 10ms; send cmd.go(); wait 10ms; send cmd.halt(); send cmd.go(); send key.ignitionOff();', 1e9],
+      ['Q4b running; same three queued while the machine is busy (delivered at one instant before it waits)', 'send key.ignitionOn(); send cmd.go(); wait 10ms; send cmd.halt(); send cmd.go(); send key.ignitionOff(); send ecu.shutdown();', 1e9],
+      ['Q5 shutdown from off', 'send ecu.shutdown();', 1e9]] },
 };

@@ -68,21 +68,20 @@ test('PAR-G01 the formatter keeps the blocks of a parallel on one line each: } {
 
 // ---------------------------------------------------------------- static rules (PAR-S01 to PAR-S07)
 
-test('PAR-S01 PAR-D01 parallel stands in the flow or directly in a state\'s braces; never in on entry, on exit, an event line, a receive, an interrupt region, a statement of a state or a case script', async () => {
-    const where = 'parallel stands in the flow or directly in a state\'s braces, never in on entry, on exit, an event line, a receive, an interrupt region or a statement of a state (PAR-S01).';
+test('PAR-S01 PAR-D01 parallel stands in the flow or directly in a state\'s braces; never in on entry, on exit, an event line, a receive, a statement of a state or a case script', async () => {
+    const where = 'parallel stands in the flow or directly in a state\'s braces, never in on entry, on exit, an event line, a receive or a statement of a state (PAR-S01).';
     for (const control of [
         'run() { state s { on entry { parallel { x = 1; } { y = 1; } } on receive p.n() exit; } }',
         'run() { state s { on exit { parallel { x = 1; } { y = 1; } } on receive p.n() exit; } }',
         'run() { state s { on receive p.n() { parallel { x = 1; } { y = 1; } } on receive p.k() exit; } }',
         'run() { state s { if (x > 0) { parallel { x = 1; } { y = 1; } } on receive p.n() exit; } }',
         'run() { on receive p.n() { parallel { x = 1; } { y = 1; } } }',
-        'run() { interruptible { parallel { x = 1; } { y = 1; } } on receive p.n() { } }',
     ])
         assert.ok((await errorsOf(control)).includes(where), control);
     // In the flow: the body, blocks of the flow, loops and parts.
     for (const control of ['run() { if (x > 0) { parallel { x = 1; } { y = 1; } } }', 'run() { while (x < 2) { parallel { x = x + 1; } { y = 1; } } }', 'run() { parallel { parallel { x = 1; } { y = 1; } } { z = 1; } }'])
         assert.deepEqual(await errorsOf(control), [], control);
-    const scripted = `package Par { port def P { provides event n(); } component def C { port p: P; operation e() { publish p.n(); } schedule { on start e(); } } component c: C; test t of c { parallel { wait 1ms; } { wait 2ms; } } }`;
+    const scripted = `package Par { port def P { provides event n(); } component def C { port p: P; operation e() { send p.n(); } schedule { on start e(); } } component c: C; test t of c { parallel { wait 1ms; } { wait 2ms; } } }`;
     assert.ok((await parse(scripted)).errors.some(e => e.message === 'Case scripts contain no parallel; a case drives its subject one step after the other (PAR-S01).'));
 });
 
@@ -105,10 +104,6 @@ test('PAR-S04 PAR-D04 a periodic machine contains no parallel; a plain periodic 
     assert.ok((await parse(periodic)).errors.some(e => e.message === 'run contains states and is released on every; a periodic machine contains no parallel, so release it on start (PAR-S04).'));
     const plain = sampleModel(machine('run() { parallel { x = x + 1; } { y = y + 1; } }'), '').replace('on start run();', 'on every 10ms run();');
     assert.deepEqual((await parse(plain)).errors.map(e => e.message), []);
-});
-
-test('PAR-S05 PAR-D05 a part contains no interrupt region', async () => {
-    assert.ok((await errorsOf('run() { parallel { interruptible { x = 1; } on receive p.n() { } } { y = 1; } }')).includes('An interrupt region does not stand in a part of a parallel; cancel the work with a state and an event line instead (PAR-S05).'));
 });
 
 test('PAR-S06 PAR-D06 a local of one part is not visible in another; parts read the locals around them but share only attributes', async () => {
@@ -175,7 +170,7 @@ test('PAR-R02 a parallel in a state\'s braces forks once, on the arrival look; t
   }
   state done { on entry { y = 1; } }
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k(); wait 1ms; publish p.n();');
+    const { store, trace } = await drive(machine(control), 'send p.n(); wait 1ms; send p.k(); wait 1ms; send p.n();');
     assert.deepEqual([store.x, store.y], [3, 1]);
     assert.equal(of(trace, 'fork').length, 1, 'forked once');
     assert.ok((store.z as number) >= 4, 'the state looked again after each write of a part');
@@ -191,7 +186,7 @@ test('PAR-R04 in a state, when every part has ended the state is left as by exit
   }
   state t { on entry { y = 1; } on receive p.m(v) exit; }
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.n(); wait 2ms; publish p.k(); wait 2ms; publish p.m(1);');
+    const { store, trace } = await drive(machine(control), 'send p.n(); wait 2ms; send p.k(); wait 2ms; send p.m(1);');
     assert.deepEqual([store.x, store.y], [9, 1]);
     const join = of(trace, 'join')[0];
     assert.deepEqual([join.reason, join.timeNs], ['end', 2e6], 'joined when the second part ended');
@@ -211,13 +206,13 @@ test('PAR-R05 a jump out of a part ends every part at once: the leaving part, th
   }
   state t { on entry { y = y + 1; } on receive p.k() exit; }
 }`;
-    const jump = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k();');
+    const jump = await drive(machine(control), 'send p.n(); wait 1ms; send p.k();');
     assert.deepEqual([jump.store.x, jump.store.y], [3219, 1]);
     const ends = of(jump.trace, 'partEnd').map(o => o.reason);
     assert.deepEqual(ends, ['leave', 'halted']);
     assert.deepEqual(of(jump.trace, 'join').map(o => o.reason), ['leave']);
     // A line of the state that holds the parts leaves it: every part ends, in block order, innermost first, then the state.
-    const line = await drive(machine(control), 'publish p.m(1);');
+    const line = await drive(machine(control), 'send p.m(1);');
     assert.deepEqual([line.store.x, line.store.y], [2139, 1]);
     assert.deepEqual(of(line.trace, 'partEnd').map(o => o.reason), ['halted', 'halted']);
     assert.deepEqual(of(line.trace, 'join').map(o => o.reason), ['left']);
@@ -244,7 +239,7 @@ test('PAR-R06 a failure in a part fails the activation; the other parts end wher
     parallel { state a { on exit { z = 1; } on receive p.n() exit; } } { state b { on receive p.k() { fail "boom"; } } }
   }
 }`;
-    const inState = await drive(machine(control), 'publish p.k();');
+    const inState = await drive(machine(control), 'send p.k();');
     assert.deepEqual([inState.store.y, inState.store.z], [0, 0]);
     assert.deepEqual(of(inState.trace, 'partEnd').map(o => o.reason), ['failure', 'halted']);
     assert.equal(inState.r.machines['c.run'].live, false);
@@ -262,7 +257,7 @@ test('PAR-R07 two parts waiting with a line for one message both get it: one del
     }
   }
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.n(); publish p.m(5); publish p.k();');
+    const { store, trace } = await drive(machine(control), 'send p.n(); send p.m(5); send p.k();');
     assert.deepEqual([store.x, store.y, store.z], [6, 1, 1]);
     const n = trace.find(o => o.kind === 'publish' && o.subject === 'd.p.n');
     assert.equal(trace.filter(o => o.kind === 'deliver' && o.source === n?.source).length, 1, 'one delivery of n');
@@ -270,9 +265,9 @@ test('PAR-R07 two parts waiting with a line for one message both get it: one del
 });
 
 test('PAR-R07 a message that no part names is dropped while every part waits, and stays queued while a part is busy', async () => {
-    const busy = await drive(machine('run() { parallel { wait 5ms; state a { on receive p.m(v) { x = v; exit; } } } { state b { on receive p.n() exit; } } y = 1; }'), 'wait 1ms; publish p.m(7); wait 10ms; publish p.n();');
+    const busy = await drive(machine('run() { parallel { wait 5ms; state a { on receive p.m(v) { x = v; exit; } } } { state b { on receive p.n() exit; } } y = 1; }'), 'wait 1ms; send p.m(7); wait 10ms; send p.n();');
     assert.deepEqual([busy.store.x, busy.store.y], [7, 1], 'kept for the state the busy part reached');
-    const waiting = await drive(machine('run() { parallel { state a0 { after 5ms exit; } state a { on receive p.m(v) { x = v; exit; } } } { state b { on receive p.n() exit; } } y = 1; }'), 'wait 1ms; publish p.m(7); wait 10ms; publish p.n(); wait 1ms; publish p.m(9);');
+    const waiting = await drive(machine('run() { parallel { state a0 { after 5ms exit; } state a { on receive p.m(v) { x = v; exit; } } } { state b { on receive p.n() exit; } } y = 1; }'), 'wait 1ms; send p.m(7); wait 10ms; send p.n(); wait 1ms; send p.m(9);');
     assert.deepEqual([waiting.store.x, waiting.store.y], [9, 1], 'the first m was dropped');
     assert.equal(waiting.trace.filter(o => o.kind === 'discardInput' && o.reason === 'inactiveOwner' && o.timeNs === 1e6).length, 1);
 });
@@ -288,7 +283,7 @@ test('PAR-R07 a message presented to several flows that no line looked at stays 
     state b2 { on receive p.n() { z = z + 1; exit; } }
   }
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.n();');
+    const { store, trace } = await drive(machine(control), 'send p.n();');
     assert.deepEqual([store.x, store.z], [1, 1], 'n reached the second state of each part');
     assert.equal(trace.filter(o => o.kind === 'deliver' && String(o.source).startsWith('Par::Driver')).length, 1);
 });
@@ -303,7 +298,7 @@ test('PAR-R08 a write of one part wakes a sibling that waits in a state reading 
   }
   z = 1;
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.n();');
+    const { store, trace } = await drive(machine(control), 'send p.n();');
     assert.deepEqual([store.y, store.z], [1, 1]);
     assert.ok(of(trace, 'wake').some(o => o.cause === 'write' && /\.\d+$/u.test(o.writer)));
 });
@@ -322,7 +317,7 @@ test('PAR-R02 PAR-T04 while parts run, the machines result names the state of ea
   }
   state done { on entry { y = 1; } }
 }`;
-    const p = await parseSample(sampleModel(machine(control), 'wait 1ms; publish p.m(1);'));
+    const p = await parseSample(sampleModel(machine(control), 'wait 1ms; send p.m(1);'));
     assert.deepEqual(p.errors.map(e => e.message), []);
     const early = simulate([p.model], 'Par', { untilNs: 5e5 });
     const parts = early.machines['c.run'].parts!;
@@ -362,7 +357,7 @@ test('PAR-R06 a failure of the state that holds the parts ends them where they a
     parallel { state a { after 5ms { y = 1; } } } { state b { on receive p.n() exit; } }
   }
 }`;
-    const { store, trace, r } = await drive(machine(control), 'publish p.k(); wait 10ms; publish p.n();', 2e7);
+    const { store, trace, r } = await drive(machine(control), 'send p.k(); wait 10ms; send p.n();', 2e7);
     assert.equal(store.y, 0, 'the halted part\'s timer never ran');
     assert.deepEqual(of(trace, 'partEnd').map(o => o.reason), ['halted', 'halted']);
     assert.equal(of(trace, 'failure').find(o => o.subject === 'c.run')?.reason, 'Failure');
@@ -407,7 +402,7 @@ test('review 1: a parallel in an operation called from a look keeps the state\'s
     }
   }
 }`;
-    const { store, trace } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'publish p.n(); wait 1ms; publish p.k(); wait 1ms; publish p.n(); wait 1ms; publish p.n();');
+    const { store, trace } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'send p.n(); wait 1ms; send p.k(); wait 1ms; send p.n(); wait 1ms; send p.n();');
     assert.deepEqual([store.x, store.y, store.z], [3, 3, 11]);
     assert.equal(trace.filter(o => o.kind === 'discardInput').length, 0);
 });
@@ -423,7 +418,7 @@ test('review 2: writes of a parallel that a state\'s own statement runs are its 
     }
   }
 }`;
-    const { store, r } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'wait 3ms; publish p.n();');
+    const { store, r } = await drive(machine(control, { ops: 'operation helper() { parallel { z = z + 1; } { z = z + 10; } }' }), 'wait 3ms; send p.n();');
     assert.notEqual(r.status, 'violation');
     assert.deepEqual([store.x, store.z], [1, 11]);
 });
@@ -439,7 +434,7 @@ test('review 3: a part starts with a copy of the locals around the parallel; a l
   mode = 7;
   z = mode;
 }`;
-    const { store } = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k();');
+    const { store } = await drive(machine(control), 'send p.n(); wait 1ms; send p.k();');
     assert.deepEqual([store.x, store.y, store.z], [1, 2, 7]);
 });
 
@@ -454,7 +449,7 @@ test('review 4: every flow a message is presented to reacts, also when one of th
     state q { on receive p.k() exit; }
   }
 }`;
-    const { store, r, trace } = await drive(machine(control), 'publish p.n(); wait 1ms; publish p.k();');
+    const { store, r, trace } = await drive(machine(control), 'send p.n(); wait 1ms; send p.k();');
     assert.deepEqual([store.x, store.y, store.z], [1, 1, 1]);
     assert.equal(r.machines['c.run'].live, false);
     assert.deepEqual(of(trace, 'join').map(o => o.reason), ['leave']);
@@ -467,7 +462,7 @@ test('review 4: every flow a message is presented to reacts, also when one of th
   state u { on entry { z = 9; } on receive p.k() exit; }
   state t { on entry { z = z + 1; } on receive p.k() exit; }
 }`;
-    const taken = await drive(machine(first), 'publish p.n(); wait 1ms; publish p.k();');
+    const taken = await drive(machine(first), 'send p.n(); wait 1ms; send p.k();');
     assert.deepEqual([taken.store.x, taken.store.y, taken.store.z], [1, 1, 1]);
 });
 
@@ -484,7 +479,7 @@ test('review 5, 7, 8: a stay at a presented message is recorded; a nested parall
     }
   }
 }`;
-    const p = await parseSample(sampleModel(machine(control), 'publish p.n(); wait 3ms; publish p.k();'));
+    const p = await parseSample(sampleModel(machine(control), 'send p.n(); wait 3ms; send p.k();'));
     assert.deepEqual(p.errors.map(e => e.message), []);
     const early = simulate([p.model], 'Par', { untilNs: 1e6 });
     assert.deepEqual(Object.values(early.machines['c.run'].parts!).sort(), ['', 'a', 'a1', 'a2']);
@@ -503,7 +498,7 @@ test('review N1 N2: a leave of a part that was not presented the message ends ev
   state u { on entry { z = 3; } on receive p.n() exit; }
   state t { on entry { z = 4; } on receive p.n() exit; }
 }`;
-    const { store, trace } = await drive(machine(control), 'publish p.k(); wait 10ms;', 2e7);
+    const { store, trace } = await drive(machine(control), 'send p.k(); wait 10ms;', 2e7);
     assert.deepEqual([store.x, store.y, store.z], [1, 0, 3], 'a\'s timer leave at 1 ms ends b and the look of h at once');
     assert.equal(of(trace, 'join')[0].timeNs, 1e6);
 });
