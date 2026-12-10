@@ -290,6 +290,72 @@ test('0.4: a region that cannot keep its 3.2 meaning is refused at interruptible
     }
 });
 
+// Review E-3: migrate rewrites a region only when nothing its operation calls, before, in or after the region, can be
+// shown to wait, from the files it was given. The reviewer's sources, with their 3.2 and would-be 0.4 results: a usage
+// with its own waiting body called before the region (3.2 1099, states 1005) or in it (1006 and 1056), and an operation
+// that a part redefines with a waiting body, in the same file (1100 and 1006) or in another file of the run.
+const usage = (work, { base = '', part = '', members = 'operation pause: Delay { wait 4ms; }' } = {}) => `package R {
+  port def In { provides event stop(v: int); }
+  operation def Delay() { }
+  component def Src { port out: In; operation go() { wait 2ms; publish out.stop(5); } schedule { on start go(); } }
+  component def W${base ? ' specializes Base' : ''} {
+    reversed port input: In;
+    attribute last: int = 0;
+    ${members}
+    ${work}
+    schedule { on start work(); }
+  }
+  component Demo { component s: Src; component w: W${part ? ` { ${part} }` : ';'} connect (s.out, w.input); }
+}
+`;
+const refused = (files, run, line, reason) => {
+    const dir = workspace(files), before = Object.fromEntries(Object.keys(files).map(f => [f, readFileSync(join(dir, f), 'utf8')]));
+    const r = swaml(dir, '--write', ...run);
+    assert.equal(r.status, 1, r.out);
+    assert.match(r.out, new RegExp(`r\\.swaml:${line}:\\d+ refused: `));
+    assert.match(r.out, reason);
+    assert.match(r.out, /No file written/);
+    for (const f of Object.keys(files))
+        assert.equal(readFileSync(join(dir, f), 'utf8'), before[f]);
+};
+
+test('0.4: a region whose operation calls something that may wait, through a usage, a redefinition or another file, is refused (review E-3)', () => {
+    const region = 'interruptible { wait 8ms; last = 99; } on receive input.stop(v) { last = v; }';
+    for (const [work, options, reason] of [
+        [`operation work() { last = 1; pause(); ${region} last = last + 1000; }`, {},
+            /R::W\.work: work calls pause outside the region, an operation of a component, which a part or a specialization, in any file, may redefine so that it waits/],
+        ['operation work() { last = 1; interruptible { pause(); last = last + 50; wait 8ms; last = 99; } on receive input.stop(v) { last = last + v; } last = last + 1000; }', {},
+            /R::W\.work: the region or its handler calls pause, an operation of a component/],
+        ['operation work() { last = 1; interruptible { wait 8ms; last = 99; } on receive input.stop(v) { pause(); last = v; } }', {},
+            /R::W\.work: the region or its handler calls pause, an operation of a component/],
+        ['operation work() { last = 1; interruptible { wait (later()); last = 99; } on receive input.stop(v) { last = v; } } operation later() returns uint { return 8000000; }', {},
+            /R::W\.work: the region or its handler calls later, an operation of a component/],
+        // A part redefines a pause that does not wait with one that does.
+        [`operation work() { last = 1; pause(); ${region} last = last + 1000; }`, { members: 'operation pause() { }', part: 'redefines operation pause: Delay { wait 4ms; }' },
+            /R::W\.work: work calls pause outside the region, an operation of a component/],
+    ])
+        refused({ 'r.swaml': usage(work, options) }, ['r.swaml'], 9, reason);
+    // Another file of the run: an operation inherited from a definition there, and a part there that redefines pause.
+    const base = 'package R {\n  component def Base {\n    operation hold() { wait 4ms; }\n  }\n}\n';
+    const inherited = usage(`operation work() { last = 1; hold(); ${region} }`, { base: 'Base', members: '' });
+    refused({ 'base.swaml': base, 'r.swaml': inherited }, ['base.swaml', 'r.swaml'], 9, /R::W\.work: work calls hold outside the region, an operation of a component/);
+    const redefined = 'package R {\n  component Other { component w: W { redefines operation pause() { wait 4ms; } } }\n}\n';
+    refused({ 'r.swaml': usage(`operation work() { last = 1; pause(); ${region} }`, { members: 'operation pause() { }' }), 'b.swaml': redefined }, ['r.swaml', 'b.swaml'], 9,
+        /R::W\.work: work calls pause outside the region, an operation of a component/);
+    // A base definition outside the run: a name no file declares may be an operation inherited from it.
+    refused({ 'r.swaml': inherited }, ['r.swaml'], 9, /R::W\.work: work calls hold outside the region, which no file of the run declares, so migrate cannot tell whether it waits/);
+    // The control: a nested operation and a package operation run their own bodies, which do not wait, so the region is rewritten.
+    const plain = workspace({ 'r.swaml': usage(`operation work() { operation twice(x: int) returns int { return x * 2; } last = twice(1); ${region} last = last + 1000; }`, { members: '' }) });
+    const ok = swaml(plain, '--write', 'r.swaml');
+    assert.equal(ok.status, 0, ok.out);
+    assert.match(ok.out, /R::W\.work: interruptible region -> state Region1/);
+});
+
+test('0.4: a region in an operation usage is refused with its own reason (review E-3)', () => {
+    refused({ 'r.swaml': usage(`operation work: Delay { interruptible { wait 8ms; last = 99; } on receive input.stop(v) { last = v; } }`) }, ['r.swaml'], 9,
+        /R::W\.work: the region stands in the operation usage work, which migrate does not rewrite/);
+});
+
 test('0.4: errors of a migrated text that does not validate are given at positions of the file (review E-2), and the refusal says every file or none (E-1)', () => {
     const dir = workspace({ 'e2.swaml': 'package T {\n  datatype P { a: int; }\n  component Demo { attribute r: P = record P { a = 1; }; attribute x: int = true; }\n}\n' });
     const r = swaml(dir, '--write', 'e2.swaml');

@@ -11,6 +11,7 @@ import {associationPairs} from '../out/src/language/semantic.js';
 import {runTests,simulate} from '../out/src/simulation/simulator.js';
 import {projectOperationTiming} from '../out/src/simulation/timing.js';
 import {editionRank} from '../out/src/language/edition.js';
+import {releaseTag} from './release-tags.mjs';
 const standardVersion=await readStandardVersion();
 const root=new URL('../',import.meta.url), check=process.argv.includes('--check');
 // An edition is released when its PDF and manifest are published under output/pdf. An unreleased candidate
@@ -71,7 +72,12 @@ const parallel={model:parallelModel,sha256:createHash('sha256').update(parallelS
 for(const kind of parallelKinds)if(!parallel.observations.some(o=>o.kind===kind))throw Error('The site parallel run has no '+kind);
 // Front-page links into the specification reader, which shows the latest published edition (showcase/scripts/build-spec.mjs).
 const publishedSources=JSON.parse(await readFile(new URL(`output/pdf/SWAML-${publication.edition}-Specification.manifest.json`,root),'utf8')).sources.map(x=>x.path),underscore=publication.edition.replace('.','_');
-const specLinks={releaseNotes:publishedSources.includes(`docs/RELEASE_${underscore}.md`)?`./spec/release-${underscore.replace('_','-')}/`:null,migration:(m=>m?`./spec/migration-${m[1]}-${m[2]}/`:null)(publishedSources.map(p=>/^docs\/MIGRATION_(\d+)_(\d+)\.md$/.exec(p)).filter(Boolean).at(-1))};
+// Release notes are named by edition up to 3.2 (RELEASE_3_2.md) and by release from 0.4 on (RELEASE_0_4_0.md); the migration
+// guide is the one into the latest edition (MIGRATION_0_4.md before MIGRATION_3_0.md). Reader slugs are lower case with dashes.
+const readerPage=p=>p?`./spec/${p.replace(/^docs\//,'').replace(/\.md$/,'').toLowerCase().replaceAll('_','-')}/`:null;
+const releaseNotes=[`docs/RELEASE_${underscore}.md`,`docs/RELEASE_${releaseTag(publication.edition).release.replaceAll('.','_')}.md`].find(p=>publishedSources.includes(p));
+const migrationGuide=publishedSources.map(p=>/^docs\/MIGRATION_(\d+)_(\d+)\.md$/.exec(p)).filter(Boolean).sort((x,y)=>editionRank(`${x[1]}.${x[2]}`)-editionRank(`${y[1]}.${y[2]}`)).at(-1)?.[0];
+const specLinks={releaseNotes:readerPage(releaseNotes),migration:readerPage(migrationGuide)};
 const keywords=[...new Set(JSON.parse(await readFile(new URL('spec/keywords.json',root),'utf8')).entries.flatMap(e=>e.keyword.split(' ')))].sort();
 const data={specLinks,keywords,states,parallel,cases,satisfactions,sequence,requirements,flow,languageVersion:standardVersion,edition:standardVersion,status:publication.status,publishedEdition:publication.edition,model:'examples/02-realtime-controller.swaml',source,sha256:createHash('sha256').update(source).digest('hex'),projection,timing:projectOperationTiming(run),run:{profile:run.profile,target:run.target,status:run.status,untilNs:run.options.untilNs,trace:run.trace,stores:run.stores}};
 const path=new URL('showcase/src/generated/model.json',root),text=JSON.stringify(data,null,2)+'\n';

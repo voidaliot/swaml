@@ -142,8 +142,10 @@ export function lineEdits(before: string, after: string): MigrationEdit[] {
  * state that 3.2 passed through gets exit; (read with the kept 3.2 grammar). A file that parses as 0.4 and not as 3.2 is
  * already 0.4 and has nothing to migrate. A source that parses with no grammar is refused at its first syntax error; a
  * machine or region that cannot be migrated is refused at its first word, and the file is left unchanged as a whole.
+ * workspace holds the texts of the other files of the run: a region's operation may call an operation declared there,
+ * such as one inherited from a base definition, and whether that call waits decides whether the region can be rewritten.
  */
-export async function migrateFile(original: string): Promise<FileMigration> {
+export async function migrateFile(original: string, workspace: readonly string[] = []): Promise<FileMigration> {
     // Line ends: the migration works on LF text and writes the file's own CRLF line ends back (review m9).
     const crlf = original.includes('\r\n'), source = crlf ? original.replace(/\r\n/g, '\n') : original;
     const back = (text: string) => crlf ? text.replace(/\n/g, '\r\n') : text;
@@ -176,7 +178,7 @@ export async function migrateFile(original: string): Promise<FileMigration> {
         machines = r.machines;
         map = r.map;
     }
-    const m = await migrateTo0_4(base), at = (offset: number) => position(base, offset);
+    const m = await migrateTo0_4(base, workspace.map(t => t.replace(/\r\n/g, '\n'))), at = (offset: number) => position(base, offset);
     const positions = base === guards.text ? 'file' : '3.0';
     if (m.refused.length)
         return { edits: [], machines, guards: [], map: {}, refused: m.refused.map(x => ({ ...at(x.offset), reason: positions === 'file' ? x.reason : `${x.reason} (a position of the 3.0 text its machines became)` })) };

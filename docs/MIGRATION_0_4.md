@@ -13,7 +13,7 @@ Run `swaml migrate` on 3.2 sources (it also still rewrites 2.2 state machines, a
 | `publish p.changed(1);` | `send p.changed(1);`: `send` emits attributes and events alike | KWR-S03 |
 | `on call api.get(k) get(k);` (schedule entry), `on call bank.link.authorize(a) { return false; }` (receive branch or case script) | `on receive …`: a schedule entry or branch on a provided operation serves it | KWR-S01 |
 | `while (c, 3 times) { … }`, `until (c, n times) { … }` | `while (c, 3) { … }`, `until (c, n) { … }` | KWR-G01 |
-| `provides idempotent operation get(key: int) returns real;` | `provides operation get(key: int) returns real;`: a request on an `atLeastOnce` route may be served more than once, as before; the language never checked the mark | KWR-S04 |
+| `provides idempotent operation get(key: int) returns real;` | `provides operation get(key: int) returns real;`: a request on an `atLeastOnce` route may be served more than once, as before; 3.2 required the mark on such a route (SW2013) but never checked that the operation is harmless to repeat, and 0.4 drops that requirement | KWR-S04 |
 | `interruptible { B } on receive p.m(x) { H }` | a state whose event line handles the message and leaves, or a hand rewrite (below) | KWR-G01 |
 | a state with nothing to look at (only `on entry` and `on exit`, in it and its parents), which 3.2 passed through | the same state rests for good; write `exit;` as its last item to go on | RST-S01 |
 
@@ -31,7 +31,7 @@ swaml migrate [--write] file.swaml|directory [more files or directories...]
 
 - **Dry run by default.** For each file that changes it prints the forms it rewrote with their counts, each rewritten region and each state that gets `exit;`, and the changed lines, old (`-`) then new (`+`). `--write` writes the files.
 - **Every file or none.** Every migrated text is validated with the 0.4 language as one workspace with the other files given, unchanged ones included, so give every file a model needs. When a file is refused or a migrated text does not validate, nothing is written for any file; the errors are reported at positions of the file as it is on disk. Files that are separate models, such as the steps of a tutorial that each declare the same package, are migrated one at a time.
-- **A 0.4 file is left as it is.** A file that holds no 3.2 form has nothing to migrate. Run the command on 3.2 sources only: a 0.4 file that uses a removed word as a basic name, such as an attribute named `times`, is not a 3.2 form.
+- **A 0.4 file is left as it is.** A file that holds no 3.2 form has nothing to migrate, and a state in it with nothing to look at gets no `exit;`: it rests, which SW2024 marks with its quick fix; the command's last line says so when a file has nothing to migrate. Run the command on 3.2 sources only: a 0.4 file that uses a removed word as a basic name, such as an attribute named `times`, is not a 3.2 form.
 - **Exit codes**: 0 when every file migrates or has nothing to migrate (a dry run included), 1 when a file is refused or a migrated text does not validate, 2 on a usage error or a file that cannot be read.
 
 The 3.2 [service example](../examples/07-client-server.swaml):
@@ -101,8 +101,11 @@ The state is named `Region1` (`Region2`, … for more regions of an operation, a
 | The region stands inside another statement (an `if`, a loop, a receive branch, another region) | States stand in the flow of their operation. Write the surrounding steps as states too: a receive statement becomes a state with one event line per branch. |
 | The operation has parameters or a result | An operation with states has neither (SIF-S01). Release a waiting operation `on start` and let its first state receive what the parameters carried. |
 | The operation is not released by exactly one `on start` entry | Before and after the region 3.2 discarded the region's message; a state that waits for the request itself keeps that meaning only when it names it. Release the operation `on start` and wait for the request in a first state. |
+| The region stands in an operation usage (`operation work: Def { … }`) | Write the work in an operation of the component, whose flow the states can stand in. |
 | The operation waits outside the region | 3.2 discarded the region's message during that wait, a state would keep it. Write the wait as a state, or move it into the region's state. |
 | The region suspends other than at a wait written in it, or the handler suspends | A state's timers stand for the region's waits only when the region waits directly. Split the work into states with their own timers. |
+| The operation, the region or its handler calls an operation of a component | A part or a specialization, in any file, may redefine that operation with a body that waits (an operation usage `operation pause: Delay { wait 4ms; }` included), and the command cannot see every such file, so it does not rewrite the region. A call of a nested operation or of a package operation runs its own body and is followed. Check what the operation does where the component is used, then write its waits as states. |
+| The operation calls a name that no file of the run declares | It may be inherited from a definition the command was not given. Give the command every file of the model, or rewrite the region by hand. |
 | The region returns | `return` does not stand in a state (SIF-S04). End the flow instead. |
 | The region holds another region | Rewrite both, as nested states or as states one after another. |
 

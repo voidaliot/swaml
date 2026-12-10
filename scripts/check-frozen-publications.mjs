@@ -28,6 +28,7 @@ export const publishedEditions = new Map([
     ['3.0', {pdf: 'dbef3a2b6834bdfc03f4553c2884b677911296af06129b1131d460f57a5b762a', 'manifest.json': '750ef8cbaf92dcbf9f951e071f3030bc6cc7114db1e8671d69ff124558dd791b', sha256: '54433ce47b36b54bab37f465c48079e8c54c759c1f7f5b9528930b405fd7322f'}],
     ['3.1', {pdf: 'e1bd3b3b7f26f6e97aa874c3c57168cf2570e390459862af53045fd201af7d9b', 'manifest.json': '7026b9a232aa1ad5bf66144756e246956c296f215ffbd4bda28817b36c9ae905', sha256: 'b89565526a906aa15e46dd8dbe1f314f66bb645c51a9e86943d3c0091302bd89'}],
     ['3.2', {pdf: '476e9b15ca7304781a48aec2f20746ac504335ab30ea0a48c5cc986a9bb595a4', 'manifest.json': 'b3dfe04d82025d4adcaf7b8200350dfba363e70f2d7286fc015db2c20d8a3e79', sha256: 'd8a65ef041fbacbfbf20e325a101d1ea422768e81990ee0688c0267083dcff54'}],
+    ['0.4', {pdf: '54e3620af975fefcd7e6dd452b3a5feef6ba7e21dc853f966ba8876671be9e6b', 'manifest.json': '42375823aef221dc80ff03b38d66e15592ce317b46d48feecb672d04f30ee324', sha256: '0049b5c8b9955219f6f7c0465f43d1787300385366be145943e38084311ec758'}],
 ]);
 
 /**
@@ -109,6 +110,13 @@ export const frozenCopies = new Map([
             'scripts/standard-version.mjs'),
         directories: ['docs/figures/3.2/', 'docs/notation/3.2/', 'examples/simulation/3.2/'], count: 110,
         exceptions: Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 3.2 PDF keeps the released bytes']))}],
+    // The 0.4 book (release 0.4.0) embeds the 3.0 migration guide too, and the release-number record, which later releases extend.
+    ['0.4', {files: same('docs/SWAML-0.4-Reference.md', 'docs/RELEASE_0_4_0.md', 'docs/MIGRATION_0_4.md', 'docs/MIGRATION_3_0.md',
+            'scripts/build-spec-pdf-0.4.py', checker('0.4'), 'scripts/publication_0_4_sources.py', 'scripts/publication_archive.py',
+            'scripts/test-publication-0-4.py', 'scripts/ci-pdf-requirements.txt', 'scripts/standard-version.mjs'),
+        directories: ['docs/figures/0.4/', 'docs/notation/0.4/', 'examples/simulation/0.4/'], count: 108,
+        exceptions: {'docs/RELEASE_NUMBERS.md': 'maintained record of release numbers; each later release adds its row, and the published 0.4 PDF keeps the released bytes',
+            ...Object.fromEntries(maintainedTooling.map(path => [path, 'maintained tooling shared with later editions; later work may change it, and the published 0.4 PDF keeps the released bytes']))}}],
 ]);
 
 /** Manifest sources that must be frozen or a named exception. */

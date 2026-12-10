@@ -270,7 +270,9 @@ ${onPage.length ? `<aside class="spec-toc" aria-label="On this page"><span class
 const builder = await read(`scripts/build-spec-pdf-${standard}.py`);
 const about = /heading\('About this edition'[\s\S]*?\n\s*toc_title=/.exec(builder)?.[0];
 if (!about) throw Error(`No "About this edition" in scripts/build-spec-pdf-${standard}.py`);
-const values = {RELEASE: manifest.release, LANGUAGE: manifest.languageVersion, SIMULATION_PROFILE: manifest.simulationProfile, IMPLEMENTATION: manifest.implementationRevision, 'PUBLICATION_DATE.upper()': date.toUpperCase()};
+// From 0.4 the book also names its release number and tag (manifest releaseNumber and tag, docs/RELEASE_NUMBERS.md).
+const values = {RELEASE: manifest.release, LANGUAGE: manifest.languageVersion, SIMULATION_PROFILE: manifest.simulationProfile, IMPLEMENTATION: manifest.implementationRevision, 'PUBLICATION_DATE.upper()': date.toUpperCase(),
+    ...manifest.releaseNumber ? {RELEASE_NUMBER: manifest.releaseNumber} : {}, ...manifest.tag ? {TAG: manifest.tag} : {}};
 const aboutParagraphs = [...about.matchAll(/Paragraph\((f?)'((?:[^'\\]|\\.)*)',STYLES\['(\w+)'\]\)/g)].map(([, f, text, style]) => ({style, text: (f ? text.replace(/\{([^}]+)\}/g, (_, k) => { if (!(k in values)) throw Error('Unknown value in the About text: ' + k); return values[k]; }) : text).replace(/\\(.)/g, '$1')}));
 const aboutLabel = aboutParagraphs.find(x => x.style === 'label'), aboutBody = aboutParagraphs.filter(x => x.style !== 'label');
 if (!aboutLabel || aboutBody.length < 3) throw Error('Unexpected "About this edition" in the book builder');

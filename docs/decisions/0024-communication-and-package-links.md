@@ -57,7 +57,7 @@ connect bodyCan: BodyCanFrames (bcm.bus, dcu.canBus) {
 
 - **Static (SW2004).** Not on forwarding. The member exists, by name, in both connected ports and is routed by this connection. At most one policy per member. Package connections may carry member policies.
 - **Static (SW2013).** The policy is a complete `qos def`.
-- **Effective policy of a member route:** the member policy, else the connection policy, else `Swaml::Qos::Default`. Every SW2013 check, including the idempotency obligation of `atLeastOnce` requests, applies per member route.
+- **Effective policy of a member route:** the member policy, else the connection policy, else `Swaml::Qos::Default`. Every SW2013 check, including the idempotency obligation of `atLeastOnce` requests (up to 3.2), applies per member route.
 - **Redefinition.** `redefines connect` replaces the whole connection, including all its member policies. Member policies are never merged with the inherited connection's.
 - **Runtime.** Queues are already per connection occurrence, direction and member. Only the policy lookup becomes per member.
 - **Chapter 2.4 wording.** "Inline policies and per-use overrides do not exist" becomes "Member policies select a named policy per member; inline policies and field overrides do not exist."
