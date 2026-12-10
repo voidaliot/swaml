@@ -66,6 +66,9 @@ function diff(m: FileMigration): string[] {
     return out;
 }
 
+// A file with nothing to migrate keeps its text: a state in it with nothing to look at rests in 0.4 (review nit 3).
+const RESTING = 'A file left as it is gets no exit;: a state in it with nothing to look at rests in 0.4 (SW2024), and its quick fix writes exit;.';
+
 /**
  * swaml migrate: rewrites sources to swa.ml 0.4 (docs/MIGRATION_0_4.md): 2.2 state machines as states in the flow, release
  * guards written when (g) as if (g), the 3.2 forms 0.4 removes (record, returns void, publish, on call, times, idempotent,
@@ -192,8 +195,8 @@ export async function migrateCommand(args: string[]): Promise<number> {
     if (failed)
         console.log(`No file written: swaml migrate writes every file given or none. Fix the reasons above (or the source) and run swaml migrate again, or leave out the files refused. Files that are separate models, such as the steps of a tutorial that each declare the same package, are migrated one at a time, since the files given are validated as one workspace.`);
     else if (write)
-        console.log(`Migrated ${migrated.length} file(s); ${nothing} file(s) had nothing to migrate.`);
+        console.log(`Migrated ${migrated.length} file(s); ${nothing} file(s) had nothing to migrate.${nothing ? ` ${RESTING}` : ''}`);
     else
-        console.log(`Dry run: ${migrated.length} file(s) would change, ${nothing} file(s) have nothing to migrate; nothing written (run again with --write).`);
+        console.log(`Dry run: ${migrated.length} file(s) would change, ${nothing} file(s) have nothing to migrate; nothing written (run again with --write).${nothing ? ` ${RESTING}` : ''}`);
     return failed ? 1 : 0;
 }

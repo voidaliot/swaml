@@ -17,7 +17,7 @@ Every state waits. A state with nothing to look at (only `on entry` and `on exit
 - `send` emits attributes and events (`publish` is gone), and `send` to an operation member is SW2004 (KWR-S03, KWR-D03);
 - a schedule entry or receive branch `on receive` on a provided operation serves it (KWR-S01), where 3.2 wrote `on call`;
 - a loop limit is `while (c, n)`, without `times`;
-- an `atLeastOnce` route may carry any provided operation (KWR-S04): the `idempotent` mark, which the language never checked, is gone;
+- an `atLeastOnce` route may carry any provided operation (KWR-S04): the `idempotent` mark, which 3.2 required on such a route (SW2013) but whose operation it never checked for being harmless to repeat, is gone;
 - work that a message cancels is a state whose event line leaves it: interrupt regions are gone, and so are the warning SW2012 and the trace observations `arm` and `interrupt` for 0.4 sources.
 
 Each 3.2 form is one syntax error SW2000 at its word that says what 0.4 writes and that `swaml migrate` rewrites it (KWR-D01). The trace vocabulary is kept: an event is still observed with the kind `publish`, and a served request still releases with the cause `call`.
@@ -34,7 +34,7 @@ Inside a component definition, an occurrence, a part or an addition, `component 
 
 ## Compatibility
 
-Gate D (`scripts/compatibility-0-3-3.mjs`, chapter 8 E25) runs every example of the 0.3.3 release, recorded with the built v0.3.3 release, after `swaml migrate`, and compares diagnostics, case verdicts and messages, final stores, machines and observation counts per kind. Every difference is accepted by name with a reason, and none changes a verdict, a status or a final store: the `exit;` the migration adds to example 04, the state `Region1` it writes for example 19, and the hand rewrites of the three regions it refuses (example 32 and the V2X and door controller showcases). The 2.2 gates read the recorded 2.2 sources through `swaml migrate` and keep their results.
+Gate D (`scripts/compatibility-0-3-3.mjs`, chapter 8 E25) runs every example of the 0.3.3 release, recorded with the built v0.3.3 release, after `swaml migrate`, and compares whether each source is valid (with its first error messages when it is not), case verdicts and messages, final stores, machines and observation counts per kind; warnings are not compared. Every difference is accepted by name with a reason, and none changes a verdict, a status or a final store: the `exit;` the migration adds to example 04, the state `Region1` it writes for example 19, and the hand rewrites of the three regions it refuses (example 32 and the V2X and door controller showcases). The 2.2 gates read the recorded 2.2 sources through `swaml migrate` and keep their results.
 
 Tools that read the projection see port members without `idempotent` and serving entries with the trigger `receive {endpoint}` (KWR-M01).
 
