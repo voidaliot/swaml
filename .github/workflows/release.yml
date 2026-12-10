@@ -1,0 +1,158 @@
+name: Release
+
+# Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. When Language checks
+# pass for the push of a release commit to main, scripts/release-on-main.mjs releases the version in package.json: its
+# release commit (the last main commit that changed the version, the edition, the date of its changelog section, its
+# release notes or, for X.Y.0, the edition's reference, PDF, manifest or checksum) must carry the version, the
+# edition, notes and a changelog section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A
+# version that is not ready releases nothing, and a later push never releases it (it warns instead). For an X.Y.0
+# release, Publication and compatibility then runs on that exact commit. This tags the commit, creates the GitHub
+# release with the notes and, for X.Y.0, the edition's PDF, manifest, checksum and reference, checks what the release
+# serves and deploys the site (a tag pushed with the workflow token starts no other workflow, so Pages is dispatched).
+# GitHub refuses the workflow token a tag on a commit that changed a workflow file once it is no longer a branch head:
+# such a commit is tagged by hand, and any run (by hand, or for the next merge) releases a tag that has no release yet.
+# The repository variable RELEASE_ON_MERGE=false stops the release on merge; running this workflow by hand on main
+# releases the version on main from its release commit or from the commit given (dry run: decide only).
+on:
+  workflow_run:
+    workflows: [Language checks]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Commit of main to release, instead of the release commit of the version on main (empty for that)
+        required: false
+        default: ''
+      dry_run:
+        description: Only decide and show what would be released
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    name: Decide what main releases
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository && vars.RELEASE_ON_MERGE != 'false')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      sha: ${{ steps.decide.outputs.sha }}
+      publication: ${{ steps.decide.outputs.publication }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_COMMIT: ${{ inputs.commit }}
+        run: node scripts/release-on-main.mjs
+
+  publication:
+    name: Publication and compatibility
+    needs: decide
+    if: needs.decide.outputs.release == 'true' && needs.decide.outputs.publication == 'true' && !inputs.dry_run
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-checks.yml
+    with:
+      ref: ${{ needs.decide.outputs.sha }}
+
+  release:
+    name: Tag, release and deploy
+    needs: [decide, publication]
+    if: >-
+      !cancelled() && needs.decide.result == 'success' && needs.decide.outputs.release == 'true' && !inputs.dry_run &&
+      (needs.publication.result == 'success' || (needs.publication.result == 'skipped' && needs.decide.outputs.publication == 'false'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: release-on-main
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      # The same decision for the commit chosen above, now: a release made meanwhile is not made again, a tag made by an
+      # earlier attempt of this run is kept, and a re-run after the release was created still checks and deploys it.
+      - name: Decide again and prepare the notes and files
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ needs.decide.outputs.sha }}
+        run: node scripts/release-on-main.mjs
+      - name: Tag the release commit
+        if: steps.release.outputs.release == 'true' && steps.release.outputs.create-tag == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_SHA: ${{ steps.release.outputs.sha }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          object=$(gh api "repos/$REPOSITORY/git/tags" -f tag="$RELEASE_TAG" -f type=commit -f object="$RELEASE_SHA" \
+            -f message="swa.ml $RELEASE_VERSION"$'\n' --jq .sha)
+          if ! gh api "repos/$REPOSITORY/git/refs" -f ref="refs/tags/$RELEASE_TAG" -f sha="$object" --jq .ref; then
+            echo "::error::GitHub refused the tag. Tag $RELEASE_SHA by hand (git fetch origin && git tag -a $RELEASE_TAG -m \"swa.ml $RELEASE_VERSION\" $RELEASE_SHA && git push origin $RELEASE_TAG), then re-run this workflow."
+            exit 1
+          fi
+      - name: Create the GitHub release
+        if: steps.release.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_NOTES: ${{ steps.release.outputs.notes }}
+          RELEASE_ASSETS: ${{ steps.release.outputs.assets }}
+        run: |
+          mapfile -t assets < "$RELEASE_ASSETS"
+          gh release create "$RELEASE_TAG" --repo "$REPOSITORY" --verify-tag --title "swa.ml $RELEASE_VERSION" \
+            --notes-file "$RELEASE_NOTES" "${assets[@]}"
+      - name: Check that the release serves the committed files
+        if: (steps.release.outputs.release == 'true' || steps.release.outputs.published == 'true') && steps.release.outputs.publication == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          RELEASE_ASSETS: ${{ steps.release.outputs.assets }}
+        run: |
+          mapfile -t assets < "$RELEASE_ASSETS"
+          downloaded=$(mktemp -d)
+          gh release download "$RELEASE_TAG" --repo "$REPOSITORY" --dir "$downloaded"
+          for file in "${assets[@]}"; do cmp "$file" "$downloaded/$(basename "$file")"; done
+          (cd "$downloaded" && sha256sum --check --strict ./*-Specification.sha256)
+      - name: Deploy the site
+        if: steps.release.outputs.release == 'true' || steps.release.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: gh api "repos/$REPOSITORY/actions/workflows/pages.yml/dispatches" -f ref=main

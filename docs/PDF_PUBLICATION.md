@@ -14,7 +14,7 @@ Before release, render every page with Poppler or a verified PDF renderer and in
 
 ## GitHub Pages
 
-The site is the existing showcase project. Build the validated source/trace data with node scripts/build-showcase-data.mjs, then npm run build --prefix showcase. Test all seven views, source selection, copy/download links, theme persistence, keyboard controls and narrow layouts. Preview and inspect the concrete design before publication. Honor existing deployment authorization and explicit holds without asking for per-change approval. GitHub Pages remains a manually dispatched workflow; a source push alone must not publish it.
+The site is the existing showcase project. Build the validated source/trace data with node scripts/build-showcase-data.mjs, then npm run build --prefix showcase. Test all seven views, source selection, copy/download links, theme persistence, keyboard controls and narrow layouts. Preview and inspect the concrete design before publication. Honor existing deployment authorization and explicit holds without asking for per-change approval. GitHub Pages remains a dispatched workflow; a source push alone must not publish it. The Release workflow dispatches it after it creates a release, or it is dispatched by hand.
 
 ## Archived checks
 

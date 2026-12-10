@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Tooling
+
+- Merging a release publishes it, as in the editor repository (`.github/workflows/release.yml`, `scripts/release-on-main.mjs`): when Language checks pass for the push of a release commit to main, the version in `package.json` is released if it has no GitHub release yet. Its release commit is the last main merge that changed the version, the edition, the date of its changelog section, its release notes or, for X.Y.0, the edition's reference, PDF, manifest or checksum; that commit must carry the version, the edition and a changelog section dated for its day, and an X.Y.0 release must keep the edition's pinned bytes. For X.Y.0, Publication and compatibility (which now takes the commit to check) runs on that commit first. Then the workflow tags it `vX.Y.Z`, creates the GitHub release with the notes (their links name the tag's files) and, for X.Y.0, the edition's PDF, manifest, checksum and reference, checks the files the release serves and deploys the site. A version that is not ready releases nothing, and a later push only warns; the repository variable `RELEASE_ON_MERGE=false` stops the release on merge, and running Release by hand on main releases the version on main from its release commit or from a commit given. GitHub does not let the workflow token tag a commit that changed a workflow file once it is no longer main's head, as 0ea44f1 (release 0.4.0) did: such a commit is tagged by hand, and the next run of Release, by hand or for the next merge, releases it; until it does, every run tries again (`RELEASE_ON_MERGE=false` or deleting the tag stops that).
+
 ## 0.4.0 — 2026-12-10
 
 ### Publication
