@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
 import { EmptyFileSystem, URI } from 'langium';
 import { createSwamlServices } from '../../src/language/swaml-module.js';
-import { SWAML_IMPLEMENTATION_VERSION, SWAML_LANGUAGE_VERSION } from '../../src/language/edition.js';
+import { SWAML_IMPLEMENTATION_VERSION, SWAML_LANGUAGE_VERSION, languageVersionHint } from '../../src/language/edition.js';
 test('the edition module matches the standard and the package version', () => {
     const json = (path: string) => JSON.parse(readFileSync(new URL('../../../' + path, import.meta.url), 'utf8'));
     assert.equal(SWAML_LANGUAGE_VERSION, json('spec/standard.json').version);
@@ -78,6 +78,17 @@ test('LSP advertises 0.4 and rejects unsupported parser selection, 0.4.0 and 3.0
         r.p.kill();
     }
 } });
+test('language version hints name the planned 4.0 and the release numbers before 0.4 (review A-1)', () => {
+    for (const version of ['4.0', '4.0.0'])
+        assert.equal(languageVersionHint(version), ` ${version} was the planned name of the edition 0.4: pass --language-version 0.4.`);
+    for (const [version, language] of [['0.3.3', '3.2'], ['0.3.2', '3.2'], ['0.3.0', '3.0'], ['0.2.2', '2.2'], ['0.1.4', '1.x']])
+        assert.equal(languageVersionHint(version), ` ${version} is a release of the ${language} language, whose sources swa.ml 0.4 changes: rewrite them with swaml migrate, then pass --language-version 0.4.`);
+    assert.doesNotMatch(languageVersionHint('0.0.1'), /release of the/u);
+    assert.doesNotMatch(languageVersionHint('4.1'), /planned name/u);
+    const run = spawnSync(process.execPath, [main, '--language-version', '0.3.3', 'examples/01-hello.swaml'], { encoding: 'utf8', timeout: 10000 });
+    assert.equal(run.status, 2);
+    assert.match(run.stderr, /0\.3\.3 is a release of the 3\.2 language/u);
+});
 test('CLI emits structured diagnostics and distinct invocation errors', () => { const run = (args: string[]) => spawnSync(process.execPath, [main, ...args], { encoding: 'utf8', timeout: 10000 }); const good = run(['--json', 'examples/01-hello.swaml']); assert.equal(good.status, 0); assert.equal(JSON.parse(good.stdout).languageVersion, '0.4'); const bad = run(['--json', 'examples/invalid/bypass-port.swaml']); assert.equal(bad.status, 1); const diagnostics = JSON.parse(bad.stdout).diagnostics; assert.ok(diagnostics.some((d: any) => d.code === 'SW2002' && d.range && d.data.declaration)); assert.equal(run(['--language-version', '1.4', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.0', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.2', 'examples/01-hello.swaml']).status, 2); const previous = run(['--language-version', '3.2', 'examples/01-hello.swaml']); assert.equal(previous.status, 2); assert.match(previous.stderr, /swa\.ml 0\.4 follows 3\.2 and changes some 3\.2 sources: rewrite them with swaml migrate, then pass --language-version 0\.4\./u); assert.equal(run(['--language-version', '3.1', 'examples/01-hello.swaml']).status, 2); const release = run(['--language-version', '0.4.0', 'examples/01-hello.swaml']); assert.equal(release.status, 2); assert.match(release.stderr, /0\.4\.0 is a release of the edition 0\.4: pass --language-version 0\.4\./u); assert.equal(run(['--language-version', '0.4', 'examples/01-hello.swaml']).status, 0); assert.equal(run([]).status, 2); });
 test('the shipped standard library is itself linked and validated', async () => { const { shared } = createSwamlServices(EmptyFileSystem), docs = shared.workspace.LangiumDocuments.all.toArray(); await shared.workspace.DocumentBuilder.build(docs, { validation: true }); assert.deepEqual(docs.flatMap(d => d.diagnostics?.filter(x => x.severity === 1) ?? []), []); });
 test('adding a newly ambiguous imported declaration revalidates negative lookups', async () => { const rawSources: [

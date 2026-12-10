@@ -42,7 +42,8 @@ const MUTATIONS = [
     ['A8', 'queued input looked at by a later event of the instant (another activation runs first, review 1 C-1)', SIM, 'const m = this.nextNamed(f, w.flow.named);', 'const m = f.token % 2 ? undefined : this.nextNamed(f, w.flow.named);'],
     ['A9', 'a message present at a look that left before its line is consumed instead of kept queued (review 4 P1)', SIM, 'if (input && !lineRan)\n            this.keepQueued(input);', 'if (input && !lineRan)\n            void 0;'],
     ['A10', 'if test counted as a step', SIM, 'if (a.isIf(s) && this.inLookText(s))', 'if (false)'],
-    ['A11', 'named step that waits', SIM, 'if (!parent && !this.hasSomething(levels))\n                    left = { node: undefined', 'if (false)\n                    left = { node: undefined'],
+    // A11 (named step that waits) was dropped in 0.4: a state with nothing to look at rests (RST-S01, issue #77), so the
+    // pass-through it mutated is gone; test/v2/resting-states.test.ts and states-in-flow.test.ts cover the rest.
     ['A12', 'exit; from a flow-level state not continuing with the next statement', SIM, 'if (yield* this.leave(levels, left.level, left.node, f, local, key)) {', 'if (yield* this.leave(levels, left.level, left.node, f, local, key)) {\n                        throw new ReturnValue(voidValue());'],
     ['A13', 'backward jump not re-running a declaration', SIM, 'yield* this.statement(b.statements[i], f, local);', 'if (!(a.isLocalVariable(b.statements[i]) && local.has(b.statements[i].name)))\n                    yield* this.statement(b.statements[i], f, local);'],
     // Package 2b (section 11): the migrator.
@@ -90,7 +91,7 @@ const MUTATIONS = [
     ['R3-O4', 'a re-look presents due timers (review 3 O4)', SIM, "present = { timers: false, cause: 'own' };", "present = { timers: true, cause: 'own' };"],
     ['R4-R5', 'periodic end leaves the last state in machines (review 4 R5; equivalent since the leave observation empties machines first)', SIM, "this.machines[this.label(f)] = { state: '', live: true };\n            this.log('periodicEnd'", "this.log('periodicEnd'"],
     ['R4-R8', 'a failed periodic machine restarts at the next release (review 4 R8, P4)', SIM, 'if (machine?.done)\n            return;', 'if (machine?.done)\n            this.periodicMachines.delete(label);'],
-    ['R4-P5', 'named steps not counted for the release bound (review 4 P5)', SIM, 'if (f.reached && !queue.length && !innerStates(s).length) {', 'if (f.reached && !queue.length && !innerStates(s).length && this.hasSomething(levels)) {'],
+    // R4-P5 (named steps not counted for the release bound) was dropped in 0.4: there are no named steps (RST-S01).
     ['R4-P7', 'a periodic skip recorded before the unlock (review 4 P7)', SIM, 'f.skipNote = { activation: f.id, source: this.source(f.entry), release: f.periodic.seq };', "this.log('skip', this.label(f), { activation: f.id, source: this.source(f.entry), release: f.periodic.seq });"],
     ['R4-R12', 'T4: a suspending helper of a periodic machine is basic-safe (review 4 R12)', 'out/src/language/placement.js', 'if (target && isExecutable(target) && suspendSite(target, c, seen))', 'if (target && isExecutable(target) && suspendSite(target, c, seen) && !periodic)'],
     ['R4-R13', 'T4: a request in a periodic machine is not a suspension (review 4 R13)', 'out/src/language/placement.js', "if (n.target.includes('.'))\n                return statementOf(n);", "if (n.target.includes('.') && !periodic)\n                return statementOf(n);"],

@@ -17,6 +17,7 @@ export const SWAML_IMPLEMENTATION_VERSION = '0.4.0' as const;
  * editions 1.x, 2.x and 3.x came first; the releases were then renumbered to 0.x, and the editions from 0.4 on follow
  * 3.2 (docs/RELEASE_NUMBERS.md). The prototype edition 0.1 comes before 1.0. An edition that is not MAJOR.MINOR (or
  * MAJOR.MINOR.PATCH, as the 1.x and 2.0.0 editions were written) ranks as NaN, which compares false with every rank.
+ * Whoever allocates an edition 1.0 or later of the 0.x line must change this rank: 1.0 here is the old 1.0 (review A-2).
  */
 export function editionRank(edition: string): number {
     const m = /^(\d+)\.(\d+)(?:\.\d+)?$/.exec(edition);
@@ -36,6 +37,15 @@ export function languageVersionHint(version: string | undefined): string {
         return '';
     if (new RegExp(`^${SWAML_LANGUAGE_VERSION.replace('.', '\\.')}\\.\\d+$`).test(version))
         return ` ${version} is a release of the edition ${SWAML_LANGUAGE_VERSION}: pass --language-version ${SWAML_LANGUAGE_VERSION}.`;
+    // 4.0 was the planned name of this edition (docs/RELEASE_NUMBERS.md), never an edition of its own (review A-1).
+    if (/^4\.0(?:\.0)?$/.test(version) && SWAML_LANGUAGE_VERSION === '0.4')
+        return ` ${version} was the planned name of the edition 0.4: pass --language-version 0.4.`;
+    // A release number from before 0.4 (0.3.3 implements 3.2, docs/RELEASE_NUMBERS.md) names the language it implements.
+    const release = /^0\.([1-3])\.(\d+)$/.exec(version);
+    if (release) {
+        const language = release[1] === '3' ? `3.${Math.min(Number(release[2]), 2)}` : release[1] === '2' ? `2.${release[2]}` : '1.x';
+        return ` ${version} is a release of the ${language} language, whose sources swa.ml ${SWAML_LANGUAGE_VERSION} changes: rewrite them with swaml migrate, then pass --language-version ${SWAML_LANGUAGE_VERSION}.`;
+    }
     if (version === '2.3')
         return ` The edition drafted as 2.3 is swa.ml 3.0, and swa.ml ${SWAML_LANGUAGE_VERSION} follows 3.2: rewrite its sources with swaml migrate, then pass --language-version ${SWAML_LANGUAGE_VERSION}.`;
     const rank = editionRank(version);
