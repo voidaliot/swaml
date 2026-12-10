@@ -272,9 +272,21 @@ test('the script releases the release commit of its own push and prepares its no
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(result.outputs.release, 'false');
     assert.match(result.stdout, /::warning title=v0\.4\.0 is not released::v0\.4\.0 is not released: its release commit/u);
+    // The notes and files come from the release commit, even when main has moved on and changed them: from the commit
+    // the tag names, and from the commit the release job is given.
+    const moved = merge('moved', { 'docs/RELEASE_0_4_0.md': 'Changed notes.\n', 'output/pdf/SWAML-0.4-Specification.pdf': 'rebuilt' });
+    state.passed.push(moved);
+    const fromRelease = result => {
+        assert.match(result.read(result.outputs.notes), /^The \[PDF\]/u);
+        assert.equal(readFileSync(result.read(result.outputs.assets).trim().split('\n')[0], 'utf8'), 'pinned');
+    };
+    result = runScript(t, root, state, { RELEASE_COMMIT: pdf });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.sha, result.outputs['create-tag']], [0, 'true', pdf, 'true']);
+    fromRelease(result);
     state.tags['v0.4.0'] = pdf;
-    result = runScript(t, root, state, { SOURCE_SHA: later });
+    result = runScript(t, root, state, { SOURCE_SHA: moved });
     assert.deepEqual([result.status, result.outputs.release, result.outputs.sha, result.outputs['create-tag']], [0, 'true', pdf, 'false']);
+    fromRelease(result);
     state.releases.push('v0.4.0');
     result = runScript(t, root, state, { SOURCE_SHA: later });
     assert.deepEqual([result.status, result.outputs.release, result.outputs.published], [0, 'false', 'false']);
