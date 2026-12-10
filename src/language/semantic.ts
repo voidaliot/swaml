@@ -124,6 +124,16 @@ function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefine
  * adds to no inherited part. Its own body is its structure, as for a package-level occurrence written inline, so each
  * occurrence of its owner has one occurrence of it with its own store. Up to 3.2 it was an error (SW2003).
  */
+/**
+ * Whether a part has a definition: its own, or for an addition, that of the part it adds to. An inline part, and an
+ * addition to one, has none (INL-S05: 0.4 refuses to redefine such a part).
+ */
+export function hasDefinition(u: a.ComponentUsage, seen = new Set<a.ComponentUsage>()): boolean {
+    if (u.definition)
+        return true;
+    const target = additionTarget(u);
+    return !!target && !seen.has(target) && hasDefinition(target, new Set([...seen, u]));
+}
 export function isInlinePart(u: a.ComponentUsage): boolean {
     return !a.isPackage(u.$container) && !u.redefines && !u.definition && !additionTarget(u) && !!u.$cstNode && !u.$cstNode.text.trimEnd().endsWith(';');
 }

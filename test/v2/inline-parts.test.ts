@@ -118,3 +118,31 @@ test('INL-S01 the misspelled part is the nearest, and the formatter keeps inline
     assert.match(text, /component d: Base \{\n {4}component motorz \{\n {4}\}\n {2}\}/u);
     assert.equal((occurrences(d as Structure)).length, 4);
 });
+
+test('INL-D04 an inline part is never redefined, and a part redefinition names a definition (review D-1)', async () => {
+    const base = `component def Fan { attribute rpm: int = 0; }\n  component def Board {\n    component cpu { attribute n: int = 1; component fan: Fan; operation pulse() { n = n + 1; } schedule { on every 1ms pulse(); } }\n    component io: Fan;\n  }`;
+    const inline = 'Part cpu redefines an inline part, which 0.4 refuses: to add to it, write component cpu { … } without redefines; to replace it, give the inherited part a component def with its members and redefine it with that definition or a specialization (INL-D04).';
+    // Without a type, with a type, and in a specialising definition: each is one error at the redefinition.
+    const found = await diagnostics(`package Test {\n  ${base}\n  component b: Board {\n    redefines component cpu { attribute extra: int = 7; }\n  }\n  component c: Board { redefines component cpu: Fan; }\n  component def Sub specializes Board { redefines component cpu { } }\n}`);
+    assert.deepEqual(found.map(d => [d.code, d.severity, d.message, d.fix]), [
+        ['SW2003', 1, inline, ['']],
+        ['SW2003', 1, inline, undefined],
+        ['SW2003', 1, inline, ['']]
+    ]);
+    // An addition to the inline part counts as the inline part: redefining it further down is refused too.
+    const added = await diagnostics(`package Test {\n  ${base}\n  component def Mid specializes Board { component cpu { attribute k: int = 2; } }\n  component m: Mid { redefines component cpu { } }\n}`);
+    assert.deepEqual(added.map(d => d.message), [inline]);
+    // A redefinition of a typed part that names no definition says what to write; 3.2 refused it as a child usage
+    // without a definition. The fix (deleting redefines) makes it an addition, which keeps the inherited members.
+    const untyped = await diagnostics(`package Test {\n  ${base}\n  component b: Board { redefines component io { attribute extra: int = 7; } }\n  component c: Board { redefines component io; }\n}`);
+    assert.deepEqual(untyped.map(d => [d.code, d.message, d.fix]), [
+        ['SW2003', 'Part io redefines the inherited part io: Fan and names no definition: name that definition or a specialization, or write component io { … } without redefines to add to the part (INL-D04).', ['']],
+        ['SW2003', 'Part io redefines the inherited part io: Fan and names no definition: name that definition or a specialization, or write component io { … } without redefines to add to the part (INL-D04).', undefined]
+    ]);
+    const fixed = await valid(`package Test {\n  ${base}\n  component b: Board { component cpu { attribute extra: int = 7; } component io { attribute extra: int = 7; } }\n}`);
+    // The inherited schedule still runs: pulse is released at 1 and 2 ms.
+    const stores = simulate([fixed.model], 'Test::b', { untilNs: 2_500_000 }).stores;
+    assert.deepEqual([stores['b.cpu'], stores['b.cpu.fan'], stores['b.io']], [{ n: 3, extra: 7 }, { rpm: 0 }, { rpm: 0, extra: 7 }]);
+    // A typed part is still redefined with its definition or a specialization (3.2, unchanged).
+    await valid(`package Test {\n  ${base}\n  component def Fast specializes Fan { attribute boost: int = 1; }\n  component b: Board { redefines component io: Fast; }\n}`);
+});

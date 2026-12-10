@@ -39,7 +39,7 @@ export const ACCEPTED = {
     'examples/19-interruptible-function.swaml': { differs: ['components', 'kinds', 'machines'],
         reason: 'KWR-G01: migrate rewrites the interruptible region as the state Region1, whose event line on receive cancels the wait; state and leave observations replace arm and interrupt, and the receiver keeps its state' },
     'examples/32-calibration-bench.swaml': { differs: ['components', 'kinds', 'machines'],
-        reason: 'KWR-G01: the interruptible region of listen, which migrate refuses (it waits outside the region), is rewritten by hand as the states Waiting, Converting and Done (docs/MIGRATION_0_4.md); every verdict and final store is kept' },
+        reason: 'KWR-G01: the interruptible region of listen, which migrate refuses (it stands in a receive branch, and listen waits outside it), is rewritten by hand as the states Waiting, Converting and Done (docs/MIGRATION_0_4.md); every verdict and final store is kept' },
     'examples/showcase/autosar-adaptive-v2x-telemetry.swaml': { differs: ['components', 'kinds', 'machines'],
         reason: 'KWR-G01: the interruptible region of backoff, which migrate refuses (backoff has a parameter), is rewritten by hand as the states Idle and Waiting released on start; every verdict and final store is kept' },
     'examples/showcase/autosar-classic-door-controller.swaml': { differs: ['components', 'kinds', 'machines'],

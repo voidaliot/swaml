@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 /** The name of the attribute, requirement attribute or policy setting whose initializer contains e. */
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
-import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart } from './semantic.js';
+import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart, hasDefinition } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -190,6 +190,19 @@ export class SwamlValidator {
         else
             this.report(m, 'SW2003', `Inherited member ${m.name} needs redefines.`, false, { data });
     }
+    /**
+     * INL-D04: a part redefinition of an inline part (or of an addition to one), or one that names no definition. The
+     * quick fix, offered for a redefinition written with a body and no definition, deletes `redefines`, which makes it an
+     * addition to the inherited part (ADD-S01); data.inherited is the identity of the inherited part.
+     */
+    private partRedefinition(m: a.ComponentUsage, old: a.ComponentUsage): void {
+        const name = formatName(m.name, MESSAGE_SPELLING), definition = partDefinition(old), size = partSize(old), word = this.keyword(m, 'component').range;
+        const edits = !m.definition && m.$cstNode && word && !m.$cstNode.text.trimEnd().endsWith(';') ? [{ range: { start: m.$cstNode.range.start, end: word.start }, newText: '' }] : undefined;
+        const message = !hasDefinition(old)
+            ? `Part ${name} redefines an inline part, which 0.4 refuses: to add to it, write component ${name} { … } without redefines; to replace it, give the inherited part a component def with its members and redefine it with that definition or a specialization (INL-D04).`
+            : `Part ${name} redefines the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''} and names no definition: name that definition or a specialization, or write component ${name} { … } without redefines to add to the part (INL-D04).`;
+        this.report(m, 'SW2003', message, false, { related: [old], data: { inherited: identity(old) }, edits });
+    }
     private structure(c: Structure, stack = new Set<Structure>()): void {
         if (this.baseCycle(c, new Set())) {
             this.report(c, 'SW2003', 'Specialization must be acyclic.');
@@ -201,7 +214,8 @@ export class SwamlValidator {
         const base = structureBase(c), adds = a.isComponentUsage(c) ? additionTarget(c) : undefined;
         // 0.4 (INL-S01): a child usage with a body that names no definition and adds to no inherited part is an inline part,
         // whose structure is its body. A usage with neither a definition nor a body stays an error (INL-D03).
-        if (a.isComponentUsage(c) && !c.definition && !adds && c.$cstNode?.text.trimEnd().endsWith(';')) {
+        // A redefinition without a definition is INL-D04 at its inherited part, or has no inherited part to redefine.
+        if (a.isComponentUsage(c) && !c.definition && !adds && !c.redefines && c.$cstNode?.text.trimEnd().endsWith(';')) {
             const name = formatName(c.name, MESSAGE_SPELLING);
             this.report(c, 'SW2003', `Component ${name} needs a definition or a body: write component ${name}: Def; or component ${name} { … } (INL-D03).`);
         }
@@ -225,7 +239,13 @@ export class SwamlValidator {
                 this.redefinesNeeded(m, old as Node, adds);
             if (m.redefines && !old)
                 this.report(m, 'SW2003', `No inherited member ${m.name} to redefine.`);
-            if (old && !addition && !this.replacement(old as Node, m))
+            // 0.4 (INL-S05): a part redefinition names a definition, and an inline part, or an addition to one, is never
+            // redefined. #80 left the redefinition of an inline part to the owner, so 0.4 refuses it rather than fix a
+            // meaning (review D-1, ADR 0029); 3.2 refused every part without a definition that added to nothing.
+            const refused = !!old && m.redefines && a.isComponentUsage(m) && a.isComponentUsage(old) && (!m.definition || !hasDefinition(old));
+            if (refused)
+                this.partRedefinition(m as a.ComponentUsage, old as a.ComponentUsage);
+            if (old && !addition && !refused && !this.replacement(old as Node, m))
                 this.report(m, 'SW2003', `Redefinition of ${m.name} must preserve category, signature and type.`);
             if (a.isAttribute(m))
                 this.value(m.value, typeKey(m.type), new Map(), c);
