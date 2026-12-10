@@ -3,7 +3,7 @@ name: Release
 # Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. When Language checks
 # pass for the push of a release commit to main, scripts/release-on-main.mjs releases the version in package.json: its
 # release commit (the last main commit that changed the version, the edition, the date of its changelog section, its
-# release notes or, for X.Y.0, the edition's reference, PDF, manifest or checksum) must carry the version, the
+# release notes or, for X.Y.0, the edition's reference, PDF, manifest, checksum or pin) must carry the version, the
 # edition, notes and a changelog section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A
 # version that is not ready releases nothing, and a later push never releases it (it warns instead). For an X.Y.0
 # release, Publication and compatibility then runs on that exact commit. This tags the commit, creates the GitHub
