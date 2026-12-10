@@ -1,0 +1,22 @@
+package Loops {
+  component Demo {
+    attribute count: int = 0;
+    operation boot() {
+      while (count < 2, 3 times) {
+        count = count + 1;
+      }
+      until (count == 4, 5 times) {
+        count = count + 1;
+      }
+      for (var i: int = 0; i < 2; i = i + 1) {
+        count = count + i;
+      }
+      for (x: int in[1, 2]) {
+        count = count + x;
+      }
+    }
+    schedule {
+      on start boot();
+    }
+  }
+}

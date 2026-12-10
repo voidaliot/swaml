@@ -19,6 +19,11 @@
 // an error) are syntax errors in 3.0, which no longer parses the 2.2 machine syntax, and are listed as such. The
 // specification does not mention invalid 2.2 machine models; excluding and listing them is this script's decision.
 //
+// swa.ml 0.4 (N2, scripts/compatibility-2-2.mjs): the current build reads each model as swaml migrate writes it; its
+// diagnostics and trace ranges are mapped back to the model's text, and its AST is compared with the kept 2.2 grammar's
+// AST after N2, whose digest must be the recorded one. A model with an interruptible region is excluded and named:
+// migrate rewrites or refuses the region, and gate D covers the rewriting.
+//
 //   node scripts/compatibility-2-2-extended.mjs                 check the current build (out/), every set
 //   node scripts/compatibility-2-2-extended.mjs record <root>   record the first set without a recording, once,
 //                                                               from a clean, built checkout of 213f583
@@ -29,7 +34,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { canonicalJson, exclusionFailure, machineTest, normalizeAst, parsers, pinnedExclusions, sourceSha256 } from './compatibility-2-2.mjs';
+import { canonicalJson, exclusionFailure, machineTest, migrator, normalize04, normalizeAst, parsers, pinnedExclusions, sourceSha256, sourcePositions } from './compatibility-2-2.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = join(root, 'test', 'fixtures', 'compatibility-2-2-extended');
@@ -63,8 +68,20 @@ export const SETS = [
 const strip = trace => trace.map(({ profile: _p, languageVersion: _l, ...rest }) => rest);
 const at = r => `${r.start.line + 1}:${r.start.character + 1}-${r.end.line + 1}:${r.end.character + 1}`;
 
-/** The observable 2.2 results of every model with the implementation built at buildRoot. */
+/** The extended models with an interruptible region, as "set name", excluded from the comparison (see the header). */
+export const EXTENDED_REGIONS = ['models-wp4.json d21 deadlines on receive and call entries, waits inside an interruptible region (runs)'];
+/**
+ * The accepted 0.4 differences, by model name, each with the rule that makes it: recorded diagnostics that 0.4 no longer
+ * reports. KWR-S04: 0.4 has no idempotent operations, so atLeastOnce no longer requires one (the model was invalid only
+ * for that, so it has no recorded run to compare).
+ */
+const ACCEPTED_04 = {
+    's9 atLeastOnce connection with a non-idempotent and an idempotent provided operation': { rule: 'KWR-S04', absent: ['error SW2013 10:3-10:34 atLeastOnce requires idempotent provided operation sv.api.get.'] },
+    's14 a package connection with a policy, and atLeastOnce at package level': { rule: 'KWR-S04', absent: ['error SW2013 10:3-10:37 atLeastOnce requires idempotent provided operation sv.api.get.'] },
+};
+/** The observable 2.2 results of every model with the implementation built at buildRoot (read through migrate when it is this checkout). */
 async function analyse(buildRoot, set, skip = () => false) {
+    const current = buildRoot === root, migrate = current ? await migrator() : undefined, kept = current ? (await parsers()).v22 : undefined;
     const base = pathToFileURL(buildRoot.replace(/[\\/]?$/u, '/')).href;
     const { EmptyFileSystem } = await import(base + 'node_modules/langium/lib/index.js');
     const { parseHelper } = await import(base + 'node_modules/langium/lib/test/index.js');
@@ -75,12 +92,23 @@ async function analyse(buildRoot, set, skip = () => false) {
         if (skip(m))
             continue;
         const { Swaml } = createSwamlServices(EmptyFileSystem);
+        const migration = current ? await migrate(m.text) : { source: m.text, text: m.text };
+        if (migration.regions?.length) {
+            results[m.name] = { region: true };
+            continue;
+        }
+        const positions = sourcePositions(migration), uri = `file:///${index + 1}.swaml`;
+        const strip = trace => positions.trace(trace, uri).map(({ profile: _p, languageVersion: _l, ...rest }) => rest);
         // Traces name the document URI. Each set was recorded in a fresh process, where parseHelper numbered
         // its documents file:///1.swaml, file:///2.swaml and so on; that URI is given explicitly, so that a
         // set's results do not depend on the sets analysed before it in the same process.
-        const document = await parseHelper(Swaml)(m.text, { validation: true, documentUri: `file:///${index + 1}.swaml` });
-        const diagnostics = (document.diagnostics ?? []).map(d => `${['', 'error', 'warning', 'information', 'hint'][d.severity ?? 1]} ${d.code ?? '-'} ${at(d.range)} ${d.message}${set.related && d.relatedInformation?.length ? ' | related: ' + d.relatedInformation.map(r => r.message).join(' / ') : ''}`);
+        const document = await parseHelper(Swaml)(migration.text, { validation: true, documentUri: uri });
+        const diagnostics = (document.diagnostics ?? []).map(d => `${['', 'error', 'warning', 'information', 'hint'][d.severity ?? 1]} ${d.code ?? '-'} ${at(positions.range(d.range))} ${d.message}${set.related && d.relatedInformation?.length ? ' | related: ' + d.relatedInformation.map(r => r.message).join(' / ') : ''}`);
         const result = { sourceSha256: sourceSha256(m.text), diagnostics, astSha256: sha256(canonicalJson(normalizeAst(document.parseResult.value))) };
+        // N2: the kept 2.2 grammar's AST of the model (its digest is the recorded one) and that AST after N2.
+        const old = kept?.(m.text);
+        if (old && !old.errors)
+            Object.defineProperty(result, 'kept', { value: { astSha256: sha256(canonicalJson(old.ast)), n2Sha256: sha256(canonicalJson(normalize04(old.ast))) }, enumerable: false });
         const valid = !diagnostics.some(d => d.startsWith('error '));
         const attempt = run => { try { return run(); } catch (error) { return { threw: `${error?.constructor?.name}: ${error?.message}` }; } };
         if (valid && m.target)
@@ -110,7 +138,7 @@ function record(buildRoot) {
 
 /** Compares the current build with every recorded set; returns the report and its failures. */
 export async function checkExtended() {
-    const failures = [], threw = [], counts = [], excludedValid = [], excludedInvalid = [], hasMachine = machineTest((await parsers()).v22);
+    const failures = [], threw = [], counts = [], excludedValid = [], excludedInvalid = [], regions = [], hasMachine = machineTest((await parsers()).v22);
     for (const set of SETS) {
         const all = JSON.parse(readFileSync(join(directory, set.recorded), 'utf8'));
         const machines = new Set(JSON.parse(readFileSync(join(directory, set.models), 'utf8')).models.filter(m => hasMachine(m.text)).map(m => m.name));
@@ -121,28 +149,39 @@ export async function checkExtended() {
         counts.push(`${Object.keys(recorded.files).length} of ${set.models}`);
         if (recorded.recordedWith.models !== `${set.models} sha256 ${sha256(readFileSync(join(directory, set.models), 'utf8').replaceAll('\r\n', '\n'))}`)
             failures.push(`${set.models} differs from the models recorded in ${set.recorded}`);
-        compare(recorded, actual, failures, threw);
+        compare(recorded, actual, failures, threw, name => regions.push(`${set.models} ${name}`));
     }
     const report = `Extended 2.2 compatibility: ${counts.join(' and ')} models outside the corpus keep their 3.1.0 diagnostics, ASTs and runs; ${failures.length} differences.`
         + (threw.length ? ` Not compared, because 3.1.0 threw a host error: ${threw.join('; ')}.` : '')
         + `\nExcluded, 2.2 models with a state machine: ${excludedValid.length} valid (gate B runs them after migration)${excludedValid.length ? ': ' + excludedValid.join(', ') : ''}; `
-        + `${excludedInvalid.length} invalid (recorded with an error; syntax errors in 3.0)${excludedInvalid.length ? ': ' + excludedInvalid.join(', ') : ''}.`;
+        + `${excludedInvalid.length} invalid (recorded with an error; syntax errors in 3.0)${excludedInvalid.length ? ': ' + excludedInvalid.join(', ') : ''}.`
+        + `\nExcluded, models with an interruptible region (0.4 rewrites or refuses it; gate D covers the rewriting): ${regions.length}${regions.length ? ': ' + regions.join(', ') : ''}.`;
     const pinned = pinnedExclusions();
     failures.push(...exclusionFailure('extended, valid', excludedValid, pinned.extendedValid), ...exclusionFailure('extended, invalid', excludedInvalid, pinned.extendedInvalid));
+    if (JSON.stringify([...regions].sort()) !== JSON.stringify([...EXTENDED_REGIONS].sort()))
+        failures.push(`extended: the models with an interruptible region are ${JSON.stringify(regions)}, pinned ${JSON.stringify(EXTENDED_REGIONS)} (EXTENDED_REGIONS)`);
     return { report, failures };
 }
 /** Compares one recorded set with the current results, collecting failures and runs that threw in 3.1.0. */
-function compare(recorded, actual, failures, threw) {
+function compare(recorded, actual, failures, threw, region = () => {}) {
     for (const [name, expected] of Object.entries(recorded.files)) {
         const now = actual[name];
+        if (now?.region) {
+            region(name);
+            continue;
+        }
         if (!now) {
             failures.push(`${name}: recorded but no longer in its models file`);
             continue;
         }
-        const missing = expected.diagnostics.filter(d => !now.diagnostics.includes(d)), extra = now.diagnostics.filter(d => !expected.diagnostics.includes(d));
+        const accepted = ACCEPTED_04[name]?.absent ?? [];
+        const missing = expected.diagnostics.filter(d => !now.diagnostics.includes(d) && !accepted.includes(d)), extra = now.diagnostics.filter(d => !expected.diagnostics.includes(d));
+        failures.push(...accepted.filter(d => !expected.diagnostics.includes(d) || now.diagnostics.includes(d)).map(d => `${name}: the accepted 0.4 difference (${ACCEPTED_04[name].rule}) no longer applies: ${d}`));
         failures.push(...missing.map(d => `${name}: diagnostic expected, absent: ${d}`), ...extra.map(d => `${name}: diagnostic not in 3.1.0: ${d}`));
-        if (now.astSha256 !== expected.astSha256)
-            failures.push(`${name}: normalized AST differs from 3.1.0`);
+        if (now.kept ? now.kept.astSha256 !== expected.astSha256 : now.astSha256 !== expected.astSha256)
+            failures.push(`${name}: normalized AST differs from 3.1.0${now.kept ? ' (the kept 2.2 grammar no longer reproduces it)' : ''}`);
+        else if (now.kept && now.astSha256 !== now.kept.n2Sha256)
+            failures.push(`${name}: the AST of the migrated model differs from the 2.2 AST after N2`);
         for (const [label, e, a] of [['run', expected.run, now.run], ...Object.keys(expected.cases ?? {}).map(t => [`case ${t}`, expected.cases[t], now.cases?.[t]])]) {
             if (e === undefined && a === undefined)
                 continue;

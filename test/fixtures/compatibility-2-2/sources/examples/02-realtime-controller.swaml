@@ -1,0 +1,65 @@
+package Control {
+  import Swaml::Views;
+  port def Temperature {
+    provides attribute temperature: real;
+  }
+  port def Commands {
+    provides event set(value: real);
+  }
+  component def Sensor {
+    port reading: Temperature;
+    operation sample() {
+      wait 1ms;
+      send reading.temperature(18.5);
+    }
+    schedule {
+      on every 10ms sample();
+    }
+  }
+  component def Controller {
+    reversed port reading: Temperature;
+    port command: Commands;
+    attribute target: real = 21.0;
+    operation regulate(measured: real) {
+      var power: real = (target - measured) * 0.1;
+      publish command.set(power);
+    }
+    schedule {
+      on receive reading.temperature(t) regulate(t) deadline 5ms;
+    }
+  }
+  component def Heater {
+    reversed port command: Commands;
+    attribute power: real = 0.0;
+    operation apply(value: real) {
+      power = value;
+    }
+    schedule {
+      on receive command.set(value) apply(value);
+    }
+  }
+  component Demo {
+    component sensor: Sensor;
+    component controller: Controller;
+    component heater: Heater;
+    connect samples (sensor.reading, controller.reading);
+    connect commands (controller.command, heater.command);
+  }
+  requirement Responsive {
+    attribute limitMs: uint = 5;
+  }
+  test ControlLoop of Demo {
+    /** A sample reaches the controller, which commands the heater within its deadline. */
+    wait 12ms;
+    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;
+  }
+  satisfy Responsive by Demo.controller;
+  verify Responsive by ControlLoop;
+  view overview: General of Demo;
+  view intent: Case of ControlLoop;
+  view sequence: Sequence of ControlLoop;
+  view inventory: Grid of Demo;
+  view architecture: Interconnect of Demo;
+  view logic: Flow of Demo.controller.regulate;
+  view timing: Timing of Demo.sensor.sample;
+}

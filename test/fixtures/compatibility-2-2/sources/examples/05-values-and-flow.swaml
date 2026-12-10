@@ -1,0 +1,31 @@
+package Values {
+  import Swaml::Math;
+  datatype Reading {
+    value: real;
+    unit: string;
+  }
+  enum Mode {
+    idle, active
+  }
+  component Demo {
+    attribute sum: int = 0;
+    attribute mode: Mode = Mode.idle;
+    attribute reading: Reading = record Reading {
+      value = 4.5;
+      unit = "C";
+    };
+    operation add(a: int, b: int) returns int {
+      return a + b;
+    }
+    operation boot() {
+      var values: int[3] =[1, 2, 3];
+      for (value: int in values) {
+        sum = add(sum, value);
+      }
+      mode = Mode.active;
+    }
+    schedule {
+      on start boot();
+    }
+  }
+}
