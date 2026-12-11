@@ -8,22 +8,29 @@
 // implementation, and compares; and it selects the saved views of each example's side file
 // (.vscode/swaml/diagrams/<example>.json, VEW-M03) with the language package's helper and compares them with the views of
 // 0.4. When the sources commit is in the clone, it also checks that each workspace example is exactly what swaml migrate
-// makes of its 0.4.0 text (a shallow clone skips that part and says so).
+// makes of its 0.4.0 text (a shallow clone skips that part and says so). The view filters of the 0.4.0 examples hold no
+// comment, so test/fixtures/compatibility-0-4/views/*.swaml are 0.4 sources written for this gate (review G2: comments
+// in every place a filter holds one, strings that look like comments); views-recorded.json holds, recorded once with the
+// same v0.4.0 build, what each of their views selects, and the check migrates each with swaml migrate --from 0.4 and
+// selects the saved views it writes.
 //
 // Every difference must be listed in ACCEPTED with the rule that makes it; an accepted difference that no longer
 // differs fails as well (gate E: an unnamed difference blocks).
 //
 //   node scripts/compatibility-0-4.mjs                                   check this build (out/)
 //   node scripts/compatibility-0-4.mjs record <built v0.4.0 checkout>    record once, from a clean build of v0.4.0
+//   node scripts/compatibility-0-4.mjs record-views <built v0.4.0 checkout>   the view fixtures, once, from the same build
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { summary as summaryD } from './compatibility-0-3-3.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'recorded.json');
+const viewFixtures = join(root, 'test', 'fixtures', 'compatibility-0-4', 'views');
+const viewsFixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'views-recorded.json');
 const RELEASE_COMMIT = '7ef3631c3d9e32813b488ac236c169292efb4689';
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const canonicalJson = value => JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -133,13 +140,93 @@ async function views0_5(model, models, base) {
     return Object.keys(out).length ? out : undefined;
 }
 
-async function record(buildRoot) {
-    if (existsSync(fixtureFile))
-        throw Error('Gate E is recorded once; recorded.json exists.');
-    const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
+const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
+/** The package.json of buildRoot, after checking that it is a clean checkout of v0.4.0. */
+function releaseBuild(buildRoot) {
     const pkg = JSON.parse(readFileSync(join(buildRoot, 'package.json'), 'utf8'));
     if (git(buildRoot, 'rev-parse', 'HEAD') !== RELEASE_COMMIT || pkg.version !== '0.4.0' || git(buildRoot, 'status', '--porcelain', '--', 'src', 'libraries', 'langium-config.json', 'package.json', 'package-lock.json'))
         throw Error(`Record only from a clean, built checkout of v0.4.0 (${RELEASE_COMMIT}).`);
+    return pkg;
+}
+/** The view fixtures: test/fixtures/compatibility-0-4/views/*.swaml, as paths relative to the repository root. */
+const viewFixtureFiles = () => existsSync(viewFixtures) ? readdirSync(viewFixtures).filter(f => f.endsWith('.swaml')).sort().map(f => `test/fixtures/compatibility-0-4/views/${f}`) : [];
+/** Parses one source with the implementation built at buildRoot; returns { models, errors }. */
+async function parsed(buildRoot, model, text) {
+    const base = pathToFileURL(buildRoot.replace(/[\\/]?$/u, '/')).href;
+    const { EmptyFileSystem } = await import(base + 'node_modules/langium/lib/index.js');
+    const { parseHelper } = await import(base + 'node_modules/langium/lib/test/index.js');
+    const { createSwamlServices } = await import(base + 'out/src/language/swaml-module.js');
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
+    const document = await parseHelper(Swaml)(text, { documentUri: `file:///${model}`, validation: true });
+    return { models: [document.parseResult.value], errors: (document.diagnostics ?? []).filter(d => d.severity === 1).map(d => `${d.range.start.line + 1}: ${d.message}`), base };
+}
+async function recordViews(buildRoot) {
+    if (existsSync(viewsFixtureFile))
+        throw Error('The view fixtures of gate E are recorded once; views-recorded.json exists.');
+    const pkg = releaseBuild(buildRoot), entries = {};
+    for (const model of viewFixtureFiles()) {
+        const text = readFileSync(join(root, ...model.split('/')), 'utf8').replaceAll('\r\n', '\n');
+        const { models, errors, base } = await parsed(buildRoot, model, text);
+        if (errors.length)
+            throw Error(`${model} is not a valid 0.4 source: ${errors.join('; ')}`);
+        entries[model] = { source: sha256(text), views: await views0_4(model, models, base) };
+    }
+    writeFileSync(viewsFixtureFile, JSON.stringify({
+        gate: 'E (swa.ml 0.5): what each view of the 0.4 view fixtures selects in release 0.4.0 (review G2: comments in filters)',
+        recordedWith: { release: 'v0.4.0', implementation: pkg.version, commit: RELEASE_COMMIT, node: process.version, command: 'node scripts/compatibility-0-4.mjs record-views <clean, built checkout of v0.4.0>' },
+        entries }, null, 2) + '\n');
+    return `Recorded the view fixtures of gate E: ${Object.values(entries).reduce((n, e) => n + Object.keys(e.views ?? {}).length, 0)} views of ${Object.keys(entries).length} file(s) from v0.4.0 (${RELEASE_COMMIT}) on Node.js ${process.version}.`;
+}
+/** The view fixtures checked with this build: each is migrated with swaml migrate --from 0.4 and its saved views selected. */
+async function checkViews() {
+    const failures = [], fixture = existsSync(viewsFixtureFile) ? JSON.parse(readFileSync(viewsFixtureFile, 'utf8')) : { entries: {} };
+    const { migrateFile } = await import(pathToFileURL(join(root, 'out', 'src', 'migrate', 'tools.js')).href);
+    const { sideFileWithViews } = await import(pathToFileURL(join(root, 'out', 'src', 'migrate', 'side-file.js')).href);
+    const { readSavedViews, selectView } = await import(pathToFileURL(join(root, 'out', 'src', 'language', 'presentation.js')).href);
+    let same = 0, total = 0;
+    const files = viewFixtureFiles();
+    for (const model of files.filter(m => !fixture.entries[m]))
+        failures.push(`${model}: a view fixture that views-recorded.json does not hold (record it with record-views from v0.4.0)`);
+    for (const [model, recorded] of Object.entries(fixture.entries)) {
+        total += Object.keys(recorded.views ?? {}).length;
+        if (!files.includes(model)) {
+            failures.push(`${model}: recorded, but no longer in the workspace`);
+            continue;
+        }
+        const text = readFileSync(join(root, ...model.split('/')), 'utf8').replaceAll('\r\n', '\n');
+        if (sha256(text) !== recorded.source) {
+            failures.push(`${model}: its text is not the text recorded with v0.4.0`);
+            continue;
+        }
+        const m = await migrateFile(text, [], '0.4');
+        if (m.refused.length || m.text === undefined) {
+            failures.push(`${model}: swaml migrate --from 0.4 refuses it: ${m.refused.map(r => `${r.line}:${r.column} ${r.reason}`).join('; ')}`);
+            continue;
+        }
+        const { models, errors } = await parsed(root, model, m.text);
+        if (errors.length) {
+            failures.push(`${model}: the migrated text does not validate: ${errors.join('; ')}`);
+            continue;
+        }
+        const update = sideFileWithViews(undefined, m.views ?? []);
+        const { views, problems } = readSavedViews(JSON.parse(update.text).views);
+        const actual = Object.fromEntries(views.map(v => [`${v.package}::${v.name}`, selectView(v, models).map(x => x.path)]));
+        for (const p of problems)
+            failures.push(`${model}: the saved views it writes have a problem: ${p}`);
+        for (const id of new Set([...Object.keys(recorded.views ?? {}), ...Object.keys(actual)])) {
+            if (canonicalJson(recorded.views?.[id]) === canonicalJson(actual[id]))
+                same++;
+            else
+                failures.push(`view ${id} of ${model}: selects ${canonicalJson(actual[id] ?? null).slice(0, 400)}, 0.4.0 selected ${canonicalJson(recorded.views?.[id] ?? null).slice(0, 400)}`);
+        }
+    }
+    return { report: `${same} of ${total} views of ${Object.keys(fixture.entries).length} view fixture(s) select what 0.4.0 selected`, failures };
+}
+
+async function record(buildRoot) {
+    if (existsSync(fixtureFile))
+        throw Error('Gate E is recorded once; recorded.json exists.');
+    const pkg = releaseBuild(buildRoot);
     const examples = exampleFiles(git(buildRoot, 'ls-tree', '-r', '--name-only', RELEASE_COMMIT, 'examples/').split('\n'));
     // The exact bytes at the release commit (git show without trimming).
     const text = path => execFileSync('git', ['-C', buildRoot, 'show', `${RELEASE_COMMIT}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
@@ -238,13 +325,17 @@ export async function check() {
         if (gone.length)
             failures.push(`${key}: no result shows the accepted difference ${gone.join(', ')} any more; remove it from ACCEPTED`);
     }
-    const report = `Gate E (examples of 0.4.0 after swaml migrate): ${same} of ${Object.keys(fixture.entries).length} results identical, ${accepted.length} with an accepted difference (${Object.values(ACCEPTED).map(a => a.reason).filter((r, i, all) => all.indexOf(r) === i).length} reasons); ${migrated ? `${Object.keys(fixture.sources).length - migrated.length} of ${Object.keys(fixture.sources).length} workspace examples are exactly what swaml migrate makes of their 0.4.0 text` : `the 0.4.0 sources commit is not in this clone, so the migrated texts were not compared`}; ${failures.length} failure(s).`;
+    const viewCheck = await checkViews();
+    failures.push(...viewCheck.failures);
+    const report = `Gate E (examples of 0.4.0 after swaml migrate): ${same} of ${Object.keys(fixture.entries).length} results identical, ${accepted.length} with an accepted difference (${Object.values(ACCEPTED).map(a => a.reason).filter((r, i, all) => all.indexOf(r) === i).length} reasons); ${migrated ? `${Object.keys(fixture.sources).length - migrated.length} of ${Object.keys(fixture.sources).length} workspace examples are exactly what swaml migrate makes of their 0.4.0 text` : `the 0.4.0 sources commit is not in this clone, so the migrated texts were not compared`}; ${viewCheck.report}; ${failures.length} failure(s).`;
     return { report, failures };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (process.argv[2] === 'record')
         console.log(await record(process.argv[3]));
+    else if (process.argv[2] === 'record-views')
+        console.log(await recordViews(process.argv[3]));
     else {
         const { report, failures } = await check();
         console.log(report);

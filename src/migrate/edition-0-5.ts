@@ -7,13 +7,30 @@
  * kept. Nothing else in a 0.4 source changes meaning in 0.5 by its text: the scheduling rule of 0.5 (ADR 0031) orders some
  * runs differently, which no text can keep, and the release notes name those runs.
  */
-import { EmptyFileSystem } from 'langium';
+import { CstUtils, EmptyFileSystem } from 'langium';
 import { createServicesForGrammar } from 'langium/grammar';
 import { createSwamlServices } from '../language/swaml-module.js';
 import { SwamlValueConverter } from '../language/swaml-syntax.js';
 import { documentationText, SAVED_VIEW_SCHEMA, type SavedView, type SavedViewKind } from '../language/presentation.js';
 import { GRAMMAR_0_4 } from './grammar-0-4.js';
 
+/**
+ * The text of a 0.4 where filter without its comments (review G2): its tokens as written, with the layout between two of
+ * them kept when it is spaces or tabs on one line and written as one space otherwise (a comment, a line break). The filter
+ * grammar of a saved view has no comments, so a comment kept in the text would make the filter unreadable.
+ */
+function filterText(filter: any, source: string): string {
+    const leaves = [...CstUtils.flattenCst(filter.$cstNode)].filter(l => !l.hidden);
+    let out = '';
+    leaves.forEach((leaf, i) => {
+        if (i) {
+            const gap = source.slice(leaves[i - 1].end, leaf.offset);
+            out += /^[ \t]*$/.test(gap) ? gap : ' ';
+        }
+        out += leaf.text;
+    });
+    return out;
+}
 /** A parse result of either grammar. */
 export type Parsed = { value: any; lexerErrors: unknown[]; parserErrors: unknown[] };
 let kept: Promise<(text: string) => Parsed> | undefined;
@@ -92,7 +109,7 @@ export async function migrateTo0_5(source: string): Promise<Edition05Migration> 
             if (e.subject !== undefined)
                 view.of = e.subject;
             else
-                view.include = (e.selections ?? []).map((s: any) => ({ path: s.subject, ...(s.recursive ? { recursive: true } : {}), ...(s.filter ? { where: s.filter.$cstNode.text } : {}) }));
+                view.include = (e.selections ?? []).map((s: any) => ({ path: s.subject, ...(s.recursive ? { recursive: true } : {}), ...(s.filter ? { where: filterText(s.filter, source) } : {}) }));
             const doc = documentationText(e);
             if (doc)
                 view.documentation = doc;
