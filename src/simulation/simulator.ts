@@ -654,6 +654,16 @@ class Interpreter {
     private sent: Sent[] = [];
     /** 0.5: the offer ordinal of the message the previous expectation matched; 0 before the first (EXP-R02). */
     private expectMark = 0;
+    /**
+     * 0.5 (EXP-R02, approver ruling): the last observation ordinal before the script's most recent send, call, wait or
+     * receive started; 0 before the first. A later expectation is met only by a message offered after it.
+     */
+    private actionMark = 0;
+    /** Marks the start of a send, call, wait or receive of the case script (EXP-R02). */
+    private scriptAction(f: Frame): void {
+        if (f.script && this.expects)
+            this.actionMark = this.trace.length;
+    }
     /** Delivery events so far: the delivery order of queued input (SIF-R03, SIF-R05). */
     private deliveries = 0;
     /** The persistent activation of each periodic machine, by operation occurrence (SIF-R14). */
@@ -1412,6 +1422,7 @@ class Interpreter {
                 const target = this.components.get(scripted.path);
                 if (!target)
                     throw new RuntimeFault('Type', `${scripted.path} does not run in this package`);
+                this.scriptAction(f);
                 yield* this.borrow(f, target);
                 const saved = { c: f.c, op: f.op, script: f.script, at: f.at, out: f.out };
                 target.lock = f;
@@ -1441,7 +1452,9 @@ class Interpreter {
             }
             if (!remote && op && isExecutable(op))
                 return yield* this.call(op, args, f, local, outs);
-            const reply = yield { kind: 'request', endpoint: this.concrete(f, e.target, local), args, site:e };
+            const endpointName = this.concrete(f, e.target, local);
+            this.scriptAction(f);
+            const reply = yield { kind: 'request', endpoint: endpointName, args, site:e };
             if (reply?.failure)
                 throw new RuntimeFault(reply.failure);
             outs.forEach((n, i) => { if (n && reply?.out?.[i])
@@ -1563,13 +1576,17 @@ class Interpreter {
         else if (a.isWait(s) && s.delay) {
             // A computed wait is evaluated when the statement starts waiting (WP4-S03, WP4-R02).
             const duration = durationValue(yield* this.evaluate(s.delay, f, local));
+            this.scriptAction(f);
             yield { kind: 'wait', duration, durationNs: duration };
         }
-        else if (a.isWait(s))
+        else if (a.isWait(s)) {
+            this.scriptAction(f);
             yield { kind: 'wait', duration: nanos(s.duration!) };
+        }
         else if (a.isReceive(s)) {
             // A computed timeout is evaluated when the statement starts waiting, before any input is taken (WP4-S03, WP4-R02).
             const computed = s.timeoutValue ? durationValue(yield* this.evaluate(s.timeoutValue, f, local)) : undefined;
+            this.scriptAction(f);
             const reply = yield computed !== undefined ? { kind: 'receive', branches: s.branches, timeout: computed, durationNs: computed } : { kind: 'receive', branches: s.branches, timeout: s.timeout ? nanos(s.timeout) : undefined };
             if (reply?.input && reply.branch && a.isReceiveBranch(reply.branch)) {
                 const scope = new Map(local);
@@ -1587,6 +1604,7 @@ class Interpreter {
             const args: Value[] = [];
             for (const e of s.args)
                 args.push(yield* this.evaluate(e, f, local));
+            this.scriptAction(f);
             this.emit(f, this.concrete(f, s.endpoint, local), args, s);
         }
         else if (a.isAssert(s)) {
@@ -2622,10 +2640,12 @@ class Interpreter {
         const resolved = expectation(s).expectation;
         if (!resolved)
             throw new RuntimeFault('Type', `${s.$cstNode?.text ?? 'expect'} names no message of the subject`);
-        const values: Value[] = [];
+        // A call in the statement's own values or deadline is part of the expectation, not an action before it (EXP-R02).
+        const mark = this.actionMark, values: Value[] = [];
         for (let i = 0; i < s.args.length; i++)
             values.push(widen(yield* this.evaluate(s.args[i], f, local), resolved.valueTypes[i]));
         const deadline = s.deadlineValue ? durationValue(yield* this.evaluate(s.deadlineValue, f, local)) : s.deadline ? nanos(s.deadline) : undefined;
+        this.actionMark = mark;
         f.at = s;
         const from = this.expectFloor(), start = this.time;
         const matches = (x: Sent) => x.ordinal > from && this.expectMatches(resolved, values, x);
@@ -2640,13 +2660,13 @@ class Interpreter {
             this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'met', message: met.id, offeredNs: met.time, sourcePort: met.source, targetPort: met.target, member: met.member });
             return voidValue();
         }
-        const near = this.nearest(resolved, from);
+        const near = this.nearest(resolved, values, from);
         this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'missed', ...(near ? { nearest: near.id } : {}) });
         const none = deadline === undefined ? 'no such message had been sent (within waits for one)' : 'no such message was sent in time';
         throw new RuntimeFault('Expectation', `Expectation not met: ${s.$cstNode!.text.replace(/\s*;\s*$/, '')}: ${near ? this.nearMiss(resolved, values, near, from) : none}`);
     }
     /** 0.5: the offer ordinal after which an expectation is met (EXP-R02). */
-    private expectFloor(): number { return this.expectMark; }
+    private expectFloor(): number { return Math.max(this.expectMark, this.actionMark); }
     /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
     private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
         return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
@@ -2665,14 +2685,19 @@ class Interpreter {
         const args = this.expectedArgs(e, x);
         return values.every((v, i) => !!args[i] && JSON.stringify(plain(v)) === JSON.stringify(plain(widen(args[i], e.valueTypes[i]))));
     }
-    /** The message sent instead that a missed expectation names: the latest of its kind in the window, else before it. */
-    private nearest(e: Expectation, from: number): Sent | undefined {
-        const same = this.sent.filter(x => this.sameMessage(e, x));
-        return same.filter(x => x.ordinal > from).at(-1) ?? same.at(-1);
+    /**
+     * The message sent instead that a missed expectation names, the latest of the first kind found: in the window with the
+     * expected values (another operation sent it), before the window and otherwise matching (sent too early), in the
+     * window with other values, any other.
+     */
+    private nearest(e: Expectation, values: Value[], from: number): Sent | undefined {
+        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.ordinal > from;
+        const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
+        return same.filter(x => inWindow(x) && this.sameValues(e, values, x)).at(-1) ?? same.filter(x => !inWindow(x) && full(x)).at(-1) ?? same.filter(inWindow).at(-1) ?? same.at(-1);
     }
     private nearMiss(e: Expectation, values: Value[], x: Sent, from: number): string {
         const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
-        const why = x.ordinal <= from ? 'before the message the previous expectation matched' : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
+        const why = x.ordinal <= from ? (this.actionMark >= this.expectMark ? 'before the script\'s last send, call, wait or receive started' : 'before the message the previous expectation matched') : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
         return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {

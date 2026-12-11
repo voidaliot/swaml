@@ -15,6 +15,7 @@ const shop = (script: string, extra = '') => `package Shop {
   port def Cash { provides event pay(amount: uint); }
   port def Beat { provides attribute alive: bool = false; }
   port def Bank { requires operation authorize(amount: uint, out code: int); }
+  port def Kick { provides event go(v: uint); }
   component def Customer { port panel: Panel; }
   component def Controller {
     reversed port panel: Panel; port cash: Cash; port wd: Beat; port bank: Bank;
@@ -28,9 +29,14 @@ const shop = (script: string, extra = '') => `package Shop {
   component def Monitor { reversed port wd: Beat; attribute seen: bool = false; operation look() { seen = wd.alive; } schedule { on every 5ms look(); } }
   component def BankHost { reversed port bank: Bank; operation authorize(amount: uint, out code: int) { code = 1; } schedule { on receive bank.authorize(amount, code) authorize(amount, code); } }
   component def Machine {
-    reversed port panel: Panel;
+    reversed port panel: Panel; port kickOut: Kick; reversed port kickIn: Kick;
+    attribute kicked: uint = 0;
+    operation kickOff(v: uint) { send kickOut.go(v); }
+    operation took(v: uint) { kicked = v; }
     component controller: Controller; component dispenser: Dispenser; component monitor: Monitor; component host: BankHost;
     connect (panel, controller.panel); connect (controller.cash, dispenser.cash); connect (controller.wd, monitor.wd); connect (controller.bank, host.bank);
+    connect (kickOut, kickIn);
+    schedule { on receive kickIn.go(v) took(v); }
   }
   ${extra}
   component m: Machine; component customer: Customer; connect (customer.panel, m.panel);
@@ -179,4 +185,40 @@ test('EXP-G01 malformed expectations recover without exceptions', async () => {
         assert.ok(r.errors.some(e => e.code === 'SW2000'), text);
         assert.ok(!r.errors.some(e => /exception|cannot read|undefined/i.test(String(e.message))), text + ': ' + JSON.stringify(r.errors));
     }
+});
+
+// Approver ruling on EXP-R02 (11 December 2026): a message counts only after the start of the script's most recent send,
+// call, wait or receive as well, so a message the subject sent before the script acted does not pass a case.
+test('EXP-R02 a stale periodic message sent before the script\'s last action is not matched', async () => {
+    // alive(false) at 10 ms is before the send at 12 ms; the next alive(false) is at 30 ms.
+    const stale = await play('wait 12ms; send customer.panel.request(5); expect m.controller.wd.alive(false) to m.monitor within 15ms;');
+    assert.deepEqual([stale.result.result, stale.result.reason, stale.expects[0].result], ['fail', 'Expectation', 'missed']);
+    assert.match(stale.result.message ?? '', /the nearest was m\.controller\.wd\.alive\(false\) to m\.monitor\.wd, sent at 10000000ns before the script's last send, call, wait or receive started$/);
+    const later = await play('wait 12ms; send customer.panel.request(5); expect m.controller.wd.alive(false) to m.monitor within 20ms;');
+    assert.deepEqual([later.result.result, later.expects[0].offeredNs], ['pass', 30_000_000]);
+    // A wait is an action too: what is sent during the wait counts, what was sent before it does not.
+    const during = await play('wait 5ms; wait 12ms; expect m.controller.wd.alive(false) to m.monitor;');
+    assert.deepEqual([during.result.result, during.expects[0].offeredNs], ['pass', 10_000_000]);
+    const before = await play('wait 12ms; wait 1ms; expect m.controller.wd.alive(false) to m.monitor;');
+    assert.equal(before.result.result, 'fail');
+    // Expectations in a row share the starting point: the second is met by a message after the first one's match.
+    const row = await play('wait 12ms; send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser within 1ms; expect m.controller.wd.alive(true) to m.monitor within 10ms;');
+    assert.deepEqual([row.result.result, ...row.expects.map(t => t.offeredNs)], ['pass', 12_000_000, 20_000_000]);
+});
+
+test('EXP-R02 a message sent in the same instant after the script\'s send is matched', async () => {
+    const { result, expects } = await play('wait 12ms; send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser within 1ms;');
+    assert.equal(result.result, 'pass', result.message);
+    const send = result.run!.trace.find(t => t.kind === 'publish' && String(t.subject).startsWith('customer.panel'))!;
+    assert.deepEqual([send.timeNs, expects[0].offeredNs], [12_000_000, 12_000_000]);
+});
+
+test('EXP-R02 a call followed by expect ... from the called operation is met by what the call sent', async () => {
+    // The subject's own operation sends go through its own route; the message is sent during the call, after it started.
+    const { result, expects } = await play('m.kickOff(5); expect m.kickOut.go(5) from kickOff to m;');
+    assert.equal(result.result, 'pass', result.message);
+    assert.deepEqual(expects.map(t => [t.result, t.sourcePort, t.targetPort, t.member]), [['met', 'm.kickOut', 'm.kickIn', 'go']]);
+    // A second call starts after it: the first call's message no longer meets an expectation.
+    const second = await play('m.kickOff(5); m.kickOff(6); expect m.kickOut.go(5) from kickOff to m;');
+    assert.equal(second.result.message, 'Expectation not met: expect m.kickOut.go(5) from kickOff to m: the nearest was m.kickOut.go(5) to m.kickIn, sent at 0ns before the script\'s last send, call, wait or receive started');
 });
