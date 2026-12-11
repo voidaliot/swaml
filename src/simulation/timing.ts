@@ -89,7 +89,8 @@ export function projectOperationTiming(result: SimulationResult): {
             }
             continue;
         }
-        if (['release', 'dispatch', 'ready', 'wait', 'receiveWait', 'requestWait'].includes(e.kind)) {
+        // 0.5 (EXP-T01): a case script waiting at an expect with within is suspended, as at a receive.
+        if (['release', 'dispatch', 'ready', 'wait', 'receiveWait', 'requestWait', 'expectWait'].includes(e.kind)) {
             const previous = open.get(id);
             if (previous)
                 previous.endNs = e.timeNs;

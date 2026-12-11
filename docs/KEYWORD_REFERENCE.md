@@ -1,8 +1,8 @@
 # swa.ml 0.5 keyword reference
 
-Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 15 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
+Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 18 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
 
-[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [int](#keyword-int) · [ms](#keyword-ms) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [wait](#keyword-wait) · [while](#keyword-while)
+[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [expect](#keyword-expect) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [from](#keyword-from) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [int](#keyword-int) · [ms](#keyword-ms) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [wait](#keyword-wait) · [while](#keyword-while) · [within](#keyword-within)
 
 ## Keyword: after
 
@@ -196,6 +196,14 @@ Leaves the state it is written in and goes on with what is written next (exit;),
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
+## Keyword: expect
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
 ## Keyword: fail
 
 Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.
@@ -219,6 +227,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 **Context:** Loops and copied iteration. **Grammar:** For, ForEach. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
+## Keyword: from
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: if
 
@@ -504,7 +520,7 @@ Declares a test: a package member that may name a top-level subject occurrence w
 
 Starts a jump to a state, to S; (SIF-G01), or introduces the case of an associate link.
 
-**Context:** States as steps of the flow. **Grammar:** Jump, Association, Name. **Name use:** contextual.
+**Context:** States as steps of the flow. **Grammar:** Jump, Expect, Association, Name. **Name use:** contextual.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -587,6 +603,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 **Context:** Loops and copied iteration. **Grammar:** While. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
+## Keyword: within
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Symbols and precedence
 

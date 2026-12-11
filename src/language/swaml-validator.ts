@@ -1479,7 +1479,7 @@ export class SwamlValidator {
     }
     /** A component index of a test path (WP1-S06): literal (SW2010), inside the multiplicity (SW2002), and only on a part family. */
     /**
-     * 0.5 (EXP-S01 to EXP-S07, EXP-D01 to EXP-D09): an expectation of a case script names a message its subject's parts
+     * 0.5 (EXP-S01 to EXP-S05, EXP-D01 to EXP-D09): an expectation of a case script names a message its subject's parts
      * exchange. What does not exist is SW2030 with data.missing naming it (part, port, member, route or operation) and
      * where it would go, so an editor can offer to create it; a from operation that never sends the member warns
      * (SW2031). Values are typed as the member's payload, the deadline as a wait's duration.

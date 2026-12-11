@@ -1004,7 +1004,7 @@ Normative chapter of [swa.ml 0.4](LANGUAGE_SPECIFICATION.md).
 
 A port def owns named provides/requires attribute, event and operation members. An attribute carries one typed value, an event has copied in parameters, and an operation has in/out parameters and an optional returns result; without returns it has no result. From 0.4 no member is marked idempotent (KWR-S04). Interfaces, interface kinds, versions, roles and separate signals do not exist.
 
-A component uses port p: Definition; or an inline port body. reversed flips every member direction. optional is a prefix that waives that port's closure requirement; it does not waive required ports elsewhere on a forwarding chain. A provided attribute/event is emitted by this side; a provided operation is implemented by this side. Requires means the opposite.
+A component uses port p: Definition; or an inline port body. From 0.5 a port written with a definition may have a count, port lower: Link[2];, which makes it a port family of separate element ports (section 2.3, PRT-S01). reversed flips every member direction. optional is a prefix that waives that port's closure requirement; it does not waive required ports elsewhere on a forwarding chain. A provided attribute/event is emitted by this side; a provided operation is implemented by this side. Requires means the opposite.
 
 Every provided attribute/event MUST have syntactic operation emission provenance. Every required event and provided operation, and every required attribute that is not sampled (section 2.6), MUST have exactly one owner: a schedule entry, the event lines of one operation with states (chapter 3.6), or one receive statement (0.4 has no interrupt regions, KWR-G01). Several event lines on the member in that one operation, in one state or in several, are one owner. A sampled required attribute has zero or one consuming owner; sampling is not ownership. A forwarded boundary is never also locally handled or emitted. An interface-only component (section 1.2) is exempt from these provenance and owner rules.
 
@@ -1036,6 +1036,67 @@ A connect may also be a package member. Each end of a package connection is occu
 Boundary-to-child endpoints derive forwarding when same-direction compatibility holds. Forwarding has no queue or policy; a policy is an error. Each boundary and child port is forwarded at most once. Other endpoints derive a connection using opposite-direction compatibility. Invalid endpoints report the applicable compatibility failures. Self connections and duplicate endpoint pairs, including duplicates after forwarding resolution, are errors.
 
 Closure is checked per package. Every nonoptional port of every occurrence of the package's top-level occurrences MUST resolve through any forwarding aliases to a connection: inside its component as before or, for a port of a top-level occurrence, through package connections. Closure inside a component is unchanged. A required attribute or operation has exactly one peer after forwarding. Event-only required ports permit multiple peers. A connector owns its queue identities per expanded occurrence, direction and member; sharing a named policy never shares queues. Distinct connections remain independent under fanout. Partial fanout effects committed before a failed offer remain committed.
+
+### Port families (0.5)
+
+A port may have a count, as a part has one ([ADR 0032](decisions/0032-port-counts.md), issue #84). Each element of a port family is a port of its own, so a component that talks to every element of a part family has one port per element without writing one, and one `connect` joins them element to element ([example 66](../examples/66-port-families.swaml)):
+
+```swaml
+package Channels {
+  port def Link {
+    provides event frame(seq: uint);
+    requires event ack(seq: uint);
+  }
+  component def Adapter {
+    port lower: Link;
+    attribute seq: uint = 0;
+    operation transmit() {
+      seq = seq + 1;
+      send lower.frame(seq);
+    }
+    operation confirmed(n: uint) {
+    }
+    schedule {
+      on every 10ms transmit();
+      on receive lower.ack(n) confirmed(n);
+    }
+  }
+  component def Hub {
+    reversed port lower: Link[2];
+    attribute frames: uint[2] = [0, 0];
+    operation take(channel: uint, seq: uint) {
+      frames[channel] = frames[channel] + 1;
+      send lower[channel].ack(seq);
+    }
+    schedule {
+      on receive lower[k].frame(seq) take(k, seq);
+    }
+  }
+  component Station {
+    component channels: Adapter[2];
+    component hub: Hub;
+    connect radio (channels.lower, hub.lower);
+  }
+}
+```
+
+| ID | Rule |
+| --- | --- |
+| PRT-S01 | **Count.** `port p: D[n];` declares a port family of n element ports, also with `redefines`, `optional` and `reversed`, in a definition, a part or an instance; a boundary port may be a family. The count is a positive literal, as a part's (a count that is not a positive safe integer is SW2004). A port written with a body takes none (grammar). |
+| PRT-S02 | **Elements.** `p[0]` to `p[n-1]` are separate ports of every occurrence: each has its own connections, routes, queues, sample cells (WP6-R01), owners, closure and peer rule (a port that requires attributes or operations needs one peer, per element). `optional` makes every element optional and `reversed` reverses every element. The family name alone names no port. |
+| PRT-S03 | **Structure names an element by a literal.** A connection end, of a component or of a package, names an element as a part family member is named: `hub.lower[1]`, `lower[0]`, `channels[0].lower`, `radio.lower[1]`. An index on a single port, an index outside the count and a name as index are SW2002 (PRT-D01, PRT-D02). |
+| PRT-S04 | **Whole ends.** A connection end written without the index of one family stands for every element of it in index order: a port family (`hub.lower`) or the port of a part family (`channels.lower`). An end that leaves out the index of both a part family and a port family is an error (PRT-D03). Two whole ends of the same count join element i to element i; a whole end and a single port join every element to that port; whole ends of different counts are an error (PRT-D04), with no default pairing and no every-to-every. Each joined pair is a connection, or a forwarding, of its own under every rule of this section: compatibility, policies and member policies, duplicates, a port forwarded at most once, the peer rule and closure. So a whole family forwarded to a single port forwards that port more than once (SW2004). A finding of one pair of several names the pair's two ends after the connection (PRT-D05); a compatibility finding shared by every pair is reported once. |
+| PRT-S05 | **Identities.** A port element is `occurrence.port[i]` wherever a port has an identity: sample cells, run and trace port fields, the projection and diagram keys (PRT-T01, PRT-M01). Each joined pair of a connection of whole ends is a route whose identity is the connection's own followed by the element index of the family end, `radio[1]`, `@connect2[0]`, `@package1[1]`; a connection between two single ports, the only kind 0.4 has, keeps its 0.4 identity. A binding file (`swaml-binding/1`) names element routes the same way, without a schema change (WP8-M03). |
+| PRT-S06 | **Behaviour names an element.** A send, a request and a sampled read at a family name the element, `send lower[0].frame(f);`, `lower[k].read()`, `lower[k].rssi`, by a literal or by a name of a visible integral local, parameter or binding; an expression is written into a local first, so an endpoint stays a path (PRT-D07). A literal outside the count is SW2002 (PRT-D02). The family name without an index is an error in every behaviour position (PRT-D06): a send to every element is a loop that says so. |
+| PRT-S07 | **Inputs bind the index.** In an input position, a schedule `on receive`, a receive branch or a state's event line, the index is a literal, for one element, or a name, for every element: `on receive lower[k].frame(f) take(k, f);` binds `k`, a read-only `uint`, to the index of the element the message came through, as the trigger binds `f` to a value. The name is always a new binding: a name already visible there, an attribute, a constant, a parameter, a local or a binding of the same trigger, is an error (PRT-D08), never a filter by its value and never a shadow. Triggers that differ only in the name of a bound index are the same trigger (WP4-S07). |
+| PRT-S08 | **Owners and emissions per element.** An input with a bound index owns its member on every element, one with a literal on that element; every element member still needs exactly one owner (chapter 2.1), so `on receive lower[k].frame(f)` and `on receive lower[0].frame(f)` in one component are two owners of `lower[0].frame` (SW2005). A send with a literal emits on that element and a send with a name on every element, for the emission provenance rule of chapter 2.1. |
+| PRT-S09 | **Redefinition keeps the count.** A `redefines port` with another count, or with a count where the inherited port has none, or none where it has one, is the redefinition error SW2003 `Redefinition of {name} must preserve category, signature and type.`: inherited behaviour names the elements. |
+| PRT-S10 | **Case scripts.** A case script sends at, calls and receives from an element of an actor's port family by the same rules, `send panel.keys[1].press();`, `on receive panel.lamps[k].show(v) { … }`, and an expectation names an element of a subject part's port by a literal (EXP-S02). |
+| PRT-R01 | **An index read at run time.** A name index of a send, request or sampled read is read when the statement runs; a value outside the count is the runtime failure `Bounds`, as for an array place (WP1-R04), and nothing is sent or read. |
+| PRT-R02 | **Bound index.** A message delivered to an element of a family whose input binds the index binds it to that element's index for the activation, branch or line it starts, with its values. |
+| PRT-R03 | **Routes per pair.** Every joined pair of a connection of whole ends has its own queues under the effective policy of each member route (WP6-R05); fanout from a single port to a whole family end follows route order, element 0 first. |
+
+Nothing changes for 0.4 sources: a count after a port, an index on a port, a connection end without the index of a part family, and an index in a trigger, an endpoint or a call path to a port were all errors in 0.4, and port and route identities change only for port families and connections of whole ends.
 
 ## 2.4 Versioned policies and queues
 
@@ -1507,7 +1568,7 @@ The station is ready when the cable check has waited 3 ms and the supply has sai
 
 ## 3.7 Case scripts
 
-A use case or test whose body holds statements after its optional documentation is a case script ([ADR 0019](decisions/0019-package-context.md)). Its statements are the statement language of section 3.3: var, assignment to places rooted in its own locals or answering-branch out bindings (WP1-S05), send, calls, on receive … or receive … or after D, wait, if, while, until, for, for in, assert, fail and return. A case owns no nested operations, states or schedule entries. A case with statements needs of; a case without statements records intent only. Case scripts do not sample ports; they keep `on receive` at actor ports (WP6-S09): `occurrence.port.member` on a port that opts in to sampling is SW2010 `A case script cannot sample {port}.{member}; use on receive.` (WP6-D08).
+A use case or test whose body holds statements after its optional documentation is a case script ([ADR 0019](decisions/0019-package-context.md)). Its statements are the statement language of section 3.3: var, assignment to places rooted in its own locals or answering-branch out bindings (WP1-S05), send, calls, on receive … or receive … or after D, wait, if, while, until, for, for in, assert, fail and return, and from 0.5 expect (EXP-S01). A case owns no nested operations, states or schedule entries. A case with statements needs of; a case without statements records intent only. Case scripts do not sample ports; they keep `on receive` at actor ports (WP6-S09): `occurrence.port.member` on a port that opts in to sampling is SW2010 `A case script cannot sample {port}.{member}; use on receive.` (WP6-D08).
 
 A script is the environment of its subject. Its endpoints are occurrence.port.member, where occurrence is a top-level component occurrence of the case's package that is not the subject, is associated with the case by associate occurrence to Case; and is interface-only. send sets a provided attribute or emits a provided event of that actor port; on receive waits for a required attribute or event of it; a call such as customer.panel.withdraw(200) requests a required operation and suspends like any request. on receive occurrence.port.op(bindings) { … } on a provided operation of the actor port is a branch of on … or … that answers a request for it (KWR-S01; 3.2 wrote on call), allowed only in case scripts. Inside it return v; is the reply exactly like the result of a served operation: out bindings are mutable and their values return with the reply, a non-void branch returns or fails on every path, and a failure inside the branch replies with a remote failure and fails the case. Any other return ends the case and has no value. Operations keep port.member endpoints and serve requests through schedule entries on receive.
 
@@ -1557,6 +1618,28 @@ package Fleet {
 ```
 
 SW2010 reports a script without of, an actor that is not associated or not interface-only, the subject used as an actor, private reads or non-subject direct calls from a use case, and test inspection outside the subject and explicitly associated software roots. SW2004 reports emission and call endpoints of the wrong shape, kind or direction and SW2005 input endpoints; SW2006 reports a receive statement answering a request outside case scripts, communicating or suspending test-helper calls outside the primary subject and answering branches without a reply on every path; SW2002 reports values, bindings and results.
+
+### Expected messages (0.5)
+
+A case script states a message the parts of its subject must exchange with `expect` ([ADR 0033](decisions/0033-case-expectations.md), issue #88). The run checks it at the message's offer; the statement never sends, injects or changes a message, so destination injection stays forbidden (chapter 2.1). In [example 67](../examples/67-case-expectations.swaml) the anti-pinch function of a door reports to the watchdog manager, and stops the motor once the actor strip detects an obstacle:
+
+```text
+expect door.antiPinch.wd.alive(true) from check to door.wdgM within 20ms;
+send strip.sensor.obstacle();
+expect door.antiPinch.motor.stop() from detect to door.driver within 1ms;
+expect door.antiPinch.wd.alive(false) from detect to door.wdgM;
+```
+
+| ID | Rule |
+| --- | --- |
+| EXP-G01 | **Grammar.** `expect sender.port.member ( values )? (from operation)? to receiver (within Duration \| within ( Expression ))? ;`. `expect`, `from` and `within` are contextual words of 0.5: they stay basic names everywhere else, and a 0.4 name `expect`, `from` or `within` keeps its meaning. A statement beginning `expect` followed by a path was a syntax error in 0.4. |
+| EXP-S01 | **Where.** `expect` is a statement of a use case or test script, wherever a script statement may stand; anywhere else it is SW2030 (EXP-D01). |
+| EXP-S02 | **Sender and message.** The sender path is the case's subject or an occurrence inside it, a part family member named by a literal index (WP1-S06), followed by one of its ports, a port family element named by a literal index (PRT-S10), and a member of that port. A path outside the subject is SW2010 (EXP-D02). The member is one the sender's port sends after reversal: a provided event or attribute, or a required operation, whose request is the message (EXP-D04). |
+| EXP-S03 | **Receiver and route.** The receiver is the subject or an occurrence inside it, or one of that occurrence's ports. A route of the member from the sender's port must reach a port of the receiver after forwarding, as a run of the case's package resolves routes (chapter 2.3); otherwise SW2030 names the ports it does reach (EXP-D05). |
+| EXP-S04 | **from.** `from op` names an operation of the sender occurrence (EXP-D06). If op neither sends the member through the sender's port, or element, nor calls locally an operation that does, the statement warns with SW2031 (EXP-D07): a case may be written before the send exists, and fails until it does. |
+| EXP-S05 | **Values and deadline.** Values, when the parentheses are written, are as many as the message carries: the attribute's value, the event's parameters or the request's `in` parameters (EXP-D08), each typed as that payload, with the expression rules of a send. Without parentheses any values meet the expectation. The deadline has the rules of a `wait`: a duration literal, or a computed duration in parentheses (WP4-S03), evaluated when the statement starts. |
+
+What is missing for an expectation, a part, a port, a member, a route or the `from` operation, is one SW2030 at its place whose diagnostic data names what is missing and where it would go (`data.missing` with the occurrence, structure, port or connection ends), so an editor offers to create it in the same edit (EXP-D03, EXP-D05, EXP-D06). An edit that would also add emitters to other providers of a port definition shows its preview before it is applied. Expectations run as chapter 6.7 states (EXP-R01 to EXP-R04).
 
 
 ---
@@ -1703,6 +1786,8 @@ Flow covers statements, nested operation calls, loops, receive and function-owne
 | SW2024 | Information (0.4): a state with nothing to look at, which rests where 3.2 passed through it (RST-D01) |
 | SW2025 | Warning (0.4): an inline part named almost like an inherited part, most likely a misspelled addition (INL-D01) |
 | SW2021 | Warning (3.0): an operation placement on a platform without a `Swaml::Os` task, which changes no run and which only T7 uses (WP8-D12) |
+| SW2030 | Expectations (0.5): an `expect` outside a case script and what an expectation names that does not exist or does not send or reach (EXP-D01, EXP-D03 to EXP-D06, EXP-D09), with what is missing as diagnostic data |
+| SW2031 | Warning (0.5): an expectation's `from` operation that neither sends the expected member nor calls an operation that does (EXP-D07) |
 
 Diagnostics added by 3.0, 3.1 (PAR-D01 to PAR-D07), 3.2 (ADD-D01 to ADD-D04, UNR-D01) and 0.4 (RST-D01, KWR-D01 to KWR-D03, INL-D01 to INL-D04). Message shapes are templates; implementations may add context but keep the leading clause stable. All are errors except WP4-D06, WP4-D08, WP7-D03, WP7-D04, WP8-D12, ADD-D03, UNR-D01 and INL-D01 (0.4), which are warnings, and RST-D01 (0.4), which is information. A diagnostic of WP6 applies only to a reference `p.m` of a member that opts in to sampling (an attribute member with an initial value, 3.0 syntax), to behaviour inherited with such a reference or to a member-policy body, so every 2.2 source keeps its diagnostics.
 
@@ -1778,6 +1863,25 @@ Diagnostics added by 3.0, 3.1 (PAR-D01 to PAR-D07), 3.2 (ADD-D01 to ADD-D04, UNR
 | ADD-D02 | SW2003 | A child usage without `redefines`, named like a part of its owner's base, that names another definition or multiplicity than that part's (ADD-S02), at the usage. In 3.1 this was `Inherited member {name} needs redefines.`; a redefinition check that also fails (`Redefinition of {name} must preserve category, signature and type.`) is reported as before | `Part {name} adds to the inherited part {name}: {definition}[{n}], so it names no definition or that one; write redefines to replace it.` (`[{n}]` only for a family). Quick fix: insert `redefines ` at the start of the usage, which makes it the 3.1 part redefinition (it drops what the part wrote), offered only when that redefinition is valid (a subtype and the same multiplicity); `data.inherited` is the identity of the inherited part. |
 | ADD-D03 | SW2023, warning | An entry of an addition with the trigger identity of an inherited entry (ADD-S04), written without `redefines`, at the entry: it is ignored | `Entry {entry} is already inherited from {declaration}; this one is ignored. Write redefines to replace it.` When its arguments, release guard, deadline or `concurrent` flag differ from the inherited entry's: `…; this one is ignored, and its different {arguments, release guard, deadline and concurrent flag} {is / are} not used. Write redefines to replace it.` {entry} is the trigger and operation as in WP7-D04 (`on every 5ms filterGlitch`). Arguments and guards are compared as display text with the bindings renamed by position (`on receive p.m(w) f(w)` is the same as `on receive p.m(v) f(v)`), literal deadlines by their nanoseconds. The ignored entry's arguments, guard and literal deadline (not above the period) are typed as if it were written `redefines`, so their errors are reported. Quick fixes: insert `redefines ` before the entry (`data.suggestedEdits`), offered only for an entry that is not `concurrent`, not an `on call` entry, has no computed deadline and releases an operation without states, since those entries meet further rules once they replace; or remove the entry (`data.alternativeEdits`, always offered); `data.inherited` is the statement identity of the inherited entry (`Door::DoorControlUnit.ioIn/schedule/0`), `data.differences` the differing parts. No other diagnostic (WP7-D03, WP7-D04) is reported for an ignored entry. |
 | ADD-D04 | SW2007 | `redefines` on an entry with no inherited entry of the same trigger identity, in any structure, at the entry | `No inherited entry {entry} to redefine.` For a part redefinition the entries of the redefined part count as inherited. Quick fix: remove `redefines` and the blanks after it (a comment stays). |
+| PRT-D01 | SW2002 | An index on a single port (PRT-S03, PRT-S06), in a connection end, a behaviour endpoint, a sampled read or an expectation | `{port} is a single port and takes no index (PRT-D01).` |
+| PRT-D02 | SW2002 | A literal index outside the count (PRT-S03, PRT-S06), or a name as the index of a connection end | `Index {n} is outside the count {m} of port {port} (PRT-D02).` / `{path}: a connection end names an element of port {port} by a literal index (PRT-D02).` |
+| PRT-D03 | SW2004 | A connection end that leaves out the index of both a part family and its port family (PRT-S04) | `{path} names two families without an index: write the index of {part} or of {port} (PRT-D03).` |
+| PRT-D04 | SW2004 | Whole ends of different counts (PRT-S04), at the connection; no pair is joined | `{connection} joins {n} ports to {m}: whole family ends join element to element and need the same count; name the elements to connect (PRT-D04).` `{connection}` is the connection's name or `connect ({source}, {target})`. |
+| PRT-D05 | SW2004 | A finding of one joined pair of a connection of whole ends (PRT-S04): the chapter 2.3 messages, followed by the pair's ends | For example `Duplicate or self connector ({source}, {target}).`; a compatibility message shared by every pair is reported once, without ends. |
+| PRT-D06 | SW2004 (send), SW2006 (request, sampled read), SW2005 (input), SW2002 (expectation) | A port family without an index in behaviour (PRT-S06, PRT-S07) | `{port} is a port family of {n}: name its element, as {port}[0] or by a name such as {port}[i] (PRT-D06).` In an expectation: `{port} is a port family of {n}: name its element by a literal index, as {port}[0] (PRT-D06).` |
+| PRT-D07 | SW2002 | An output index that is neither a literal nor a visible integral local, parameter or binding (PRT-S06) | `Index {name} of port {port} must name a visible integral local, parameter or binding (PRT-D07).` / `The index of port {port} is a literal or a name: write the value into a local first (PRT-D07).` |
+| PRT-D08 | SW2001, SW2002 | An input index name that is already visible (PRT-S07), or that also names a value of the message | SW2001 `{name} in {port}[{name}] binds the index of the element a message comes through, and {name} is already visible here: name the index differently (PRT-D08).` / SW2002 `{name} names both the index and a value of the message (PRT-D08).` |
+| EXP-D01 | SW2030 | `expect` outside a use case or test script (EXP-S01), at the word | `expect states a message between parts of a case's subject: it is a statement of a use case or test script (EXP-D01).` |
+| EXP-D02 | SW2010 | A sender or receiver outside the case's subject (EXP-S02, EXP-S03); part index problems keep WP1-D05 and WP1-D06 | `{path} is not {subject} or an occurrence inside it: an expectation names a message between parts of the case's subject (EXP-D02).` |
+| EXP-D03 | SW2030 | A part, port or member the sender or receiver path names that does not exist; `data.missing` is `part`, `port` or `member` with `at`, `name`, `structure` and, for a member, `port` and `portDefinition` | `Port {port} of {occurrence} has no member {member}: add it to port def {definition} (EXP-D03).` / `{occurrence} has no {part \| port \| part or port} {name} (EXP-D03).` |
+| EXP-D04 | SW2030 | A member the sender's port does not send (EXP-S02), at the sender | `{port}.{member} is a {provides \| requires} {kind}: a part sends its provided events and attributes and the requests of its required operations (EXP-D04).` |
+| EXP-D05 | SW2030 | No route of the member from the sender's port reaches the receiver (EXP-S03), at the receiver; `data.missing` is `route` with `from`, `to` and `member` | `No route takes {member} from {port} to {receiver}; it reaches {ports}: connect them (EXP-D05).`, without the `it reaches` clause when no route leaves the port |
+| EXP-D06 | SW2030 | A `from` operation the sender occurrence does not have (EXP-S04); `data.missing` is `operation` with `at`, `name` and `structure` | `{occurrence} has no operation {name} (EXP-D06).` |
+| EXP-D07 | SW2031, warning | A `from` operation that neither sends the member through the sender's port nor calls locally an operation that does (EXP-S04); `data.missing` is `send` | `{op} of {occurrence} neither {sends \| requests} {port}.{member} nor calls an operation that does: the expectation is met only once it does (EXP-D07).` |
+| EXP-D08 | SW2002 | Values that are not as many as the message carries (EXP-S05); each value keeps the typing messages of a send | `{member} carries {n} value(s) [in its request]; the expectation names {m} (EXP-D08).` |
+| EXP-D09 | SW2030 | A sender path that names no port member, or a receiver path that names no occurrence or port | `{path} names no message: write the sender, its port and the member, as occurrence.port.member (EXP-D09).` / `{path} names no occurrence or port of it (EXP-D09).` |
+
+0.5 adds the port family diagnostics PRT-D01 to PRT-D08 ([ADR 0032](decisions/0032-port-counts.md)) and the expectation diagnostics EXP-D01 to EXP-D09 ([ADR 0033](decisions/0033-case-expectations.md)). All are errors except EXP-D07, a warning. None is reported on a 0.4 source, which has no port count, port index or `expect` statement.
 
 Every diagnostic includes a source range and stable code. Machine-readable diagnostics retain declaration identity and occurrence context when resolved. A suggested edit is supplied only for a safe unambiguous correction, such as the insertion or removal of `redefines` (ADD-D01 to ADD-D04, and the 3.1 `needs redefines` message); tools must revalidate the resulting complete workspace before applying it. Parser recovery may suspend semantic checks on invalid syntax, but the document remains invalid and must not crash the service.
 
@@ -1959,6 +2063,7 @@ New and extended observations of 3.0 appear only where new syntax is used, so a 
 | PAR-T04 | `machines` (extended, 3.1) | While parts run, `machines["c.op"].parts` maps each running part's activation to its current state (`''` in its plain flow); `state` stays the state around the parallel (`''` in the flow). The field is absent when no part runs. A run with no parallel has no new field or observation. |
 | WP7-T01 | `skip` (new) | A release whose guard was false: `subject` the operation occurrence (`c.slot`), `activation`, `source` the schedule entry (`Pkg::C/schedule/N`). It replaces `complete` and, like `complete`, follows the activation's `unlock`. A skipped release therefore records exactly `release`, `dispatch`, `unlock` (serial entries only), `skip` and, for a `receive` entry, `discardInput`: the activation exists from its release, the guard is its first step, and no argument or operation observation belongs to it. |
 | WP7-T02 | `discardInput`, `failure` (extended) | A skipped `receive` entry's input is a `discardInput` directly after its `skip`, with `subject` the operation occurrence (`c.take`, as for the `skip` and for an activation's `noEnabledTransition` discard; the member is the delivered message's), `activation`, `source` the message origin, `message` the message identity and `reason: 'releaseGuard'`. A failing release guard is a `failure` with the entry, or the failing statement of an operation it calls, as `source` (WP7-R06). |
+| PRT-T01 | port and route fields (0.5) | An element of a port family is `occurrence.port[i]` in every port field of an observation (`sourcePort`, `targetPort`, the `sample` subject, a `deliver` or `offer` subject) and in final stores' cell keys; a route of a connection of whole ends is the connection's identity followed by `[i]` (PRT-S05). Observations of single ports and of connections between single ports keep their 0.4 fields. |
 
 ## 6.7 Case runs
 
@@ -1975,6 +2080,11 @@ The run stops with status stopped when the script completes or fails, otherwise 
 | ID | Rule |
 | --- | --- |
 | WP7-R07 | A skipped release is neither a failure nor a completion of the case script, so it never decides a verdict. A failing release guard is an uncaught activation failure and fails the case (reason `run-failure`, `source` as in WP7-R06). |
+| EXP-R01 | **Matched at the offer (0.5).** An expectation (EXP-S01) is met by a message the run offers whose source port is the sender's port, or element, whose member and kind are the expected member's (a request for an operation), whose target port is a port of the receiver that the member's route reaches, whose values equal the expected values, compared as copied values after widening to the member's types, and, with `from op`, that was sent while op ran: in an activation released for it, in a call of it from the script, or in an operation it calls, however deep. Expected values are evaluated when the statement starts. Whether the receiver takes the message is not part of it; an `assert` or a later expectation checks that. |
+| EXP-R02 | **Order and window.** Expectations of a script match in the order they run. An expectation is met only by a message offered after both the message the previous expectation of the script matched and the start of the script's most recent send, call (of an operation of the subject or, in a test, of another owner it inspects, or a request at an actor port; a library function is no call here), wait or receive statement, or after the run's start if there is none. A call counts from its start, so what the called operation sends can meet a following `expect … from` it; a receive counts from its start, whether a message or its timeout ends it; a call inside the expectation's own values or deadline does not count. Expectations written in a row share one window. Each message meets at most one expectation, the first in the window that matches (approver ruling of 11 December 2026 on ADR 0033, open for the owner). |
+| EXP-R03 | **Waiting.** Without `within` the matching message must already have been offered when the statement runs. With `within D` the script suspends, if no such message has been offered yet, until one is offered or D has passed since the statement started; a message offered at exactly the deadline instant comes too late, as a reply at a request's timeout does (the deadline is ordered first in its instant). The statement decides at its match or at its deadline; a run that stops before, at its horizon or step limit, leaves the case inconclusive as for any wait. |
+| EXP-R04 | **Missed.** A missed expectation is the runtime failure `Expectation` of the script at the statement, which fails the case: `Expectation not met: {statement}: the nearest was {port}.{member}({values}) to {target}, sent at {t}ns {reason}`, where the nearest message is the latest offer of the same sender port, member and receiver, chosen first among those in the window with the expected values, then those before the window that match otherwise, then those in the window, then any; the reason is `from {operations}`, `with other values`, `before the script's last send, call, wait or receive started` or `before the message the previous expectation matched`. Without such an offer the end is `no such message had been sent (within waits for one)` or, with `within`, `no such message was sent in time`. A `try` around a script call does not reach it: `expect` is a statement. |
+| EXP-T01 | **Observations (0.5).** Each expectation records `expect` with `subject` the case, `activation`, `source` the statement and `result`: `met` with `message` (the matched message's identity), `offeredNs`, `sourcePort`, `targetPort` and `member`, or `missed` with `nearest`, the nearest message's identity, when there is one. An expectation that waits records `expectWait` when it starts waiting, with `durationNs` for a computed deadline, as a receive records `receiveWait`. Offers are kept for matching only in a case whose script has an expectation; a run without one records nothing new. |
 
 
 ---
@@ -1998,6 +2108,7 @@ Each normalized node/constraint retains source declaration URI/range and any inh
 | ADD-M01 | **Provenance of members and entries (3.2).** Every effective member and schedule entry of an occurrence has a provenance: the structure that declares it (a definition, a part, an addition or a top-level instance), its identity and role, and whether it replaces an inherited member or entry, with the one it replaces. The reference implementation exposes it as `memberOrigins(c)` and `scheduleOrigins(c)` of `@swaml/language/semantic` (with `originRole`, `additionTarget`, `structureBase`, `baseChain`, `inheritedMember`, `partDefinition`, `partSize` and `ignoredEntries`; `invalidateSemanticCaches()` forgets what they remember, which the reference document builder calls on every update); tools show where each member comes from with it. An addition keeps the declaration identity of its own text (`Pkg::dcu.ioIn`, its entries `Pkg::dcu.ioIn/schedule/N`) and the occurrence identity of the part it adds to (`dcu.ioIn`); the projection gives it the definition of that part. |
 | UNR-M01 | **Unreachable statements (3.2).** `unreachableStatements(op)` of `@swaml/language/semantic` returns, for each reached state that is never left, the state and the statements after it that no flow reaches (UNR-S01), so tools can grey them out; the validator reports UNR-D01 at the first of them. From 0.4 `hasNothingToLookAt(s)` says whether a state has nothing to look at and rests (RST-S01), which replaces 3.2's `isNamedStep`. |
 | WP8-M06 | **Placement identity.** An operation placement is identified by its deployment and exact path, like an occurrence placement. |
+| EXP-M01 | **Expectations (0.5).** An `expect` statement is a script statement with a statement identity (`Pkg::Case/2`). `expectation(n)` of `@swaml/language/semantic` resolves it to its sender occurrence, port (or element) and member, the message kind, its receiver, the receiver ports the member's route reaches, its `from` operation and the types of its values, or to the problems the validator reports (EXP-D01 to EXP-D09). A sequence view draws it as an expected message from the sender's lifeline, on the activation of the `from` operation when there is one, to the receiver's, in script order, whether or not an operation sends it yet; with a run, the `expect` observation (EXP-T01) marks it met, drawn at `offeredNs`, or missed. |
 | KWR-M01 | **0.4 forms in the model (KWR-G01).** The AST has no `Interruptible` node, no `RecordLiteral.type` and no `PortMember.idempotent`; `Send.kind` is always `send`, and `ScheduleEntry.kind` and `ReceiveBranch.kind` are `receive` for a member of any kind. The data type of a value in braces is the one its place gives (`recordTypes`, KWR-S02). The projection gives a port member no `idempotent` field and a serving entry the trigger `receive {endpoint}` (3.2: `call {endpoint}`), so a serving entry's trigger identity (WP4-M04) changes with its kind; its statement identity `Component/schedule/N` does not. Runs keep the observation kind `publish` for an emitted event and the release cause `call` for a served request, so traces keep their vocabulary. |
 
 ## 7.2 Families
@@ -2009,15 +2120,15 @@ Each normalized node/constraint retains source declaration URI/range and any inh
 | Component definition/usage | Base, effective members, explicit replacements, anonymous usage specialization, multiplicity; an inline part (0.4, INL-S01) has no definition identity, so its own identity stands for one |
 | Attribute/local/parameter | Owner/scope, explicit type, const/in/out, initializer, copied-cell lifetime |
 | Operation | Signature, effective whole body, nested ownership without captures, inferred effect flags/class |
-| Port/member | Definition or inline members, direction, reversal, optionality, payload/signature (idempotency up to 3.2), initial value of attribute members, sampled members per port (WP6) |
-| Connection/forwarding | Endpoint occurrence references, alias provenance, structural member checks, effective policy, member policies with the effective policy per member route (WP6) |
+| Port/member | Definition or inline members, direction, reversal, optionality, payload/signature (idempotency up to 3.2), initial value of attribute members, sampled members per port (WP6), the count of a port family and its element ports (0.5, PRT-S01, PRT-S02) |
+| Connection/forwarding | Endpoint occurrence references, alias provenance, structural member checks, effective policy, member policies with the effective policy per member route (WP6); for a connection of whole family ends (0.5, PRT-S04), each joined pair with its element index and route identity |
 | Deployment | Root and platform occurrences, placements in order with their kind (occurrence or operation), the Swaml::Os Tasks with their Core and attributes, and the effective placement, Task, Core and in-task position of every effective schedule entry (WP8, `deploymentPlan`) |
 | Policy | Pinned complete values and declaration/use provenance; no shared runtime queue |
 | Schedule/entry | Trigger identity, effective target, dispatch arguments/bindings, period/deadline (a computed one as its expression text plus per-occurrence values, WP4), release guard (not part of trigger identity, WP7), concurrent |
 | State (3.0, states in the flow) | A state statement of an operation's flow: name, documentation, `on entry`/`on exit` blocks, event lines (receive member with bindings, or timer with a literal or computed delay) with their blocks, statements standing in the state, inner states; leaves `exit;` and `to S;` are statements with a statement identity. A migrated 2.2 machine relates its new statement identities to its 2.2 identities through the migration's identity map |
 | Parallel (3.1) | A parallel statement with its parts in block order; each part is a block whose statements have the identity of the parallel followed by `blocks`, the part index and the statement index (`Pkg::C.run/1/blocks/0/2`), so a part's states and leaves are identified like every statement; whether it stands in the flow or in a state's braces (the state's parts) |
 | Deployment | Software/platform roots, Node paths, family/index placements, effective specificity |
-| Requirement/case/view | Immutable attributes/docs, package intent links (associate, satisfy, verify), case kind, subject occurrence and ordered script statements with resolved actor ports, exact normal primary-subject call targets, explicitly associated test access roots and exact inspection/helper targets, ordered selection union; association pairs from list statements with their list positions |
+| Requirement/case/view | Immutable attributes/docs, package intent links (associate, satisfy, verify), case kind, subject occurrence and ordered script statements with resolved actor ports, expectations with their resolved sender port, member, receiver ports and `from` operation (0.5, EXP-M01), exact normal primary-subject call targets, explicitly associated test access roots and exact inspection/helper targets, ordered selection union; association pairs from list statements with their list positions |
 
 Expansion creates every literal multiplicity occurrence independently and keeps the definition reference. Inheritance produces an ordered effective set; replacement points to its inherited declaration. Late-bound local calls use that occurrence's effective operation name with the preserved signature. An operation usage retains the definition signature and either inherited or replacement body; no partial merge is inferred.
 
@@ -2030,6 +2141,7 @@ A normalized connection records the two leaf ports, per-member directed routes a
 | ID | Rule |
 | --- | --- |
 | WP6-M04 | A normalized connection records the effective policy of each member route, and the member-policy declaration where one applies. Every sampled member of a port occurrence records its sample cell with its initial value, and its zero or one consuming owner. The reference API exposes them as `memberQos`, `memberPolicy` and `sampledMembers` (`semantic.ts`) and as `ProjectionEdge.memberPolicies`, `ProjectionNode.sampled` and the `initial` text of port members in `projectModel`. |
+| PRT-M01 | **Port families (0.5).** `portSize`, `portElements`, `connectionPairs`, `packageConnectionPairs` and `pairIdentity` of `@swaml/language/semantic` give a port's count, its element ports, the joined pairs of a connection (or package connection) and each pair's route identity (PRT-S04, PRT-S05). The reference projection (`projectModel`) gives a port family its `size` and keeps it one port node, and gives a connection edge of whole ends its joined element pairs as `pairs: [{ source, target, index }]` (absent for a connection of two single ports), so a diagram draws one line for the connection and still names each route. |
 
 ## 7.4 Executable lowering
 
@@ -2089,6 +2201,8 @@ Normative chapter of [swa.ml 0.4](LANGUAGE_SPECIFICATION.md). Acceptance levels 
 | V24 | Additive usages (3.2): an addition to an inherited part needs no definition and names no other one (ADD-D02); a member with an inherited name needs redefines in an addition (ADD-D01); an entry with an inherited trigger identity is ignored in an addition with a warning naming its differences (ADD-D03) and redefines on an entry needs one (ADD-D04); every rule of the combined occurrence applies; each suggested edit is the stated insertion or removal of `redefines` | SW2001/2003/2005/2007/2008/2023 |
 | V27 | Inline parts (0.4): a child usage with a body and no definition that adds to no inherited part is valid (INL-S01); a count after it is a syntax error at the count (INL-D02); a usage with neither a definition nor a body is an error (INL-D03); an inline part named close to an inherited part warns with the inherited name as quick fix, by the length-scaled limit (INL-D01); a redefinition of an inline part, or of an addition to one, and a part redefinition without a definition are one error each (INL-D04) | SW2000/2003/2025 |
 | V28 | Removed 3.2 forms (0.4, KWR-G01): each is one syntax error at its word with what 0.4 writes and `swaml migrate` (KWR-D01), the source's other syntax errors kept; the removed words are basic names; send to an operation member is an error (KWR-D03) | SW2000/2004 |
+| V29 | Port families (0.5): a positive literal count on a port with a definition (PRT-S01), literal element indexes in structure (PRT-S03), whole ends joined element to element or to one port, never of different counts or two families in one end (PRT-S04, PRT-D03, PRT-D04), every chapter 2.3 rule per joined pair (PRT-D05), an element named in every behaviour position by a literal or a visible integral name, a new read-only binding in input positions (PRT-S06, PRT-S07, PRT-D06 to PRT-D08), owners and provenance per element (PRT-S08), the count kept by a redefinition (PRT-S09) | SW2001/2002/2003/2004/2005/2006 |
+| V30 | Expectations (0.5): `expect` only in case scripts; sender and receiver inside the subject; a member the sender's port sends; a route that reaches the receiver; an existing `from` operation, with a warning when it never sends the member; values as many as the message carries; what is missing as diagnostic data (EXP-D01 to EXP-D09) | SW2002/2010/2030/2031 |
 
 Validation MUST rebuild semantic string paths as well as indexed references after workspace changes/additions/deletions. Negative lookups matter: a newly loaded declaration may make a previously resolved short name ambiguous. Malformed source remains editable and invalid; recovery cannot silently accept a different program. Definite-return analysis may be conservative rather than solving arbitrary conditions. Dynamic numeric/index/termination failures remain runtime obligations.
 
@@ -2121,6 +2235,8 @@ Validation MUST rebuild semantic string paths as well as indexed references afte
 | E23 | Additive usages (3.2): an addition runs as the occurrence of its part with the part's members and entries and its own (ADD-S01), every element of a family separately (ADD-S05); combined schedules base first with replacements in place, released in that order at equal period (ADD-R02); each entry with its own guard and deadline (ADD-R03); an addition keeps its part's place among occurrences and releases (ADD-R01); every 3.1 source keeps its diagnostics, results and traces apart from `profile` and `languageVersion`, except the new warning SW2022 (UNR-D01), which a valid 3.1 source with statements after a state that is never left now gets (none in the repository does) |
 | E24 | Inline parts (0.4): each occurrence of an owner has one occurrence of each inline part, with its own store, schedule and connected ports (INL-S01); an addition to an inline part keeps it and adds to it |
 | E25 | 3.2 sources after `swaml migrate` (0.4): every example of the 0.3.3 release, migrated, keeps its validity (the first error messages of an invalid source; warnings are not compared), its case verdicts and messages, final stores, machines and observation counts per kind (gate D, `scripts/compatibility-0-3-3.mjs`, recorded with the built v0.3.3 release); differences are accepted only by name with a reason (`ACCEPTED`), and none changes a verdict, a status or a final store: the `exit;` the migration writes in a state that 3.2 passed through (example 04), the state `Region1` the migration writes for the interruptible region of example 19, and the hand rewrites of the three regions the migration refuses (example 32 and the V2X and door controller showcases, as `docs/MIGRATION_0_4.md` shows); an accepted difference that no result shows any more fails too |
+| E26 | Port families (0.5): separate queues, cells, owners and routes per element (PRT-S02, PRT-R03), element route identities `name[i]` and port fields `occurrence.port[i]` (PRT-S05, PRT-T01), a name index read when the statement runs with `Bounds` outside the count (PRT-R01), a bound input index (PRT-R02); every 0.4 example keeps its results and every route, port and sample identity it names (gate E, `scripts/compatibility-0-4.mjs`, recorded with the built v0.4.0 release) |
+| E27 | Expectations (0.5): matched at the offer by sender port, member, a reached receiver port, values and `from` operation including what it calls (EXP-R01); script order with the window after the previous match and after the script's most recent send, call, wait or receive (EXP-R02); `within` waiting with the deadline first in a tie (EXP-R03); a missed expectation fails the case with `Expectation` and the nearest message (EXP-R04); `expect` and `expectWait` observations, and nothing new in a run without expectations (EXP-T01) |
 
 A deterministic reference run may choose one permitted order/delivery outcome. Its tests do not establish all possible traces or real transport reliability. A target implementation identifies additional scheduling/transport assumptions and evidence. Nothing checks that a provided operation behind an `atLeastOnce` route is harmless to repeat (KWR-S04); up to 3.2 its `idempotent` mark was a checked declaration, never a proof of side-effect behavior.
 
@@ -2580,7 +2696,7 @@ The JSON result records profile, target (kind package or component and its ident
 
 ## Statement sources
 
-Trace events carry source, the statementIdentity of the statement or schedule entry that caused them: write, publish (the observation of an event sent, a kind the trace keeps from 3.2), send, assert, failure, caught, wait, receiveWait and requestWait name the executing statement (arm, of a 3.2 interrupt region, no longer occurs from 0.4); release and dispatch name the schedule entry; state names the entered state. A state observation names the state reached and the leave that led there (`trigger`); a look whose line ran and did not leave records `stay: true` with that line. A wake (a look caused by a value, SIF-T03) names the state and its cause (write with writer and attributes, sample with cell, own with names, and pending when it was recorded while the machine was busy); a periodic machine records its one activation and the release number on release and skip, held: true on a state arrival that ended the release, and periodicEnd when its flow reached its end; a leave observation records that the flow went on outside every state, and a StepLimit violation carries a message naming the instant and the activations that ran. Message lifecycle events name the statement that emitted or requested the message: offer, deliver, replaceAttribute, overflow, drop, retry, discardAge, discardInput and, in 3.2 runs only, interrupt (which also records the armed interruptible statement as region) name the emitting send or the requesting call; request, reply, timeout, lateReply and cancelRequest name the requesting call. A loop condition belongs to its loop statement on every iteration. In an operation with states, the wait belongs to the state, and every statement of a look, a condition and its failure included, names itself. Offers record the leaf ports as sourcePort and targetPort, deliveries as targetPort. An assert event records passed; a failed assert also produces a failure.
+Trace events carry source, the statementIdentity of the statement or schedule entry that caused them: write, publish (the observation of an event sent, a kind the trace keeps from 3.2), send, assert, failure, caught, wait, receiveWait and requestWait name the executing statement (arm, of a 3.2 interrupt region, no longer occurs from 0.4); release and dispatch name the schedule entry; state names the entered state. A state observation names the state reached and the leave that led there (`trigger`); a look whose line ran and did not leave records `stay: true` with that line. A wake (a look caused by a value, SIF-T03) names the state and its cause (write with writer and attributes, sample with cell, own with names, and pending when it was recorded while the machine was busy); a periodic machine records its one activation and the release number on release and skip, held: true on a state arrival that ended the release, and periodicEnd when its flow reached its end; a leave observation records that the flow went on outside every state, and a StepLimit violation carries a message naming the instant and the activations that ran. Message lifecycle events name the statement that emitted or requested the message: offer, deliver, replaceAttribute, overflow, drop, retry, discardAge, discardInput and, in 3.2 runs only, interrupt (which also records the armed interruptible statement as region) name the emitting send or the requesting call; request, reply, timeout, lateReply and cancelRequest name the requesting call. A loop condition belongs to its loop statement on every iteration. In an operation with states, the wait belongs to the state, and every statement of a look, a condition and its failure included, names itself. Offers record the leaf ports as sourcePort and targetPort, deliveries as targetPort. An assert event records passed; a failed assert also produces a failure. From 0.5 an `expect` statement of a case script records expect, with result met (the matched message, offeredNs and its ports and member) or missed (the nearest message, if any), and an expect with within that waits records expectWait first, a suspended phase of the script in the timing view (EXP-T01). Port fields name an element of a port family as `occurrence.port[i]`, and a route of a connection of whole family ends is the connection's identity followed by `[i]` (PRT-T01).
 
 A statement identity is the identity of its executable, a slash and a statement path, for example Hello::Sender.emit/0 or Banking::ATM.serve/2/then/0. The executable identity is the declaring operation, or a case, with decoded names; an operation usage that inherits its body names the definition. The path walks the abstract syntax from the executable's body: a statement contributes its index in the enclosing statement list and every other step its slot name, followed by an index for list slots: then, otherwise, body, branches/N, timeoutBody, handler, initializer and update. The if of an else if (3.0) has the identity of the if in the 2.2 form else { if … }, as in Banking::ATM.serve/2/otherwise/0/then/0 for both spellings, so a trace source does not change when one spelling is rewritten as the other. A state is a statement, so it has the index of its statement list; its items (on entry, on exit, event lines, statements, inner states and leaves) are its statement list, and the block of an action or event line is body, as in LockController::Lock.control/1/1/body/0 for the exit; of the second item of the state that is statement 1. A body written without braces (after 250ms exit;) has the identities of its braced form. A migrated 2.2 machine maps its new identities to the 2.2 ones through the identity map of the migration. A schedule entry is the component identity followed by /schedule/N. resolveStatement maps an identity back to its node, trying the longest declared owner first because a quoted name may contain a slash. Legal names can therefore make it ambiguous: an operation 'run/0/then' with statement 0 and an operation run with statement path 0/then/0 both yield Pkg::Def.run/0/then/0, and resolveStatement selects the longer owner. Avoid such names when trace sources must be unambiguous. Identities follow source structure, so reordering statements changes them. Preserve available subject and activation fields; these often distinguish occurrences but cannot distinguish every borrowed-call failure or repeated invocation. Do not copy a shared declaration's facts to every instance, or claim that an individual read, short-circuited subexpression or return was observed when the trace provides no such observation.
 
@@ -2662,9 +2778,9 @@ Compact of selects one subject. Include/recursive/where selects a stable union w
 
 # swa.ml 0.5 keyword reference
 
-Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 15 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
+Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 18 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
 
-[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [int](#keyword-int) · [ms](#keyword-ms) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [wait](#keyword-wait) · [while](#keyword-while)
+[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [expect](#keyword-expect) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [from](#keyword-from) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [int](#keyword-int) · [ms](#keyword-ms) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [wait](#keyword-wait) · [while](#keyword-while) · [within](#keyword-within)
 
 ## Keyword: after
 
@@ -2858,6 +2974,14 @@ Leaves the state it is written in and goes on with what is written next (exit;),
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
+## Keyword: expect
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
 ## Keyword: fail
 
 Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.
@@ -2881,6 +3005,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 **Context:** Loops and copied iteration. **Grammar:** For, ForEach. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
+## Keyword: from
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: if
 
@@ -3166,7 +3298,7 @@ Declares a test: a package member that may name a top-level subject occurrence w
 
 Starts a jump to a state, to S; (SIF-G01), or introduces the case of an associate link.
 
-**Context:** States as steps of the flow. **Grammar:** Jump, Association, Name. **Name use:** contextual.
+**Context:** States as steps of the flow. **Grammar:** Jump, Expect, Association, Name. **Name use:** contextual.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -3250,6 +3382,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
+## Keyword: within
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
 ## Symbols and precedence
 
 Colon means typed by; returns names results. Dot is containment/member access; :: qualifies packages. Brackets express fixed extents, multiplicity or indexing. Parentheses group conditions/arguments and connector endpoints. There are no source arrows. Operators in ascending precedence are or, and, equality, numeric comparison, addition/subtraction, multiplication/division/remainder and unary not/minus. Only and/or short-circuit. Formal docs use /** */; ordinary comments remain lexical.
@@ -3285,6 +3425,7 @@ The 2.2 edition adds explicit test access to the subject and associated software
 | AI authoring | Usage and AI guides, portable author/validate skills, --json diagnostics with code/range/URI/declaration/occurrence metadata and selected safe repair edits |
 | Authoring services | Canonical token-preserving full-document formatting; semantic index, definition/references and versioned multi-file rename over indexed paths, port members, nested operations, schedules, states, placements, package connection ends, case subjects, associate, satisfy and verify links and view subjects/eligible filters; rename writes quoted names where required and unquoted names inside string paths; portable name spelling helpers for hosts |
 | Case runs | A fresh package run per case script released after startup entries, retained early actor input, answering on receive replies (on call up to 3.2), white-box access under the serial lock (in 3.0 also to part family members by a literal index, such as backend.twins[0]), stop on completion or failure, pass/fail/inconclusive/no checks with statement identities; swaml test with summary, JSON and exit codes; every example case runs with its expected result |
+| Port families and expectations (0.5) | Ports with a count (PRT-S01 to PRT-S10): element ports with their own routes, queues, cells, owners and closure; one `connect` of whole ends joined element to element or to one port, with route identities `name[i]`; element indexes in structure by literal and in behaviour by literal or name, a bound read-only index in inputs, `Bounds` at run time; diagnostics PRT-D01 to PRT-D08; projection `size` and edge `pairs`; rename and references of element paths and index names; 0.4 results and identities unchanged (gate E). Case expectations (EXP-G01 to EXP-R04): `expect sender.port.member(values) from op to receiver within D;` resolved by `expectation(n)`, SW2030 with what is missing as data and the SW2031 warning, matched at the offer in script order after the script's last action, `expect`/`expectWait` observations and the `Expectation` failure with the nearest message; examples 66 and 67 |
 | Host behavior | CLI exit/JSON/edition checks and LSP negotiation pinned to 3.2 with the swaml-reference/3.2 profile (a request for 3.1 or 3.0 is refused with the hint that every such source is valid 3.2) and package identity, complete dependency enforcement, standard-library validation (both built-in documents, the 2.2 library and the 3.0 packages) and workspace negative-lookup invalidation; 3.0 (WP3): host intrinsics `sqrt` (IEEE-754), `intText`, `realText` (exact integer rounding of the binary64 value, never `toFixed`) and `now()` (the run clock) |
 | Diagrams and page | Exhaustive notation/mapping inventories; original SVG/PNG/scenes labeled with the standard version and source-subject checks; generated source/trace site data, seven interactive views, light/dark/system themes and responsive preview |
 
@@ -5205,7 +5346,8 @@ ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=
 ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationUsage | Connect | Schedule;
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
 PortDef: 'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';
-PortUsage: (redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');
+// 0.5 (PRT-S01): a count follows only a definition (port lower: Link[2];); a port written with a body takes none.
+PortUsage: (redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] ('[' size=INT ']')? documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');
 // 0.4 (KWR-G01): record, void, idempotent, publish, times, call and interruptible are no longer words of the language;
 // each 3.2 form is one SW2000 at its word that names swaml migrate (KWR-D01). Removed words are basic names.
 PortMember: direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';
@@ -5221,7 +5363,7 @@ Schedule: 'schedule' '{' entries+=ScheduleEntry* '}';
 // 3.2 (ADD-G01): redefines before an entry replaces the inherited entry with the same trigger and operation (ADD-S04).
 ScheduleEntry: (redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';
 Block: '{' statements+=Statement* '}';
-Statement: LocalVariable | Assign | Send | ExpressionStatement | Return | If | While | Until | For | ForEach | Wait | Receive | Fail | Assert | StateStep | Leave | Parallel;
+Statement: LocalVariable | Assign | Send | ExpressionStatement | Return | If | While | Until | For | ForEach | Wait | Receive | Fail | Assert | StateStep | Leave | Parallel | Expect;
 // 3.0 states in the flow (SIF-G01): a state is a statement. Its braces hold on entry/on exit, event lines and statements, then
 // inner states (SIF-S03 is checked by the validator). Every item stands in `statements`, so items have statement identities.
 StateStep: 'state' name=Name '{' documentation=Documentation? statements+=StateMember* '}';
@@ -5260,6 +5402,9 @@ Receive: 'on' branches+=ReceiveBranch ('or' branches+=ReceiveBranch)* ('or' 'aft
 ReceiveBranch: kind='receive' endpoint=EndpointPath '(' (bindings+=Name (',' bindings+=Name)*)? ')' body=Block;
 Fail: 'fail' reason=STRING ';';
 Assert: 'assert' condition=Expression ';';
+// 0.5 (EXP-G01): a case script expects a message between parts of its subject: the sender's occurrence, port and member,
+// optionally its values and the operation that sends it, the receiver, and optionally by when (EXP-S01 to EXP-S07).
+Expect: 'expect' sender=Path ('(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';
 StateAction: 'on' kind=('entry'|'exit') body=Block;
 Deployment: 'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';
 Placement: 'deploy' target=Path? 'on' node=Path ';';
@@ -5271,9 +5416,13 @@ Association: 'associate' occurrence=[ComponentUsage:Name] (',' moreOccurrences+=
 Scenario: kind=CaseKind name=Name ('of' subject=[ComponentUsage:Name])? '{' documentation=Documentation? statements+=Statement* '}';
 CaseKind returns string: 'use' 'case' | 'test';
 Duration: value=INT unit=('ns'|'us'|'ms'|'s');
-Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'state' | 'in' | 'out' | 'parallel';
-MemberPath returns string: Name '.' Name;
-EndpointPath returns string: Name '.' Name ('.' Name)?;
+Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'state' | 'in' | 'out' | 'parallel' | 'expect' | 'from' | 'within';
+// 0.5 (PRT-S06, PRT-S07): the port of a member or endpoint path may name an element of a port family, by a literal or a
+// name; in an input position the name binds the element's index, elsewhere it reads a visible integral value.
+PortIndex returns string: '[' (INT | Name) ']';
+MemberPath returns string: Name PortIndex? '.' Name;
+EndpointPath returns string: Name PortIndex? '.' Name (PortIndex? '.' Name)?;
+CallPath returns string: QualifiedName PortIndex? ('.' Name PortIndex?)*;
 Path returns string: QualifiedName ('[' INT ']')? ('.' Name ('[' INT ']')?)*;
 QualifiedName returns string: Name ('::' Name)*;
 ValuePath returns string: QualifiedName ('.' Name)*;
@@ -5295,7 +5444,7 @@ MultiplicativeExpression returns Expression: UnaryExpression ({infer BinaryExpre
 UnaryExpression returns Expression: {infer UnaryExpression} operator=('not'|'-') operand=UnaryExpression | PrimaryExpression;
 PrimaryExpression returns Expression: Literal | TryExpression | CallExpression | ReferenceExpression | RecordLiteral | ArrayLiteral | '(' Expression ')';
 TryExpression: 'try' '(' expression=Expression (',' fallback=Expression)? ')';
-CallExpression: target=Path '(' (args+=Expression (',' args+=Expression)*)? ')';
+CallExpression: target=CallPath '(' (args+=Expression (',' args+=Expression)*)? ')';
 ReferenceExpression: path=ValuePath ('[' index=Expression ']' selectors+=Selector*)?;
 Literal: {infer Literal} (number=Numeric | text=STRING | boolean=('true'|'false') | duration=Duration);
 // 0.4 (KWR-S02): a value in braces takes its data type from its place (KWR-D02 where the place gives none).
@@ -10224,5 +10373,141 @@ package DeeperAddition {
     wait 35ms;
     assert driverSeat.heater.mats[0].hot and driverSeat.heater.mats[1].hot and driverSeat.heater.mats[1].heat == 3;
   }
+}
+```
+
+### 66-port-families.swaml
+
+```swaml
+package Radio {
+  /** Issue #84: a hub talks to every channel of a part family through one port family, drawn as one line. */
+  port def RadioChannelLink {
+    provides event frame(seq: uint, payload: int);
+    requires event ack(seq: uint);
+    provides attribute rssi: int = -90;
+  }
+  component def RadioChannelAdapter {
+    port lower: RadioChannelLink;
+    attribute seq: uint = 0;
+    attribute acked: uint = 0;
+    attribute level: int = -60;
+    operation transmit() {
+      seq = seq + 1;
+      level = level + 2;
+      send lower.rssi(level);
+      send lower.frame(seq, level);
+    }
+    operation confirmed(n: uint) {
+      acked = n;
+    }
+    schedule {
+      on every 10ms transmit();
+      on receive lower.ack(n) confirmed(n);
+    }
+  }
+  component def RadioHub {
+    // One port per channel: lower[0] and lower[1], each with its own queue, sample and peer.
+    reversed port lower: RadioChannelLink[2];
+    attribute frames: uint[2] = [0, 0];
+    attribute strongest: int = -90;
+    operation take(channel: uint, seq: uint, payload: int) {
+      frames[channel] = frames[channel] + 1;
+      if (lower[channel].rssi > strongest) {
+        strongest = lower[channel].rssi;
+      }
+      send lower[channel].ack(seq);
+    }
+    schedule {
+      // k is the index of the element the frame came through.
+      on receive lower[k].frame(seq, payload) take(k, seq, payload);
+    }
+  }
+  component Station {
+    component channels: RadioChannelAdapter[2];
+    component hub: RadioHub;
+    // One line for two connections: channels[0].lower to hub.lower[0] and channels[1].lower to hub.lower[1].
+    connect radio (channels.lower, hub.lower);
+  }
+}
+```
+
+### 67-case-expectations.swaml
+
+```swaml
+package DoorCheck {
+  /** Issue #88: a use case states the messages the parts of its subject exchange, and the run checks them. */
+  port def Alive {
+    provides event alive(ok: bool);
+  }
+  port def Motor {
+    provides event stop();
+  }
+  port def Pinch {
+    provides event obstacle();
+  }
+  component def AntiPinch {
+    reversed port sensor: Pinch;
+    port wd: Alive;
+    port motor: Motor;
+    attribute blocked: bool = false;
+    operation check() {
+      send wd.alive(not blocked);
+    }
+    operation detect() {
+      blocked = true;
+      send motor.stop();
+      check();
+    }
+    schedule {
+      on every 10ms check();
+      on receive sensor.obstacle() detect();
+    }
+  }
+  component def WdgM {
+    reversed port wd: Alive;
+    attribute faults: uint = 0;
+    operation supervise(ok: bool) {
+      if (not ok) {
+        faults = faults + 1;
+      }
+    }
+    schedule {
+      on receive wd.alive(ok) supervise(ok);
+    }
+  }
+  component def MotorDriver {
+    reversed port motor: Motor;
+    attribute running: bool = true;
+    operation halt() {
+      running = false;
+    }
+    schedule {
+      on receive motor.stop() halt();
+    }
+  }
+  component def Door {
+    reversed port sensor: Pinch;
+    component antiPinch: AntiPinch;
+    component wdgM: WdgM;
+    component driver: MotorDriver;
+    connect (sensor, antiPinch.sensor);
+    connect (antiPinch.wd, wdgM.wd);
+    connect (antiPinch.motor, driver.motor);
+  }
+  component def PinchSensor {
+    /** Actor: the pinch sensor strip. */
+    port sensor: Pinch;
+  }
+  component door: Door;
+  component strip: PinchSensor;
+  connect (strip.sensor, door.sensor);
+  use case 'Obstacle stops the motor' of door {
+    /** The anti-pinch function reports to the watchdog manager, then stops the motor when the strip detects an obstacle. */
+    expect door.antiPinch.wd.alive(true) from check to door.wdgM within 20ms;
+    send strip.sensor.obstacle();
+    expect door.antiPinch.motor.stop() from detect to door.driver within 1ms;
+    expect door.antiPinch.wd.alive(false) from detect to door.wdgM;
+  }
+  associate strip to 'Obstacle stops the motor';
 }
 ```

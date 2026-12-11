@@ -140,7 +140,7 @@
       "kernel": [
         "Feature"
       ],
-      "semantic": "PortUsage: a usage of a port definition, optionally a family of a count of separate port elements written port p: D[n] (0.5, PRT-S01). Each element is a port feature of its own with index identity p[i] (PRT-M01); a family lowers to n port usages, never to a multiplicity of one feature. It preserves direction, ownership, order, occurrence identity and source provenance.",
+      "semantic": "PortUsage: a usage of a port definition, optionally a family of a count of separate port elements written port p: D[n] (0.5, PRT-S01). Each element is a port feature of its own with index identity p[i] (PRT-S05); a family lowers to n port usages, never to a multiplicity of one feature. It preserves direction, ownership, order, occurrence identity and source provenance.",
       "normative": "docs/spec/02-communication.md"
     },
     {
@@ -156,7 +156,7 @@
       "kernel": [
         "Connector"
       ],
-      "semantic": "Connect: a connector between two ports with an optional connection policy and an optional body of member policies, each selecting the effective policy of one member route (WP6-S05, WP6-S07). An end may name a whole part or port family: the connect then lowers to one connector per joined element pair, element i to element i, or every element to one single port (0.5, PRT-S04, PRT-M01), each with route identity name[i]. It preserves ownership, order, occurrence identity and source provenance.",
+      "semantic": "Connect: a connector between two ports with an optional connection policy and an optional body of member policies, each selecting the effective policy of one member route (WP6-S05, WP6-S07). An end may name a whole part or port family: the connect then lowers to one connector per joined element pair, element i to element i, or every element to one single port (0.5, PRT-S04, PRT-S05), each with route identity name[i]. It preserves ownership, order, occurrence identity and source provenance.",
       "normative": "docs/spec/02-communication.md"
     },
     {
@@ -628,7 +628,7 @@
       "kernel": [
         "Feature"
       ],
-      "semantic": "CallPath: the target of a call, an operation name, a required port member p.m or p[i].m, or, in a case script, a path to an operation or actor port that may index part and port families with a literal (WP1-S06, PRT-S10). It references the called feature and preserves source provenance.",
+      "semantic": "CallPath: the target of a call, an operation name, a required port member p.m or p[i].m, or, in a case script, a path to an operation or actor port that indexes a part family with a literal (WP1-S06) and a port family with a literal or a name (PRT-S06, PRT-S10). It references the called feature and preserves source provenance.",
       "normative": "docs/spec/03-behavior.md"
     },
     {

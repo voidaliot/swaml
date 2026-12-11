@@ -28,9 +28,11 @@
     "event",
     "every",
     "exit",
+    "expect",
     "fail",
     "false",
     "for",
+    "from",
     "if",
     "import",
     "in",
@@ -76,7 +78,8 @@
     "var",
     "verify",
     "wait",
-    "while"
+    "while",
+    "within"
   ],
   "states": {
     "model": "examples/54-interior-light.swaml",

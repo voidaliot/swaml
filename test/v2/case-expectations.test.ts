@@ -9,6 +9,7 @@ import { semanticIndex } from '../../src/language/path-services.js';
 import { expectation } from '../../src/language/semantic.js';
 import * as a from '../../src/language/generated/ast.js';
 import { runCase } from '../../src/simulation/simulator.js';
+import { projectOperationTiming } from '../../src/simulation/timing.js';
 import { parse, valid } from './helpers.js';
 
 const shop = (script: string, extra = '') => `package Shop {
@@ -115,7 +116,7 @@ test('EXP-D08 values are typed as the payload: an attribute, the event parameter
     assert.deepEqual(await diagnostics('expect m.controller.wd.alive(true) to m.monitor;'), []);
 });
 
-test('EXP-S04 expectation() resolves the sender, the member, the receiver\'s reached ports and the from operation for tools', async () => {
+test('EXP-M01 expectation() resolves the sender, the member, the receiver\'s reached ports and the from operation for tools', async () => {
     const r = await valid(shop('expect m.controller.cash.pay(10) from withdraw to m.dispenser within 1ms;'));
     const s = r.model.packages[0].elements.find(a.isScenario)!.statements[0] as a.Expect, x = expectation(s).expectation!;
     assert.deepEqual([x.sender.occurrence, x.sender.portPath, x.sender.member.name, x.kind, x.receiver.occurrence, x.targets, x.operation?.name, x.valueTypes], ['m.controller', 'm.controller.cash', 'pay', 'event', 'm.dispenser', ['m.dispenser.cash'], 'withdraw', ['uint']]);
@@ -158,6 +159,9 @@ test('EXP-R03 a plain expect needs the message already sent; within waits until 
     const computed = await play('var d: uint = 11; expect m.controller.wd.alive(false) to m.monitor within (d * 1ms);');
     assert.equal(computed.result.result, 'pass');
     assert.deepEqual(computed.result.run!.trace.filter(t => t.kind === 'expectWait').map(t => t.durationNs), [11_000_000]);
+    // The timing view shows the script suspended while it waits, from the expectWait to the offer that met it.
+    const script = projectOperationTiming(before.result.run!).intervals.filter(x => x.subject === before.result.case);
+    assert.deepEqual(script.map(x => [x.phase, x.startNs, x.endNs]).filter(([phase]) => phase === 'expectWait'), [['expectWait', 0, 10_000_000]]);
 });
 
 test('EXP-R02 expectations match in written order: each after the message the previous one matched, so one message never meets two', async () => {
