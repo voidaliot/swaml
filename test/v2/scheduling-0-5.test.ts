@@ -195,6 +195,29 @@ test('SCH-R02 (review H4): swaml migrate notes each Core where 0.5 can preempt, 
     }
 });
 
+test('SCH-R03: swaml test says where the order analysis stopped at its work bound', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-bound-'));
+    try {
+        writeFileSync(join(dir, 'ping.swaml'), `package Test {
+  port def P { provides event e(n: int); }
+  component def A { port out: P; reversed port inp: P; attribute n: int = 0;
+    operation go() { send out.e(0); } operation got(k: int) { n = k; send out.e(k + 1); }
+    schedule { on start go(); on receive inp.e(k) got(k); } }
+  component def B { port out: P; reversed port inp: P; attribute n: int = 0; operation got(k: int) { n = k; send out.e(k + 1); } schedule { on receive inp.e(k) got(k); } }
+  component a: A;
+  component b: B;
+  connect (a.out, b.inp);
+  connect (b.out, a.inp);
+  test 'Ping' of a { wait 1ms; }
+}`);
+        writeFileSync(join(dir, 'options.json'), JSON.stringify({ untilNs: 10000000, maxSteps: 30000 }));
+        const r = spawnSync(process.execPath, [main, 'test', '--options', 'options.json', 'ping.swaml'], { cwd: dir, encoding: 'utf8', timeout: 120000 });
+        assert.match(r.stdout, /^ {13}order dependences not analysed past their work bound in 1 instant\(s\) from 0 ns \(SCH-R03\)$/mu, r.stdout + r.stderr);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
 test('SCH-R02 (review H4): the Tasks of a Core are gathered over every deployment given, and a line a note names is a line of the file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'swaml-preempt-'));
     try {
@@ -334,6 +357,16 @@ test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling 
     // Unplaced, an earlier part takes one step before such a loop starts: only its first statement surely ran.
     assert.deepEqual((await warned('{ n = 1; flag = true; } { while (not flag) { } }')).map(m => m.replace(/, and its body is empty.*$/u, '')), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
     assert.deepEqual(await warned('{ flag = true; } { while (not flag) { } }'), []);
+    // Third review: a part that has statements before the empty loop gives the earlier parts more turns (C-E below).
+    assert.deepEqual(await warned('{ n = 1; flag = true; } { stop = false; while (not flag) { } }'), []);
+    // Which placements hold the flow decides the message: unplaced only, or on a Task only (the ordinary message).
+    assert.deepEqual(await warned('{ n = 1; flag = true; } { while (not flag) { } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 1 cannot run before the loop ends, where the parts take turns step by step (unplaced), and the loop never sees its write. Restructure the parts (SCH-D01).']);
+    assert.deepEqual(await warned('{ n = 1; while (not flag) { } } { flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    // Third review C: an own write that depends only on what the loop itself assigns counts, so a bounded loop is no spin.
+    assert.deepEqual(await warned('{ while (not flag) { if (n > 3) { flag = true; } n = n + 1; } } { n = 0; flag = true; }'), []);
+    // Third review D: an own write that depends on a sibling's write through a local does not count.
+    assert.deepEqual(await warned('{ while (not flag) { var s: bool = stop; flag = s; } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    assert.deepEqual(await warned('{ while (not flag) { var s: bool = stop; if (s) { flag = true; } } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
 });
 test('SCH-R04 (review): the step-limit message names the loop only when the flow that reached the limit is a part in a loop SW2026 flags; an empty body holds the flow unplaced too', async () => {
     const spin = (loop: string, deploys?: string) => model(`
@@ -379,7 +412,7 @@ test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file wi
         assert.equal(r.status, 0, r.stdout + r.stderr);
         assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.5/mu);
         const loopLine = text.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
-        // A loop with an empty body held its flow in 0.4 too: SW2026 warns, migrate notes nothing.
+        // A loop with an empty body that holds its flow unplaced did so in 0.4 too: SW2026 warns, migrate notes nothing.
         writeFileSync(join(dir, 'empty.swaml'), text.replace(/while \(not flag\) \{[^}]*\}/u, 'while (not flag) { }'));
         const e = spawnSync(process.execPath, [main, 'migrate', 'empty.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
         assert.equal(e.status, 0, e.stdout + e.stderr);

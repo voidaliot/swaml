@@ -203,6 +203,30 @@ test('SCH-R03 (second review N2): a holder\'s statements after a preemptor its o
     assert.ok(trace(r).some(o => o.kind === 'preempt'), 'y preempts x');
     assert.deepEqual(brief(r.orderDependences).filter(d => d.startsWith('queue')), []);
 });
+test('SCH-R03 (third review B): a preemptor made ready through a flow on another Core may come at another point of the holder: no edge', async () => {
+    const r = await run(os(`
+  component def X { port out: P; port out2: P; attribute n: int = 0; operation c() { send out.e(1); n = 1; n = 2; n = 3; send out2.e(1); } schedule { on every 20ms c(); } }
+  component def R { reversed port inp: P; port out: P; operation a(k: int) { send out.e(k); } schedule { on receive inp.e(k) a(k); } }
+  component def Y { reversed port inp: P; port out: P; operation a(k: int) { send out.e(2); } schedule { on receive inp.e(k) a(k); } }
+  component def T { reversed port inp: P; attribute last: int = 0; operation a(k: int) { last = k; } schedule { on receive inp.e(k) a(k); } }`,
+    'component x: X; component r: R; component y: Y; component t: T; connect (x.out, r.inp); connect (r.out, y.inp); connect (y.out, t.inp); connect (x.out2, t.inp);',
+    `component k1: Core { ${prio('low', 1)} ${prio('high', 9)} ${prio('tt', 5)} } component k2: Core { ${prio('rr', 5)} }`,
+    'deploy x on k1.low; deploy r on k2.rr; deploy y on k1.high; deploy t on k1.tt;'), 25000000);
+    assert.ok(trace(r).some(o => o.kind === 'preempt'), 'y preempts x');
+    assert.ok(brief(r.orderDependences).some(d => d.startsWith('queue Demo.t.inp.e @20ms:')), brief(r.orderDependences).join('\n'));
+});
+test('SCH-R03 (third review A): another flow of the taking activation that runs in the same hold is not ordered by it: it may have become ready on its own', async () => {
+    const r = await run(`package Test {
+  port def P { provides event e(n: int); }
+  component def B { port out: P; operation b() { send out.e(1); } schedule { on every 20ms b(); } }
+  component def C { reversed port inp: P; attribute x: int = 0; attribute seen: int = 0; attribute got: int = 0;
+    operation watch() { parallel { while (true) { state Wait { if (x > seen) { seen = x; exit; } } } } { while (true) { state R { on receive inp.e(n) { got = x; exit; } } } } }
+    operation set() { x = 3; } schedule { on start watch(); on every 20ms set(); } }
+  component Demo { component c: C; component b: B; connect (b.out, c.inp); }
+}`, 25000000);
+    // Part 2 reads x after b's message, which another order delivers before set() takes the lock.
+    assert.ok(brief(r.orderDependences).some(d => /^attribute Demo\.c\.x @20ms: write a\d+ \/ read a\d+\.2$/u.test(d)), brief(r.orderDependences).join('\n'));
+});
 test('SCH-R03 (second review N3): a lock is ordered after every earlier holder at the instant, not only the last', async () => {
     const r = await run(`package Test {
   port def P { provides event e(n: int); }

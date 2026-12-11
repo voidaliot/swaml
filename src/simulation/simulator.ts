@@ -298,6 +298,11 @@ type Frame = {
     readiness?: Map<string, number>;
     /** SCH-R03: the readiness of the flow with which an activation took its Core last. */
     segmentReadiness?: Map<string, number>;
+    /** SCH-R03: the flow whose step made this one ready itself (its message, its write or its fork), with the Core take's. */
+    readyBy?: string;
+    segmentReadyBy?: string;
+    /** SCH-R03: the flow whose write woke this waiting flow, until it is resumed. */
+    wakeBy?: string;
     /** SCH-R04: the loops the flow runs now, innermost last, also in operations it calls (for the step-limit message). */
     loops?: AstNode[];
     /** SCH-R03: the readiness of the activation's release, for the scan order of releases of one instant. */
@@ -828,8 +833,8 @@ class Interpreter {
     /**
      * SCH-R04 (0.5, approver ruling on the review's S4 finding): when the flow that reached the step limit is a part of a
      * parallel inside a loop that SCH-D01 flags (SW2026), one sentence naming the part and the loop, or undefined. On a Task
-     * the part held its Core, so no other part of that parallel ran until the loop ended; a loop with an empty body ends no
-     * step at all (SCH-R01), placed or not.
+     * the part held its Core, so no other part of that parallel ran until the loop ended; a loop with an empty body that holds
+     * its flow unplaced too (SCH-D01) ends no step at all (SCH-R01), placed or not.
      */
     heldPart(): string | undefined {
         const f = this.limitFlow;
@@ -844,9 +849,10 @@ class Interpreter {
         const line = (n: AstNode) => (n.$cstNode?.range.start.line ?? 0) + 1;
         const head = (held.loop.$cstNode?.text ?? '').replace(/\s+/gu, ' ').replace(/\s*\{.*$/u, '').trim();
         const part = `Part ${f.part.index + 1} of the parallel at line ${line(group.node)} in ${this.label(root)}`;
-        if (held.empty)
+        const placed = !!f.key && this.running.get(f.key.core) === root;
+        if (held.unplaced)
             return `${part} looped in ${head} at line ${line(held.loop)}, whose body is empty: a round of a loop is no step (SCH-R01), so no other part of that parallel ran while it looped (SW2026).`;
-        if (!f.key || this.running.get(f.key.core) !== root)
+        if (!f.key || !placed || !held.task)
             return undefined;
         return `${part} held the Core of Task ${f.key.task} in the loop ${head} at line ${line(held.loop)}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`;
     }
@@ -1111,6 +1117,7 @@ class Interpreter {
         if (predecessor)
             this.happens.joinFlow(f.id, predecessor.id);
         f.readiness = f.releaseReadiness = this.happens.snapshot(f.id);
+        f.readyBy = message?.cause?.time === this.time ? message.cause.activation : undefined;
         f.seq = ++this.releases;
         // The Task of an activation on a Swaml::Os Task, for Task lanes (WP8-M04); absent otherwise.
         // A served request keeps the trace cause call (0.4 writes its entry on receive, KWR-S01), as an emitted event keeps publish.
@@ -1186,12 +1193,12 @@ class Interpreter {
                 const back = stack.pop()!;
                 if (!back.done && !this.idle(back)) {
                     this.running.set(f.key.core, back);
-                    // A preemptor that the holder's own segment made ready ran between two fixed statements of it: the
-                    // holder goes on after it (SCH-R02, SCH-R03).
-                    const flows = this.tree(back).map(x => x.id);
-                    if (flows.some(id => (root.segmentReadiness?.get(id) ?? 0) > (back.coreStart?.get(id) ?? 0)))
-                        for (const id of flows)
-                            this.happens.joinClock(id, clock);
+                    // A preemptor that a step of the holder's segment made ready itself (its message or its write, not through
+                    // another flow) ran between two fixed statements of it: that flow of the holder goes on after it (SCH-R02,
+                    // SCH-R03). Made ready through a flow on another Core, it may have come at another point.
+                    const by = root.segmentReadyBy;
+                    if (by !== undefined && this.tree(back).some(x => x.id === by) && (root.segmentReadiness?.get(by) ?? 0) > (back.coreStart?.get(by) ?? 0))
+                        this.happens.joinClock(by, clock);
                     break;
                 }
             }
@@ -1251,8 +1258,9 @@ class Interpreter {
                 if (holder !== root) {
                     this.happens.instant(this.time);
                     const flows = this.tree(root).map(x => x.id);
-                    this.happens.take(`core ${f.key.core}`, f.id, flows, root);
+                    this.happens.take(`core ${f.key.core}`, f.id, root);
                     root.segmentReadiness = f.readiness;
+                    root.segmentReadyBy = f.readyBy;
                     root.coreStart = this.happens.snapshotAll(flows);
                 }
                 this.running.set(f.key.core, root);
@@ -1273,7 +1281,7 @@ class Interpreter {
                 if (f.c.lock !== root) {
                     const flows = this.tree(root).map(x => x.id);
                     this.happens.instant(this.time);
-                    this.happens.take(`lock ${f.c.path}`, f.id, flows, root);
+                    this.happens.take(`lock ${f.c.path}`, f.id, root);
                     root.lockStart = this.happens.snapshotAll(flows);
                     root.lockReadiness = f.readiness;
                 }
@@ -1312,8 +1320,12 @@ class Interpreter {
     }
     /** An activation is idle (its segment ends, PAR-R03) when no flow of it is running: each waits or has ended. */
     private idle(root: Frame): boolean { return this.tree(root).every(x => x.done || x.suspended); }
-    private resume(f: Frame, reply?: Reply): void { if (f.done)
-        return; this.happens.instant(this.time); this.happens.join(f.id, reply?.input?.cause); f.readiness = this.happens.snapshot(f.id); f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
+    private resume(f: Frame, reply?: Reply, by?: string): void { if (f.done)
+        return; this.happens.instant(this.time); this.happens.join(f.id, reply?.input?.cause); f.readiness = this.happens.snapshot(f.id);
+        // SCH-R03: the flow whose step made it ready itself, by its message or its write.
+        const cause = reply?.input?.cause;
+        f.readyBy = by ?? (cause?.time === this.time ? cause.activation : reply?.wake ? f.wakeBy : undefined);
+        f.wakeBy = undefined; f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
     /** One step of a flow (SCH-R03: a step of its clock, after the steps of its Core at this instant). */
     private drive(f: Frame): void {
         if (f.done)
@@ -2380,6 +2392,7 @@ class Interpreter {
             this.happens.instant(this.time);
             this.happens.joinFlow(p.id, f.id);
             p.readiness = this.happens.snapshot(p.id);
+            p.readyBy = f.id;
             p.seq = f.seq;
             this.addFrame(p);
             // Only an operation with states has a machines entry (PAR-T04).
@@ -2784,6 +2797,7 @@ class Interpreter {
         if (this.current) {
             this.happens.instant(this.time);
             this.happens.joinFlow(g.id, this.current.flow);
+            g.wakeBy = this.current.frame?.id;
         }
         const w = g.waiting;
         if (g.suspended && w?.kind === 'receive' && w.flow && !w.periodic) {
@@ -3367,7 +3381,7 @@ class Interpreter {
                     this.log('reply', m.route.id, { source: c.origin, correlation: c.id, state: c.state });
                     this.happens.instant(this.time);
                     this.happens.join(c.frame.id, m.cause);
-                    this.resume(c.frame, m.response);
+                    this.resume(c.frame, m.response, m.cause?.time === this.time ? m.cause.activation : undefined);
                     continue;
                 }
                 const destination = this.ports.get(m.target);
