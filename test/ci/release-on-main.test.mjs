@@ -117,7 +117,7 @@ test('a tag on a ready commit other than the release commit is released from it,
     assert.match(decision.warning, /^v0\.4\.0 names a{40}, not b{40}, the release commit main has for 0\.4\.0: it is released from a{40}/u);
     assert.equal(decide(ready({ tagCommit: commit, found: commit })).warning, undefined);
     // The advice for a tag that cannot release names the release commit main has, when that is another commit.
-    assert.throws(() => decide(ready({ tagCommit: commit, found, notes: false })), /Delete the tag \(git push origin :refs\/tags\/v0\.4\.0\): the merge that completes 0\.4\.0 tags its release commit; if that merge is on main already \(its release commit is now b{40}\), re-run the run of its push or run Release by hand with the commit b{40}\./u);
+    assert.throws(() => decide(ready({ tagCommit: commit, found, notes: false })), /Delete the tag \(git push origin :refs\/tags\/v0\.4\.0\): the merge that completes 0\.4\.0 tags its release commit; if that merge is on main already \(its release commit is now b{40}\), re-run the run of its push or run Release by hand with the commit b{40}, which names what it still lacks\./u);
 });
 
 test('a malformed changelog date fails the run of its own push, and only warns in another push', () => {
@@ -165,7 +165,7 @@ test('an inconsistent release commit fails the run of its own push, a run by han
     fails({ changelog: '2026-12-09' }, /dated 2026-12-09, but its release commit .* is from 2026-12-10 \(UTC\)\. Date the section/u);
     fails({ checksPassed: false }, /Language checks have not passed for the push of a{40} to main \(yet\): once they pass, the run of that push releases it\. If they failed or were cancelled, re-run them for that commit, or run Release by hand with a later commit of main that carries 0\.4\.0/u);
     fails({ canTag: false }, /GitHub does not let the workflow token tag a{40}.*git push origin v0\.4\.0\), then re-run this run, or run Release by hand with the commit a{40}\./u);
-    assert.throws(() => evaluate(ready({ tagCommit: 'b'.repeat(40) })), /names b{40}, not the release commit/u);
+    assert.throws(() => evaluate(ready({ tagCommit: 'b'.repeat(40) })), /names b{40}, not the release commit a{40}\. If the tag is wrong, delete it \(git push origin :refs\/tags\/v0\.4\.0\)/u);
     assert.throws(() => decide(ready({ released: true, tagCommit: null })), /release exists, but the tag/u);
     assert.throws(() => decide(ready({ released: true, tagCommit: 'b'.repeat(40), requested: true })), /released from b{40}, not from a{40}/u);
 });
@@ -276,7 +276,8 @@ function runScript(t, root, state, env = {}) {
 const args = process.argv.slice(2), path = args.find(a => a.startsWith('repos/')) ?? '';
 const missing = () => { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); };
 let m;
-if ((m = /releases\\/tags\\/(.+)$/.exec(path))) state.releases.includes(m[1]) ? console.log(1) : missing();
+if ((state.fail ?? []).some(f => path.endsWith(f))) { process.stderr.write('gh: Bad Gateway (HTTP 502)\\n'); process.exit(1); }
+else if ((m = /releases\\/tags\\/(.+)$/.exec(path))) state.releases.includes(m[1]) ? console.log(1) : missing();
 else if (/releases\\/latest$/.test(path)) state.releases.length ? console.log(state.latest ?? state.releases.at(-1)) : missing();
 else if ((m = /git\\/ref\\/tags\\/(.+)$/.exec(path))) state.tags[m[1]] ? console.log('commit ' + state.tags[m[1]]) : missing();
 else if (/actions\\/workflows\\/ci\\.yml\\/runs$/.test(path)) console.log(state.passed.includes(args.find(a => a.startsWith('head_sha=')).slice(9)) ? 1 : 0);
@@ -471,7 +472,7 @@ test('a tag on a commit that cannot release its version fails the run instead of
 });
 
 test('the next version\'s push warns when the run of the release before never ran, and stays quiet otherwise', t => {
-    const { root, merge } = scratchRepository(t);
+    const { root, run, merge } = scratchRepository(t);
     const start = merge('start', { 'src/start.ts': 'x' });
     const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
         'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
@@ -495,10 +496,16 @@ test('the next version\'s push warns when the run of the release before never ra
     // Tagged by hand and not released.
     result = runScript(t, root, { ...state, passed: [release, next], tags: { ...state.tags, 'v0.4.1': release } }, { SOURCE_SHA: next });
     assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 is not released::v0\\.4\\.1 names ${release} but is not released`, 'u'));
-    // Released, or never ready: nothing to say.
-    result = runScript(t, root, { ...state, releases: ['v0.3.3', 'v0.4.1'], tags: { ...state.tags, 'v0.4.1': release } }, { SOURCE_SHA: next });
-    assert.deepEqual([result.status, result.outputs.release], [0, 'false']);
-    assert.doesNotMatch(result.stdout, /::warning/u);
+    // Looking at the version before never fails this run, nor keeps it from releasing.
+    result = runScript(t, root, { ...state, fail: ['releases/tags/v0.4.1'] }, { SOURCE_SHA: next });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2'], result.stdout + result.stderr);
+    assert.match(result.stdout, /::warning title=v0\.4\.1 is not checked::Could not check whether v0\.4\.1 is released: Command failed: gh api/u);
+    // Released, or never ready: nothing to say, also when its tag is off main's first-parent history.
+    for (const tagged of [release, run('rev-parse', 'release')]) {
+        result = runScript(t, root, { ...state, releases: ['v0.3.3', 'v0.4.1'], tags: { ...state.tags, 'v0.4.1': tagged } }, { SOURCE_SHA: next });
+        assert.deepEqual([result.status, result.outputs.release], [0, 'false']);
+        assert.doesNotMatch(result.stdout, /::warning/u);
+    }
 });
 
 test('a version abandoned for the next one is not reported', t => {
@@ -520,7 +527,7 @@ test('a tag that cannot release names the release commit that a merge on main al
     const result = runScript(t, root, { releases: [], tags: { 'v0.4.1': early }, passed: [early, notes, later] }, { SOURCE_SHA: notes });
     assert.equal(result.status, 1);
     assert.match(result.stdout, new RegExp(`::error::v0\\.4\\.1 names ${early}, which cannot release 0\\.4\\.1: docs/RELEASE_0_4_1\\.md is missing\\. `
-        + `Delete the tag .*its release commit is now ${notes}\\), re-run the run of its push or run Release by hand with the commit ${notes}\\.`, 'u'));
+        + `Delete the tag .*its release commit is now ${notes}\\), re-run the run of its push or run Release by hand with the commit ${notes}, which names`, 'u'));
 });
 
 test('a tag pushed by hand on a ready commit after the release commit is released from it, with a warning', t => {

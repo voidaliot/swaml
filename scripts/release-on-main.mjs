@@ -109,7 +109,7 @@ export function evaluate(facts) {
         if (facts.tagCommit) {
             const merged = facts.found && facts.found !== facts.tagCommit
                 ? `; if that merge is on main already (its release commit is now ${facts.found}), re-run the run of its push or run Release `
-                    + `by hand with the commit ${facts.found}` : '';
+                    + `by hand with the commit ${facts.found}, which names what it still lacks` : '';
             throw new ReleaseError(`${tag} names ${facts.tagCommit}, which cannot release ${version}: ${reason}. Delete the tag `
                 + `(git push origin :refs/tags/${tag}): the merge that completes ${version} tags its release commit${merged}.`);
         }
@@ -134,7 +134,8 @@ export function evaluate(facts) {
             + `that push releases it. If they failed or were cancelled, re-run them for that commit, or run Release by hand with a later `
             + `commit of main that carries ${version} and whose checks passed.`);
     if (facts.tagCommit && facts.tagCommit !== facts.commit)
-        throw new ReleaseError(`${tag} names ${facts.tagCommit}, not the release commit ${facts.commit}`);
+        throw new ReleaseError(`${tag} names ${facts.tagCommit}, not the release commit ${facts.commit}. If the tag is wrong, delete it `
+            + `(git push origin :refs/tags/${tag}) and run again.`);
     if (!facts.tagCommit && !facts.canTag)
         throw new ReleaseError(`GitHub does not let the workflow token tag ${facts.commit}: it changed a workflow file and is no longer the `
             + `head of main. Tag it by hand (${tagByHand(tag, version, facts.commit)}), then ${afterTagByHand(facts.commit)}.`);
@@ -144,8 +145,8 @@ export function evaluate(facts) {
 /**
  * The decision of this run. facts adds to those of evaluate: released (the GitHub release exists) and source (the
  * commit whose push passed Language checks, for an automatic run; plan is the version that commit carries). Returns
- * {action: 'release', createTag}, {action: 'published'} (the release exists and names the commit requested), or
- * {action: 'skip', reason, warning}.
+ * {action: 'release', createTag, warning} (warning when a tag names a commit other than the release commit found),
+ * {action: 'published'} (the release exists and names the commit requested), or {action: 'skip', reason, warning}.
  */
 export function decide(facts) {
     const { tag } = facts.plan;
@@ -393,7 +394,7 @@ const escapeCommand = text => text.replaceAll('%', '%25').replaceAll('\r', '%0D'
 async function examine({ root, repository, head, firstParent }, plan, { named = null, base = head, source = '' }) {
     const released = apiOrNull(`repos/${repository}/releases/tags/${plan.tag}`, '--jq', '.id') !== null;
     const tagCommit = remoteTagCommit(repository, plan.tag);
-    if (tagCommit && !firstParent(tagCommit))
+    if (tagCommit && !released && !firstParent(tagCommit))
         throw new ReleaseError(`${plan.tag} names ${tagCommit}, which is not a commit of main's first-parent history`);
     // A released version needs only its tag; the release commit is looked for otherwise.
     const found = named || released ? null : findReleaseCommit(root, base, plan);
@@ -505,17 +506,18 @@ async function main() {
 
     // A run for a push also says when the version main carried before looks passed over: the run of its release commit
     // may not have run (its Language checks were cancelled or failed) before a merge moved main to the next version.
+    // This run is about its own version: what goes wrong while looking at the version before is only reported.
     if (source) {
-        const previous = previousVersion(root, source);
-        if (previous) {
-            let warning;
-            try {
-                warning = previousVersionWarning((await examine(context, previous.plan, { base: previous.base, source })).facts);
-            } catch (error) {
-                if (!(error instanceof ReleaseError)) throw error;
-                warning = `${previous.plan.tag} is not released, and main has moved on to another version: ${error.message}`;
-            }
+        let previous = null;
+        try {
+            previous = previousVersion(root, source);
+            const warning = previous && previousVersionWarning((await examine(context, previous.plan, { base: previous.base, source })).facts);
             if (warning) warn(`${previous.plan.tag} is not released`, warning);
+        } catch (error) {
+            const what = previous ? previous.plan.tag : 'the version before';
+            warn(`${what} is not checked`, error instanceof ReleaseError
+                ? `${what} is not released, and main has moved on to another version: ${error.message}`
+                : `Could not check whether ${what} is released: ${String(error.message ?? error).split('\n')[0]}`);
         }
     }
 
