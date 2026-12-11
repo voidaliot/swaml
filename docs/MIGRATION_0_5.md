@@ -137,17 +137,19 @@ The step limit came before the script completed. Part 1 of the parallel at line 
 
 With a limit, `until (flag, 100) { count = count + 1; }` runs to its limit before the other part starts: `count` ends as 100 where 0.4 counted 1 (gate E runs this as `test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml`).
 
-Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. An attribute the loop assigns itself does not count, unless what it assigns depends on what another part writes; nor does a write of an earlier part that comes before anything in that part that may wait (on a Task that part runs first), nor, when the loop's part waits a written duration before the loop, such an early write of any other part. A read or a write through a call is not followed. `swaml migrate` prints the same finding as a note for every such loop:
+Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. An attribute the loop assigns itself does not count, unless what it assigns depends on what another part writes; nor does a write of an earlier part that comes before anything in that part that may wait (on a Task that part runs first), nor, when the loop's part waits a written duration before the loop, such an early write of any other part. A read or a write through a call is not followed. `swaml migrate` prints the same finding as a note for every such loop that saw the write in 0.4:
 
 ```text
 m04/spin.swaml:84:9 note: this loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: swa.ml 0.5 runs the parts of an activation on a Swaml::Os Task one at a time until they wait or end (SCH-R04), where 0.4 let them take turns step by step, so on a Task part 2 cannot run before the loop ends and the loop never sees its write (SW2026). There is no automatic rewrite: restructure the parts, or let the loop wait a positive time on an extended Task.
 ```
 
-A loop with an empty body, such as `while (not flag) { }`, is different: a round of a loop is no step (SCH-R01, as in 0.4), so it holds its flow whether or not it runs on a Task, and it did so in 0.4 too. It gets SW2026 with its own message, and the command prints no note for it, since nothing changed:
+A loop with an empty body, such as `while (not flag) { }`, is different: a round of a loop is no step (SCH-R01, as in 0.4), so unplaced too it holds its flow, and it did so in 0.4 too, unless the turns of the parts run the write first. Such a loop gets SW2026 with its own message, and the command prints no note for it, since nothing changed:
 
 ```text
 This loop of part 1 reads flag, which part 2 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 2 cannot run before the loop ends, on a Swaml::Os Task or not, and the loop never sees its write. Restructure the parts (SCH-D01).
 ```
+
+Where a Task runs the writing part to its end first, as when part 1 is `{ n = 1; flag = true; }` and part 2 the loop, the loop holds its flow unplaced only, and the message says `where the parts take turns step by step (unplaced)` in place of `on a Swaml::Os Task or not`. Where the turns run the write first but a Task does not, as when part 1 is `{ n = 1; while (not flag) { } }` and part 2 `{ flag = true; }`, the loop saw the write in 0.4 and holds its flow on a Task only: it gets the first message and the note.
 
 There is no automatic rewrite. `wait 0ms` is not a duration (SW2013), and a basic Task, the default kind, may not wait at all (SW2009). Restructure the parts so that the loop does not wait for the other part, for example by letting the part that writes go first or by waiting in a state for the value; or make the Task extended and let the loop wait a positive time, which moves time. No example of release 0.4.0 has such a loop.
 

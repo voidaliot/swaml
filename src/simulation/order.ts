@@ -12,14 +12,15 @@
  * a segment's unlock before the looks its writes wake (SIF-R07); a completed activation before its after successors.
  * Everything due by time at an instant (releases, wait and timeout ends, deliveries sent earlier) is ready before any step
  * of the instant, so its readiness is the empty clock, before every other. Where two activations X and Y compete for the
- * lock of one occurrence or for a Core that Y takes free, X's segment happens before Y's when Y became ready after a step
- * of that segment and cannot preempt X (X held what Y needs when Y became ready), or when X was ready no later than Y and
- * the scan of WP8-R01 puts X first by a rule: X's key comes strictly first (priority, Task before unplaced, in-task
+ * lock of one occurrence or for a Core that Y takes free, X's segment happens before the flow of Y that takes it (not Y's
+ * other parts) when Y became ready after a step of that segment and cannot preempt X (X held what Y needs when Y became
+ * ready), or when X was ready no later than Y could take it and the scan of WP8-R01 puts X first by a rule: X's key comes strictly first (priority, Task before unplaced, in-task
  * position), or the keys are equal and X was released at an earlier instant or its release happens before Y's. Two
  * releases of one instant that nothing orders (two releases by time) are in the reference run's insertion order only, so
  * they order nothing here. A segment in which parts of the activation ran orders nothing: where it ends depends on when
- * the parts wait. A preemptor that its holder's own segment made ready runs between two fixed statements of the holder
- * (SCH-R02): the holder's continuation happens after it.
+ * the parts wait. A preemptor that a step of its holder's own flow made ready while it held the Core runs between two
+ * fixed statements of the holder (SCH-R02): the holder's continuation happens after it. A preemptor made ready otherwise
+ * (by a flow on another Core, or by time) orders nothing after it.
  *
  * Places: an attribute of an occurrence (reads and writes by its activations, and reads by a case script), the input of
  * a member at a port occurrence (two sends), the input of an operation or case script that takes members by its states'
@@ -169,10 +170,11 @@ export class OrderTracker {
         return segment.before(owner) && this.readyBefore(segment.readiness, clock);
     }
     /**
-     * flow takes a Core or a lock (resource) for its activation (flows): they happen after every segment of this instant
-     * that held it and that holdsBefore says it comes after; while such a segment held it, flow could not have taken it.
+     * flow takes a Core or a lock (resource): it happens after every segment of this instant that held it and that
+     * holdsBefore says it comes after; while such a segment held it, flow could not have taken it. Only the taking flow:
+     * another flow of its activation that runs in the same hold may have become ready on its own (review A).
      */
-    take(resource: string, flow: string, flows: readonly string[], owner: unknown): void {
+    take(resource: string, flow: string, owner: unknown): void {
         if (this.off)
             return;
         // Latest first: a segment the flow comes after carries what the segments it came after carried, so the flow knows
@@ -194,8 +196,7 @@ export class OrderTracker {
                     continue;
                 open.delete(segment);
                 added = true;
-                for (const f of new Set([flow, ...flows]))
-                    this.merge(this.clock(f), segment.clock);
+                this.merge(clock, segment.clock);
             }
         }
     }

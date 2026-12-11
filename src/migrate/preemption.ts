@@ -90,8 +90,9 @@ export function preemptionNotes(models: readonly a.Model[], place: NotePlace = l
  * is no automatic rewrite; migrate notes every such loop, whatever the placement, also in a file with nothing to rewrite.
  */
 export function spinningLoopNotes(models: readonly a.Model[]): SpinningLoopNote[] {
-    // A loop with an empty body held its flow in 0.4 as well (a round of a loop is no step): SW2026 warns, nothing changed.
-    return models.flatMap(model => spinningLoopsOf(model).filter(x => !x.empty).map(x => {
+    // A loop that holds its flow unplaced (an empty body: a round of a loop is no step) did so in 0.4 on a Task too, since
+    // 0.4 let parts take turns there as unplaced: SW2026 warns, nothing changed.
+    return models.flatMap(model => spinningLoopsOf(model).filter(x => x.task && !x.unplaced).map(x => {
         const at = x.loop.$cstNode?.range.start;
         return { model, line: (at?.line ?? 0) + 1, column: (at?.character ?? 0) + 1, message: spinningLoopNote(x) };
     }));
