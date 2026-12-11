@@ -174,16 +174,19 @@ test('EXP-R03 a plain expect settles at the end of its instant; within D at the 
     assert.deepEqual(script.map(x => [x.phase, x.startNs, x.endNs]).filter(([phase]) => phase === 'expectWait'), [['expectWait', 0, 10_000_000]]);
 });
 
-test('EXP-R03 a plain expect right after the script\'s send has the same verdict unplaced and on a Task of priority 10', async () => {
+test('EXP-R03 a plain expect right after the script\'s send has the same verdict unplaced and on a Task of priority 10, preemptive or not', async () => {
     const script = 'send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser;';
     const placed = shop(script, `component def Ecu specializes Node { component t1: Task { redefines const attribute kind: TaskKind = TaskKind.extended; redefines const attribute priority: uint = 10; } }
   component ecu: Ecu;
   deployment D of m on ecu { deploy on t1; }`).replace('package Shop {', 'package Shop {\n  import Swaml::Platform;\n  import Swaml::Os;');
-    const r = await valid(placed);
-    const onTask = runCase([r.model], 'Shop::Script', { untilNs: 100_000_000 });
     const unplaced = await play(script);
-    assert.ok(onTask.run!.trace.some(t => t.kind === 'release' && typeof t.task === 'string'), 'the controller runs on t1');
-    assert.deepEqual([onTask.result, unplaced.result.result], ['pass', 'pass']);
+    for (const source of [placed, placed.replace('redefines const attribute priority: uint = 10;', 'redefines const attribute priority: uint = 10; redefines const attribute preemptive: bool = false;')]) {
+        const r = await valid(source);
+        const onTask = runCase([r.model], 'Shop::Script', { untilNs: 100_000_000 });
+        assert.ok(onTask.run!.trace.some(t => t.kind === 'release' && typeof t.task === 'string'), 'the controller runs on t1');
+        assert.deepEqual([onTask.result, unplaced.result.result], ['pass', 'pass']);
+    }
+
 });
 
 test('EXP-R02 expectations match in written order: each after the message the previous one matched, so one message never meets two', async () => {
