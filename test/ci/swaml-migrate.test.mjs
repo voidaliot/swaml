@@ -146,7 +146,7 @@ test('m7: a file with 2.2 machine syntax that the 2.2 grammar cannot read is ref
     assert.match(r.out, new RegExp(String.raw`m\.swaml:${line}:\d+ refused: syntax error that the 2\.2 grammar reports in a file with 2\.2 state-machine syntax: .*but found: 'out'`));
 });
 
-test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 0.4 and swaml migrate', async () => {
+test('m11: the migration is a package export, and --language-version 2.3 names 3.0, 0.5 and swaml migrate --from 3.2', async () => {
     const api = await import('@swaml/language/migrate');
     for (const name of ['migrateSource', 'migrateFile', 'migrateReleaseGuards', 'migrationTools', 'validateMigrated'])
         assert.equal(typeof api[name], 'function', name);
@@ -160,7 +160,7 @@ test('m11: the migration is a package export, and --language-version 2.3 names 3
     catch (e) {
         out = String(e.stderr);
     }
-    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 0\.4 follows 3\.2: rewrite its sources with swaml migrate, then pass --language-version 0\.4\./);
+    assert.match(out, /The edition drafted as 2\.3 is swa\.ml 3\.0, and swa\.ml 0\.5 follows 0\.4 and 3\.2: rewrite its sources with swaml migrate --from 3\.2, then pass --language-version 0\.5\./);
 });
 
 // ---------------------------------------------------------------- swa.ml 0.4 (KWR-G01, RST-S01, docs/MIGRATION_0_4.md)
@@ -230,7 +230,7 @@ test('0.4: --write keeps the 3.2 meaning, the result checks without errors, and 
     assert.deepEqual(result.stores['Demo.client'], { got: 5, ticks: 3 });
     const again = swaml(dir, 'k.swaml');
     assert.equal(again.status, 0, again.out);
-    assert.match(again.out, /k\.swaml: already swa\.ml 0\.4 \(it parses as 0\.4 and not as 3\.2\), nothing to migrate/);
+    assert.match(again.out, /k\.swaml: already swa\.ml 0\.5 \(it parses as 0\.5\), nothing to migrate/);
     // The API agrees: the migrated text is current and unchanged.
     const api = await import('@swaml/language/migrate');
     const twice = await api.migrateFile(text);

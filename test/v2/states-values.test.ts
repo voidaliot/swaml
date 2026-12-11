@@ -66,12 +66,12 @@ const one = async (run: string, script: string, poke?: string) => (await cases(u
 
 test('SIF-R07 the prototype values cases: helpers, case calls, shadowing, redefinition per occurrence, a write while the look is suspended', async () => {
     const r = await fixture('p4-values.swaml');
-    // Results and step counts of the recorded evidence (states-p7 p4-values-and-wakes.txt).
-    const expected: Record<string, number> = { 'Own write after the line': 140, 'Own write before the line': 142, 'Helper read set, write by another activation': 178, 'Case call writes': 166, 'Case call suspended in the middle': 209, 'Shadowed attribute': 146, 'Redefinition per occurrence': 257, 'Write while the look is suspended': 183 };
-    for (const [name, steps] of Object.entries(expected)) {
+    // Results of the recorded evidence (states-p7 p4-values-and-wakes.txt); step counts of 0.5, where the test of every if in
+    // a state is a step (SCH-R01).
+    const expected: Record<string, number> = { 'Own write after the line': 160, 'Own write before the line': 162, 'Helper read set, write by another activation': 202, 'Case call writes': 198, 'Case call suspended in the middle': 239, 'Shadowed attribute': 164, 'Redefinition per occurrence': 275, 'Write while the look is suspended': 205 };
+    for (const name of Object.keys(expected))
         pass(r.get(name), name);
-        assert.equal(r.get(name)?.run?.steps, steps, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, r.get(name)?.run?.steps])), expected);
     // A write by another activation wakes at its unlock, naming the writer and the attribute (SIF-T03).
     const helper = wakes(r.get('Helper read set, write by another activation'), 'heater.run');
     assert.deepEqual(helper.map(({ ms, cause, attributes, state }) => ({ ms, cause, attributes, state })), [{ ms: 0, cause: 'write', attributes: ['temp'], state: 'watching' }, { ms: 1, cause: 'write', attributes: ['temp'], state: 'watching' }]);
@@ -276,19 +276,15 @@ test('a zero-time loop ends at the step limit, whose report names the instant an
     const r = await fixture('p4-stateloop.swaml');
     // The prototype's StateLoop cases (states-p7 p4-stateloop.txt): StateLoop is cut, so every endless one ends at the limit.
     const expected: Record<string, [string, string | undefined, number]> = {
-        'Drain by re-arrival': ['pass', undefined, 300],
-        'Drain by a staying statement': ['pass', undefined, 164],
+        'Drain by re-arrival': ['pass', undefined, 320],
+        'Drain by a staying statement': ['pass', undefined, 184],
         'Wake ping-pong': ['inconclusive', 'limit', 200001],
         'Growing ping-pong': ['inconclusive', 'limit', 200001],
-        'Four-step handshake': ['pass', undefined, 165],
+        'Four-step handshake': ['pass', undefined, 187],
         'Arrival ping-pong': ['inconclusive', 'limit', 200001],
         'Arrival ping-pong with a request': ['inconclusive', 'limit', 200001],
     };
-    for (const [name, [result, reason, steps]] of Object.entries(expected)) {
-        assert.equal(r.get(name)?.result, result, name);
-        assert.equal(r.get(name)?.reason, reason, name);
-        assert.equal(r.get(name)?.run?.steps, steps, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, [r.get(name)?.result, r.get(name)?.reason, r.get(name)?.run?.steps]])), expected);
     const violation = trace(r.get('Arrival ping-pong')).find(e => e.kind === 'violation')!;
     assert.equal(violation.code, 'StepLimit');
     assert.match(String(violation.message), /^StepLimit: the run reached maxSteps = 200000 at \d+ns; activations that ran at this instant: .*arrival\.run \(state \w+\)/);
@@ -330,11 +326,10 @@ test('a cycle of states that leave each other is not an error: a state in while 
 
 test('reading sample 8: a look reads the values when it runs; Q2 reverses; the flip sees 3000; Q5 goes to idle (sampled and filtered)', async () => {
     const r = await fixture('p4-antipinch-sampled.swaml');
-    const steps: Record<string, number> = { 'Q1 5000 at 100 ms': 136, 'Q2 halt then 5000 at one instant': 125, 'Q3 already 5000 on arrival': 114, 'Q5 5000 exactly at 8 s': 96, 'Flip 5000 then 3000 at one instant': 84, 'Flip 5000 then 3000 one ns apart': 131 };
-    for (const [name, n] of Object.entries(steps)) {
+    const steps: Record<string, number> = { 'Q1 5000 at 100 ms': 138, 'Q2 halt then 5000 at one instant': 127, 'Q3 already 5000 on arrival': 114, 'Q5 5000 exactly at 8 s': 100, 'Flip 5000 then 3000 at one instant': 88, 'Flip 5000 then 3000 one ns apart': 133 };
+    for (const name of Object.keys(steps))
         pass(r.get(name), name);
-        assert.equal(r.get(name)?.run?.steps, n, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(steps).map(name => [name, r.get(name)?.run?.steps])), steps);
     const lifter = (name: string) => stateLines(r.get(name), 'lifter.control');
     // Q1: the delivery updates the cell and wakes closing, which reverses at 100 ms.
     assert.deepEqual(wakes(r.get('Q1 5000 at 100 ms')).map(w => [w.ms, w.cause, w.cell]), [[100, 'sample', 'lifter.sense.current']]);
@@ -353,11 +348,10 @@ test('reading sample 8: a look reads the values when it runs; Q2 reverses; the f
     assert.deepEqual(lifter('Flip 5000 then 3000 one ns apart').slice(2, 3), ['100ms state reversing']);
     // Q4 (filtered): closing looks at every write of motorCurrent and never sees the raw 9000.
     const filtered = await fixture('p4-antipinch-filtered.swaml');
-    const filteredSteps: Record<string, number> = { 'Q4 9000 for one millisecond': 3111, 'Spike of three milliseconds': 2867, 'Closing for one second': 20073 };
-    for (const [name, n] of Object.entries(filteredSteps)) {
+    const filteredSteps: Record<string, number> = { 'Q4 9000 for one millisecond': 3415, 'Spike of three milliseconds': 3071, 'Closing for one second': 22077 };
+    for (const name of Object.keys(filteredSteps))
         pass(filtered.get(name), name);
-        assert.equal(filtered.get(name)?.run?.steps, n, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(filteredSteps).map(name => [name, filtered.get(name)?.run?.steps])), filteredSteps);
 });
 
 // ---------------------------------------------------------------- SIF-D04

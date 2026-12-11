@@ -41,9 +41,19 @@ export const ACCEPTED = {
     'examples/32-calibration-bench.swaml': { differs: ['components', 'kinds', 'machines'],
         reason: 'KWR-G01: the interruptible region of listen, which migrate refuses (it stands in a receive branch, and listen waits outside it), is rewritten by hand as the states Waiting, Converting and Done (docs/MIGRATION_0_4.md); every verdict and final store is kept' },
     'examples/showcase/autosar-adaptive-v2x-telemetry.swaml': { differs: ['components', 'kinds', 'machines'],
-        reason: 'KWR-G01: the interruptible region of backoff, which migrate refuses (backoff has a parameter), is rewritten by hand as the states Idle and Waiting released on start; every verdict and final store is kept' },
+        reason: 'KWR-G01: the interruptible region of backoff, which migrate refuses (backoff has a parameter), is rewritten by hand as the states Idle and Waiting released on start; every verdict and final store is kept; from 0.5 also SCH-R01, the if test of a state is a step (ADR 0031)' },
     'examples/showcase/autosar-classic-door-controller.swaml': { differs: ['components', 'kinds', 'machines'],
-        reason: 'KWR-G01: the interruptible region of writeAllJob, which migrate refuses (it is released by a request), is rewritten by hand as the states Idle, Programming and Hanging released on start; every verdict and final store is kept' },
+        reason: 'KWR-G01: the interruptible region of writeAllJob, which migrate refuses (it is released by a request), is rewritten by hand as the states Idle, Programming and Hanging released on start; every verdict and final store is kept; from 0.5 also SCH-R01, the if test of a state is a step (ADR 0031)' },
+    'examples/56-cooling-fan.swaml': { differs: ['components'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes; every verdict, final store and state is kept' },
+    'examples/showcase/cloud-fleet-monitoring.swaml': { differs: ['components'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes; every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/steps/step6-requirements.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/steps/step7-views.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/window-lifter.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
 };
 
 /** An observation without ordinal, profile, languageVersion and every range and uri, at any depth. */

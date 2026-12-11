@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, valid } from './helpers.js';
 import { isBasicName, formatName, reservedWords, RETIRED_IN_0_5, CONTEXTUAL_RETIRED_IN_0_5 } from '../../src/language/names.js';
@@ -108,6 +108,26 @@ test('VEW-H03: a saved view selects through the package scope, its imports and p
 
 // ---------------------------------------------------------------- VEW-M01: 0.4 to 0.5
 
+test('VEW-M01 (review G2): a comment inside a where filter leaves the filter text, which selects what the filter without it selects', async () => {
+    const lines = (filter: string) => old04.replace('where kind == "operation" and not (name == "unlock");', `where ${filter};`);
+    const plain = await migrateTo0_5(lines('kind == "operation" or kind == "port"'));
+    const line = await migrateTo0_5(lines('kind == "operation" // ops\n      or kind == "port"'));
+    const block = await migrateTo0_5(lines('kind == /* the operations */ "operation" or /* and */\n kind == "port"'));
+    const where = (m: typeof plain) => m.views[1].include![0].where;
+    assert.equal(where(plain), 'kind == "operation" or kind == "port"');
+    assert.equal(where(line), 'kind == "operation" or kind == "port"');
+    assert.equal(where(block), 'kind == "operation" or kind == "port"');
+    const r = await valid(plain.text);
+    const selected = (m: typeof plain) => selectView(m.views[1], [r.model]).map(x => x.path);
+    assert.ok(selected(plain).length > 0);
+    assert.deepEqual(selected(line), selected(plain));
+    assert.deepEqual(selected(block), selected(plain));
+    const problems = viewProblems(plain.views[1], [r.model]);
+    assert.ok(!problems.some(p => /filter|Unexpected/u.test(p)), problems.join('; '));
+    assert.deepEqual([viewProblems(line.views[1], [r.model]), viewProblems(block.views[1], [r.model])], [problems, problems]);
+    // Layout on one line is kept as written.
+    assert.equal(where(await migrateTo0_5(lines('(kind  ==  "operation")'))), '(kind  ==  "operation")');
+});
 test('VEW-M01: migrateTo0_5 removes the views and the import, keeps comments and layout, and returns saved views', async () => {
     const m = await migrateTo0_5(old04);
     assert.equal(m.text, `package Door {
@@ -197,19 +217,77 @@ const tree = () => {
 };
 const cli = (cwd: string, ...args: string[]) => spawnSync(process.execPath, [main, 'migrate', ...args], { cwd, encoding: 'utf8', timeout: 60000 });
 
-test('VEW-M03: the side-file root is the nearest editor folder up to the repository root, never above it', () => {
+test('VEW-M03: the side-file root is the nearest editor swaml folder up to the repository root, never above it', () => {
     const dir = tree();
     try {
         const source = join(dir, 'repo', 'models', 'door.swaml');
-        assert.equal(sideFileRoot(source), join(dir, 'repo'));
-        const settings = join(dir, 'repo', 'models', ...SIDE_FILE_ROOT_MARKERS[1].split('/'));
-        mkdirSync(join(settings, '..'));
-        writeFileSync(settings, '{}');
-        assert.equal(sideFileRoot(source), join(dir, 'repo', 'models'));
-        // An editor folder above the repository root is never used.
-        rmSync(join(settings, '..'), { recursive: true });
+        assert.deepEqual(SIDE_FILE_ROOT_MARKERS, [SIDE_FILE_FOLDER.split('/').slice(0, 2).join('/')]);
+        assert.deepEqual(sideFileRoot(source), { root: join(dir, 'repo'), reason: 'repository' });
+        const marker = join(dir, 'repo', 'models', ...SIDE_FILE_ROOT_MARKERS[0].split('/'));
+        mkdirSync(marker, { recursive: true });
+        assert.deepEqual(sideFileRoot(source), { root: join(dir, 'repo', 'models'), reason: 'marker' });
+        // The editor folder alone, without its swaml folder, is no marker (review G3).
+        rmSync(marker, { recursive: true });
+        mkdirSync(join(dir, 'repo', 'models', SIDE_FILE_FOLDER.split('/')[0]), { recursive: true });
+        assert.deepEqual(sideFileRoot(source), { root: join(dir, 'repo'), reason: 'repository' });
+        // An editor folder above the repository root is never used, nor is the folder given when it is in the repository.
         mkdirSync(join(dir, ...SIDE_FILE_ROOT_MARKERS[0].split('/')), { recursive: true });
-        assert.equal(sideFileRoot(source), join(dir, 'repo'));
+        assert.deepEqual(sideFileRoot(source), { root: join(dir, 'repo'), reason: 'repository' });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'repo', 'models')), { root: join(dir, 'repo'), reason: 'repository' });
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('VEW-M03 (approver ruling on G3): outside a repository the search stops at the folder given; --side-file-root names the root', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-views-'));
+    try {
+        const source = join(dir, 'work', 'models', 'door.swaml');
+        mkdirSync(dirname(source), { recursive: true });
+        // A temporary folder is in no repository (a .git above it would make this test meaningless).
+        for (let d = dir; dirname(d) !== d; d = dirname(d))
+            assert.ok(!existsSync(join(d, '.git')), `${d} is in a repository`);
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work')), { root: join(dir, 'work'), reason: 'given' });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work', 'models')), { root: join(dir, 'work', 'models'), reason: 'given' });
+        // The folder of the source when no folder is given (a file named on the command line).
+        assert.deepEqual(sideFileRoot(source), { root: join(dir, 'work', 'models'), reason: 'given' });
+        // A marker up to the folder given is used; one above it is not.
+        mkdirSync(join(dir, ...SIDE_FILE_ROOT_MARKERS[0].split('/')), { recursive: true });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work')), { root: join(dir, 'work'), reason: 'given' });
+        mkdirSync(join(dir, 'work', ...SIDE_FILE_ROOT_MARKERS[0].split('/')), { recursive: true });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work', 'models')), { root: join(dir, 'work', 'models'), reason: 'given' });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work')), { root: join(dir, 'work'), reason: 'marker' });
+        // --side-file-root wins over every marker and repository, and the source must be below it.
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work'), dir), { root: dir, reason: 'option' });
+        assert.deepEqual(sideFileRoot(source, join(dir, 'work'), join(dir, 'work', 'models')), { root: join(dir, 'work', 'models'), reason: 'option' });
+        assert.deepEqual(sideFileRoot(source, undefined, join(dir, 'other')), { problem: `it is not below the side-file root ${join(dir, 'other')} (--side-file-root)` });
+
+        // The command prints each root with why it was chosen.
+        writeFileSync(source, old04);
+        const r = cli(dir, 'work');
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.ok(r.stdout.includes(`Side-file root work: the nearest folder of work/models/door.swaml that holds the editor's swaml folder (${SIDE_FILE_ROOT_MARKERS[0]}). The editor reads these side files when this folder is the workspace folder it opens.`), r.stdout);
+        assert.ok(r.stdout.includes(`work/${sideFilePath('models/door.swaml')}: would write 2 saved view(s)`), r.stdout);
+        const named = cli(dir, 'work/models/door.swaml');
+        assert.ok(named.stdout.includes('Side-file root work/models: work/models/door.swaml is in no git repository, so the folder it was given with.'), named.stdout);
+        const option = cli(dir, '--side-file-root', '.', 'work/models');
+        assert.equal(option.status, 0, option.stdout + option.stderr);
+        assert.ok(option.stdout.includes(`: named with --side-file-root. The editor reads`), option.stdout);
+        assert.ok(option.stdout.includes(`${sideFilePath('work/models/door.swaml')}: would write 2 saved view(s)`), option.stdout);
+        const elsewhere = join(dir, 'elsewhere');
+        mkdirSync(elsewhere);
+        const refused = cli(dir, '--write', '--side-file-root', 'elsewhere', join(dir, 'work'));
+        assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+        assert.ok(refused.stdout.includes(`work/models/door.swaml: its views have no side file: it is not below the side-file root ${elsewhere} (--side-file-root); nothing written`), refused.stdout);
+        assert.equal(readFileSync(source, 'utf8'), old04);
+        const written = cli(dir, '--write', '--side-file-root=work/models', 'work');
+        assert.equal(written.status, 0, written.stdout + written.stderr);
+        assert.deepEqual(JSON.parse(readFileSync(join(dir, 'work', 'models', ...sideFilePath('door.swaml').split('/')), 'utf8')).views.map((v: SavedView) => v.name), ['overview', 'locks']);
+        for (const [args, message] of [[['--side-file-root', 'missing', 'work'], '--side-file-root takes an existing directory, not missing'], [['--side-file-root', 'work/models/door.swaml', 'work'], '--side-file-root takes an existing directory'], [['--side-file-root=.', '--side-file-root=.', 'work'], 'only once'], [['work', '--side-file-root'], 'not (missing)']] as const) {
+            const bad = cli(dir, ...args);
+            assert.equal(bad.status, 2, bad.stdout + bad.stderr);
+            assert.ok(bad.stderr.includes(message), bad.stderr);
+        }
     }
     finally {
         rmSync(dir, { recursive: true, force: true });
@@ -232,6 +310,48 @@ test('VEW-M02 VEW-M03: swaml migrate prints the edition it reads, every side fil
         assert.doesNotMatch(readFileSync(source, 'utf8'), /^\s*(view|import Swaml::Views)/mu);
         const again = cli(dir, 'repo/models');
         assert.match(again.stdout, /already swa\.ml 0\.5/u);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('VEW-M03 (review G1): a new side file that git ignores gets the warning, also when its folders do not exist yet', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-views-'));
+    try {
+        const repo = join(dir, 'repo');
+        mkdirSync(join(repo, 'models'), { recursive: true });
+        assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0);
+        writeFileSync(join(repo, '.gitignore'), SIDE_FILE_FOLDER.split('/')[0] + '/\n');
+        writeFileSync(join(repo, 'models', 'door.swaml'), old04);
+        const side = `repo/${sideFilePath('models/door.swaml')}`;
+        for (const args of [['repo/models'], ['--write', 'repo/models']]) {
+            const r = cli(dir, ...args);
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.ok(r.stdout.includes(`  warning: git ignores ${side}; commit it (git add -f), or the views of repo/models/door.swaml are lost to everyone else`), r.stdout);
+        }
+        // Without the ignore rule there is no warning.
+        writeFileSync(join(repo, '.gitignore'), '');
+        writeFileSync(join(repo, 'models', 'more.swaml'), old04.replace('package Door', 'package More'));
+        assert.doesNotMatch(cli(dir, 'repo/models/more.swaml').stdout, /warning: git ignores/u);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('VEW-M03 (review G4): a run that fails while writing removes the folders it made for new side files', () => {
+    const dir = tree();
+    try {
+        // a.swaml's side file goes below repo (no folder yet); b.swaml's below repo/x, whose swaml folder exists and holds a
+        // folder where the temporary file of b's side file would go, so that write fails after the first folders were made.
+        mkdirSync(join(dir, 'repo', 'x', ...SIDE_FILE_ROOT_MARKERS[0].split('/')), { recursive: true });
+        writeFileSync(join(dir, 'repo', 'models', 'a.swaml'), old04);
+        writeFileSync(join(dir, 'repo', 'x', 'b.swaml'), old04.replace('package Door', 'package B'));
+        mkdirSync(join(dir, 'repo', 'x', ...sideFilePath('b.swaml').split('/')) + '.swaml-migrate.tmp', { recursive: true });
+        const r = cli(dir, '--write', 'repo/models', 'repo/x/b.swaml');
+        assert.equal(r.status, 2, r.stdout + r.stderr);
+        assert.match(r.stdout, /No file written/u);
+        assert.ok(!existsSync(join(dir, 'repo', SIDE_FILE_FOLDER.split('/')[0])), 'the folder made for a.swaml is removed');
+        assert.equal(readFileSync(join(dir, 'repo', 'models', 'a.swaml'), 'utf8'), old04);
     }
     finally {
         rmSync(dir, { recursive: true, force: true });
@@ -264,6 +384,18 @@ test('VEW-M02: with no --from, files that parse only as 3.2 beside files that al
         assert.equal(mixed.status, 1);
         assert.match(mixed.stdout, /no single edition\. 1 file\(s\) parse only as swa\.ml 3\.2 or 2\.2 \(repo\/models\/a\.swaml\), while 1 file\(s\) also parse as 0\.4 or 0\.5 \(repo\/models\/b\.swaml\)/u);
         assert.match(mixed.stdout, /Pass --from 3\.2 when the files are sources of release 0\.3\.3 or older/u);
+        // A file that both readings migrate alike is no reason to refuse: a 3.2-only file beside it migrates as 3.2.
+        const alike = tree();
+        try {
+            writeFileSync(join(alike, 'repo', 'models', 'a.swaml'), 'package A { datatype R { v: int; } component Demo { attribute r: R = record R { v = 1; }; } }\n');
+            writeFileSync(join(alike, 'repo', 'models', 'plain.swaml'), 'package P { component Demo { attribute n: int = 0; } }\n');
+            const r = cli(alike, 'repo/models');
+            assert.equal(r.status, 0, r.stdout);
+            assert.doesNotMatch(r.stdout, /no single edition/u);
+        }
+        finally {
+            rmSync(alike, { recursive: true, force: true });
+        }
         const old = cli(dir, '--from', '3.2', 'repo/models');
         assert.equal(old.status, 0, old.stdout);
         assert.match(old.stdout, /^Reading the files as swa\.ml 3\.2 \(--from 3\.2/mu);

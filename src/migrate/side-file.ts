@@ -22,8 +22,12 @@ import { SAVED_VIEW_SCHEMA, type SavedView } from '../language/presentation.js';
  * one place the language repository names that folder (scripts/public-content-rules.mjs allows exactly this path).
  */
 export const SIDE_FILE_FOLDER = '.vscode/swaml/diagrams';
-/** The editor's settings folder that holds SIDE_FILE_FOLDER, and the marker files of a folder the editor opens. */
-export const SIDE_FILE_ROOT_MARKERS: readonly string[] = [SIDE_FILE_FOLDER.split('/').slice(0, 2).join('/'), `${SIDE_FILE_FOLDER.split('/')[0]}/settings.json`];
+/**
+ * The marker of a side-file root: the swaml folder of the editor that holds SIDE_FILE_FOLDER, where the editor already
+ * keeps presentation for that folder. Without it the root is the repository root (review G3: the editor finds side files
+ * from its workspace folder, so no other marker is read).
+ */
+export const SIDE_FILE_ROOT_MARKERS: readonly string[] = [SIDE_FILE_FOLDER.split('/').slice(0, 2).join('/')];
 /** The side-file version that holds saved views. */
 export const SIDE_FILE_VERSION = 13;
 /** The path of the side file of a source, relative to the side-file root (the source path relative to the same root). */

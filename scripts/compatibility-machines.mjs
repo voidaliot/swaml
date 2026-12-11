@@ -212,8 +212,8 @@ async function check() {
  * result files are not the same set, when a result now is not the pinned one, or when a model no longer differs from 2.2 as
  * its kind says (review 5 N7): stores (the final store differs), componentOrder (stores equal, the order of observations of
  * some component differs) or globalOrder (stores and every component's order equal, the order across components differs).
- * r10 (owned input looked at in delivery order, which also decides what is dropped) and C-3 (an if test in a migrated block
- * is no scheduling step, which moves a publish before or after a state change) are pinned so.
+ * r10 (owned input looked at in delivery order, which also decides what is dropped) is pinned so; C-3 (an if test in a
+ * migrated block was no scheduling step) is closed in 0.5 (closedDifferences), and two of its models show r10 alone.
  */
 export async function acceptedDifferences({ write = false, dir = join(root, 'test', 'fixtures', 'compatibility-2-2', 'accepted') } = {}) {
     const tools = await migrationTools(), failures = [], now = [], migrate04 = await migrator();
@@ -253,6 +253,35 @@ export async function acceptedDifferences({ write = false, dir = join(root, 'tes
     return { failures, report: `Accepted differences of the migration, pinned: ${list.map(m => `${m.file} (${m.kind})`).join(', ')}.` };
 }
 
+/**
+ * Accepted differences a later edition closed (test/fixtures/compatibility-2-2/closed): closed.json names each model, what it
+ * showed and the rule that closed it, recorded-2.2.json holds its 3.1.0 result. Each model must now have exactly that result
+ * (status, stores and the order of writes, publishes and discards), so a closed difference that opens again fails the gate.
+ * C-3 (an if test in a migrated block was no step, SIF-R12) is closed by SCH-R01 in 0.5 (ADR 0031).
+ */
+export async function closedDifferences({ dir = join(root, 'test', 'fixtures', 'compatibility-2-2', 'closed') } = {}) {
+    const tools = await migrationTools(), failures = [], migrate04 = await migrator();
+    const list = JSON.parse(readFileSync(join(dir, 'closed.json'), 'utf8')).models;
+    const recorded = JSON.parse(readFileSync(join(dir, 'recorded-2.2.json'), 'utf8')).results;
+    const files = readdirSync(dir).filter(f => f.endsWith('.swaml')).sort(), named = list.map(m => m.file).sort();
+    if (canonicalJson(files) !== canonicalJson(named) || canonicalJson(recorded.map(r => r.file).sort()) !== canonicalJson(named))
+        failures.push(`closed: the models ${canonicalJson(files)}, the list ${canonicalJson(named)} and the recorded results ${canonicalJson(recorded.map(r => r.file).sort())} differ`);
+    const { EmptyFileSystem } = await import('langium');
+    const { parseHelper } = await import('langium/test');
+    const { createSwamlServices } = await import(new URL('../out/src/language/swaml-module.js', import.meta.url).href);
+    const { simulate } = await import(new URL('../out/src/simulation/simulator.js', import.meta.url).href);
+    for (const old of recorded) {
+        const migrated = migrateSource(readFileSync(join(dir, old.file), 'utf8'), tools.parse, tools.identity);
+        const { Swaml } = createSwamlServices(EmptyFileSystem);
+        const doc = await parseHelper(Swaml)((await migrate04(migrated.text)).text, { validation: true, documentUri: `file:///closed/${old.file}` });
+        const r = simulate([doc.parseResult.value], old.target, { untilNs: 80e6, maxSteps: 200000 });
+        const now = { file: old.file, target: old.target, status: r.status, stores: r.stores, order: r.trace.filter(e => ['write', 'publish', 'discardInput'].includes(e.kind)).map(e => `${e.timeNs} ${e.kind} ${e.subject}`) };
+        if (canonicalJson(now) !== canonicalJson(old))
+            failures.push(`closed ${old.file}: differs from its 3.1.0 result again (${list.find(m => m.file === old.file)?.closedBy ?? 'no rule named'})`);
+    }
+    return { failures, report: `Closed differences, now equal to 3.1.0: ${list.map(m => `${m.file} (${m.closedBy.split(':')[0]})`).join(', ')}.` };
+}
+
 // Run as a script only, so that tests can import acceptedDifferences.
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     if (process.argv[2] === 'record')
@@ -261,9 +290,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
         console.log((await acceptedDifferences({ write: true })).report);
     else {
         const { failures, report } = await check();
-        const pinned = await acceptedDifferences();
-        failures.push(...pinned.failures);
-        console.log(report + '\n' + pinned.report);
+        const pinned = await acceptedDifferences(), closed = await closedDifferences();
+        failures.push(...pinned.failures, ...closed.failures);
+        console.log(report + '\n' + pinned.report + '\n' + closed.report);
         if (failures.length) {
             console.error(failures.join('\n'));
             process.exitCode = 1;

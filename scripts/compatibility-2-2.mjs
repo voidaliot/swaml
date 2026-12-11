@@ -80,6 +80,19 @@ export const REGION_SOURCES = ['examples/19-interruptible-function.swaml', 'exam
  * and the positions of the elements after them) are not compared; its AST is, under N3. No user source is listed here.
  */
 export const N3_LIBRARY_SOURCES = ['libraries/swaml-2.0.swaml'];
+/** The one text N3 removes from a library source: the package Swaml::Views of the recorded 2.2 library, byte for byte. */
+export const N3_REMOVED_LIBRARY_TEXT = 'package Swaml::Views {\n  view def General; view def Interconnect; view def Case; view def Sequence;\n  view def Grid; view def Flow; view def Timing;\n}\n';
+/**
+ * N3 covers the loss of package Swaml::Views and nothing else: the workspace library must be its recorded bytes with
+ * exactly that package removed. Any other difference is a failure of the gate.
+ */
+export function n3LibraryProblem(path, recordedText, workspaceText) {
+    if (recordedText.split(N3_REMOVED_LIBRARY_TEXT).length !== 2)
+        return `${path}: the recorded library does not hold package Swaml::Views exactly once, so N3 does not apply to it`;
+    if (workspaceText !== recordedText.replace(N3_REMOVED_LIBRARY_TEXT, ''))
+        return `${path}: the library differs from its recorded bytes by more than the removed package Swaml::Views (N3 covers that package only)`;
+    return undefined;
+}
 /**
  * The current implementation's reading of a source (N2): a source that the kept 3.2 grammar parses is migrated to 0.4
  * in memory with migrateTo0_4 (src/migrate/edition-0-4.ts), exactly as swaml migrate writes it; any other text (0.4
@@ -688,6 +701,9 @@ export async function checkAst({ writeProjections } = {}) {
             if (hasMachine(source.text) || migration.regions.length)
                 continue; // gate B, gate D
             if (N3_LIBRARY_SOURCES.includes(path)) {
+                const problem = n3LibraryProblem(path, source.text, read(path));
+                if (problem)
+                    failures.push(problem);
                 libraries.add(path);
                 continue;
             }

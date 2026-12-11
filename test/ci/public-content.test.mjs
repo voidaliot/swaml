@@ -57,6 +57,30 @@ test('ordinary public text passes', () => {
     ]) assert.equal(isDisallowed(line), false, line);
 });
 
+test('only the diagram side-file folder of the editor folder is allowed (ADR 0030)', () => {
+    const folder = '.' + editor + 'ode';
+    for (const line of [
+        folder + '/swaml/diagrams/examples/02-realtime-controller.swaml.json',
+        '`' + folder + '/swaml/diagrams`',
+        'the side file <root>/' + folder + '/swaml/diagrams/<source path>.json',
+        '"' + folder + '/swaml/diagrams/a/b-c.json"',
+    ]) assert.equal(isDisallowed(line), false, line);
+    for (const [line, kind] of [
+        [folder + '/settings.json', 'the editor settings file'],
+        [folder + '/swaml/settings.json', 'another file of the swaml folder'],
+        [folder + '/swaml', 'the swaml folder itself'],
+        [folder + '/swaml/diagram/x.json', 'a near miss'],
+        [folder + '/swaml/diagrams-old/x.json', 'a sibling folder'],
+        [folder + '/swaml/diagrams.json', 'a sibling file'],
+        [folder + '/swaml/diagrams/../settings.json', 'a parent step out of the folder'],
+        [folder + '/swaml/diagrams/.hidden', 'a dot name below the folder'],
+        [folder + '/swaml/diagrams/x.json and ' + folder + '/tasks.json', 'a second editor path on the line'],
+        ['open it in vs' + 'code', 'the bare editor name'],
+        ['vs' + 'code', 'the bare editor name alone'],
+        ['swaml/diagrams in the vs' + 'code folder', 'the editor name next to the folder words'],
+    ]) assert.equal(isDisallowed(line), true, kind);
+});
+
 test('path fixtures waive only the local-path rules, and only with their pinned bytes', async () => {
     const drive = 'C' + C + S + 'drive';
     assert.equal(isDisallowed(drive, { allowLocalPaths: true }), false);

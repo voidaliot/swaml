@@ -580,7 +580,7 @@ test('WP8-R01 a case-script activation is unplaced, and a borrowed subject call 
     assert.ok(releases.every(o => o.subject === 'Demo.x.a' || o.subject === 'Demo.s.tick' ? o.task === 'hw.slow' : o.task === undefined || o.task === 'hw.events'));
 });
 
-test('WP8-R02 kind, preemptive and responseNs do not change a run; Timing groups activations in Task lanes (WP8-M04)', async () => {
+test('WP8-R02 responseNs never changes a run (SCH, S5); kind and preemptive change none without a release between two statements; Timing groups activations in Task lanes (WP8-M04)', async () => {
     const source = (spec: TaskSpec) => ONE('on every 10ms a(); on receive inp.e(v) take(v) deadline 5ms;')(`${slow} ${task('ev', { priority: 3, ...spec })}`, 'deploy s on slow; deploy x.a on slow; deploy x.take on ev;');
     const digest = (r: { trace: unknown[] }) => createHash('sha256').update(JSON.stringify(r.trace).replace(/file:[^"]*/gu, '')).digest('hex');
     const basic = await runOf(source({}), 30000000), other = await runOf(source({ kind: 'extended', preemptive: false, responseNs: '5ms' }), 30000000);
@@ -592,7 +592,7 @@ test('WP8-R02 kind, preemptive and responseNs do not change a run; Timing groups
     assert.ok(projectOperationTiming(plain).intervals.every(i => !('task' in i)) && kinds(plain.trace, 'release').every(o => !('task' in o)));
 });
 
-test('WP8-R02 (review F1) no preemption: a dispatched activation runs until it waits or ends before anything else of its Core', async () => {
+test('SCH-R02 (0.5, review F1 of WP8) preemption: a higher Task preempts a preemptive one between two statements; a non-preemptive one runs until it waits or ends', async () => {
     // The reviewer's model: L (priority 1, non-preemptive) publishes to H (priority 9) and then to C; H publishes to C.
     const preempt = (tasks: string, deploys: string) => `package Test {
   import Swaml::Platform;
@@ -615,20 +615,30 @@ test('WP8-R02 (review F1) no preemption: a dispatched activation runs until it w
     // On plain Nodes (2.2 order) L runs to completion first: log 32.
     const nodes = await run(preempt('component n1: Process; component n2: Process; component n3: Process;', 'deploy lo on n1; deploy hi on n2; deploy c on n3;'));
     assert.equal(nodes.stores['app.c'].log, 32);
-    // On Tasks of one Core the same holds whatever the priorities and preemptive say: H (priority 9), released by L's
-    // first publish, is dispatched only after L ends; then C's first activation (priority 50) before H.
+    const preempts = (r: { trace: Observation[] }) => kinds(r.trace, 'preempt').map(o => `${o.subject} ${o.activation} over ${o.preempted} on ${o.core}`);
+    // L's Task is not preemptive: H (priority 9), released by L's first publish, is dispatched only after L ends, and so is
+    // C's first activation (priority 50, no ISR); then C before H.
     const tasked = await run(oneCore({ preemptive: false }, { kind: 'basic', preemptive: true }));
     assert.equal(tasked.stores['app.c'].log, 32);
     assert.deepEqual(publishes(tasked), ['app.lo.toH.e', 'app.lo.toC.e', 'app.hi.toC.e']);
     assert.deepEqual(kinds(tasked.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.c.fromL', 'app.hi.h', 'app.c.fromH']);
-    // Swapped priorities: the low-priority H is still not dispatched inside L.
+    // H's Task is preemptive: C's second activation (priority 50) preempts H after its publish, before H ends.
+    assert.deepEqual(preempts(tasked), ['app.c.fromH a7 over a3 on ecu']);
+    // Swapped priorities: the low-priority H is not dispatched inside L; C (priority 50) preempts L (preemptive by default)
+    // after its last statement, before L ends, and H after its publish.
     const swapped = await run(preempt(`${task('low', { priority: 9, periodNs: '10ms' })} ${task('high', { priority: 1 })} ${task('sink', { priority: 50 })}`, 'deploy lo on low; deploy hi on high; deploy c on sink;'));
     assert.equal(swapped.stores['app.c'].log, 32);
     assert.deepEqual(kinds(swapped.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.c.fromL', 'app.hi.h', 'app.c.fromH']);
-    // kind, preemptive and responseNs change nothing (WP8-R02).
-    const digest = (r: { trace: unknown[] }) => createHash('sha256').update(JSON.stringify(r.trace).replace(/file:[^"]*/gu, '')).digest('hex');
+    assert.deepEqual(preempts(swapped), ['app.c.fromL a5 over a1 on ecu', 'app.c.fromH a7 over a3 on ecu']);
+    // L preemptive (the default), H not: H preempts L after L's first publish and runs to its end (C, no ISR, does not
+    // preempt H); then C preempts L, which is preemptive, before L's second publish: log 23. responseNs changes nothing.
     const other = await run(oneCore({ preemptive: true, kind: 'extended', responseNs: '1ms' }, { kind: 'extended', preemptive: false }));
-    assert.equal(digest(other), digest(tasked));
+    assert.equal(other.stores['app.c'].log, 23);
+    assert.deepEqual(publishes(other), ['app.lo.toH.e', 'app.hi.toC.e', 'app.lo.toC.e']);
+    assert.deepEqual(kinds(other.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.hi.h', 'app.c.fromH', 'app.c.fromL']);
+    assert.deepEqual(preempts(other), ['app.hi.h a3 over a1 on ecu', 'app.c.fromH a5 over a1 on ecu', 'app.c.fromL a7 over a1 on ecu']);
+    const digest = (r: { trace: unknown[] }) => createHash('sha256').update(JSON.stringify(r.trace).replace(/file:[^"]*/gu, '')).digest('hex');
+    assert.equal(digest(await run(oneCore({ preemptive: true, kind: 'extended' }, { kind: 'extended', preemptive: false }))), digest(other));
     // Different Cores are independent: H and C on another Core are dispatched as soon as they are released and, with
     // higher keys, their statements run before L's next one at that instant, so C sees H first: log 23.
     const twoCores = await run(preempt(`component k0: Core { ${task('low', { priority: 1, periodNs: '10ms' })} } component k1: Core { ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy lo on k0.low; deploy hi on k1.high; deploy c on k1.sink;'));
@@ -636,7 +646,7 @@ test('WP8-R02 (review F1) no preemption: a dispatched activation runs until it w
     assert.deepEqual(kinds(twoCores.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.hi.h', 'app.c.fromH', 'app.c.fromL']);
 });
 
-test('WP8-R02 a waiting activation frees its Core; a resumed one waits for the Core like a dispatch', async () => {
+test('WP8-R02 a waiting activation frees its Core; a resumed one waits for the Core like a dispatch unless it preempts (SCH-R02)', async () => {
     const source = (board: string, deploys: string) => `package Test {
   import Swaml::Platform;
   import Swaml::Os;
@@ -652,9 +662,13 @@ test('WP8-R02 a waiting activation frees its Core; a resumed one waits for the C
   deployment D of Demo on hw { ${deploys} }
 }`;
     // H (extended, priority 9) waits in a receive statement from 0; L's first publish at 10 ms resumes it while L runs on
-    // the same Core, so H continues only after L ends: C logs 3 before 2.
-    const one = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, periodNs: '10ms' })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
+    // the same Core. L's Task is not preemptive, so H continues only after L ends: C logs 3 before 2.
+    const one = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, periodNs: '10ms', preemptive: false })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
     assert.equal(one.stores['Demo.c'].log, 32);
+    // L's Task preemptive (the default): the resumed H preempts L at once, and C preempts both: 23.
+    const preempted = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, periodNs: '10ms' })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
+    assert.equal(preempted.stores['Demo.c'].log, 23);
+    assert.deepEqual(kinds(preempted.trace, 'preempt').map(o => `${o.subject} over ${o.preempted}`), ['Demo.hi.h over a2', 'Demo.c.fromH over a1', 'Demo.c.fromL over a2']);
     // With H and C on another Core, H's continuation and C run at once, before L's second publish: 23.
     const two = await runOf(source(`component k0: Core { ${task('low', { priority: 1, periodNs: '10ms' })} } component k1: Core { ${task('ext', { kind: 'extended', priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy hi on k1.ext; deploy lo on k0.low; deploy c on k1.sink;'));
     assert.equal(two.stores['Demo.c'].log, 23);
@@ -676,11 +690,16 @@ test('WP8-R02 (verification N23, N6) a resumed activation takes its Core again; 
   deployment D of Demo on hw { ${deploys} }
 }`;
     const board = `${task('ext', { kind: 'extended', priority: 1 })} ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })}`;
-    // L waits 10 ms and then publishes to H (priority 9) and to C. After its resumption L holds the Core again, so H,
-    // released by L's first publish, runs only after L ends: C logs 3 before 2.
-    const resumed = await runOf(source(board, 'deploy lo on ext; deploy hi on high; deploy c on sink;', 'wait 10ms; send toH.e(1); send toC.e(3);', 'on start l();'), 20000000);
+    // L waits 10 ms and then publishes to H (priority 9) and to C. After its resumption L holds the Core again; its Task is
+    // not preemptive, so H, released by L's first publish, runs only after L ends: C logs 3 before 2.
+    const fixed = `${task('ext', { kind: 'extended', priority: 1, preemptive: false })} ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })}`;
+    const resumed = await runOf(source(fixed, 'deploy lo on ext; deploy hi on high; deploy c on sink;', 'wait 10ms; send toH.e(1); send toC.e(3);', 'on start l();'), 20000000);
     assert.equal(resumed.stores['Demo.c'].log, 32);
     assert.deepEqual(kinds(resumed.trace, 'publish').map(o => o.subject), ['Demo.lo.toH.e', 'Demo.lo.toC.e', 'Demo.hi.toC.e']);
+    // A preemptive Task (the default): H preempts the resumed L after its first publish (SCH-R02): 23.
+    const preempted = await runOf(source(board, 'deploy lo on ext; deploy hi on high; deploy c on sink;', 'wait 10ms; send toH.e(1); send toC.e(3);', 'on start l();'), 20000000);
+    assert.equal(preempted.stores['Demo.c'].log, 23);
+    assert.deepEqual(kinds(preempted.trace, 'publish').map(o => o.subject), ['Demo.lo.toH.e', 'Demo.hi.toC.e', 'Demo.lo.toC.e']);
     // N6: L publishes 1 and 3 to C and then to H while it holds the Core; the two activations of C have equal keys and
     // run in release order, before H (priority 9), whose publish of 2 comes last.
     const equal = await runOf(source(board, 'deploy lo on high; deploy hi on high; deploy c on sink;', 'send toC.e(1); send toC.e(3); send toH.e(5);', 'on every 10ms l();'));
