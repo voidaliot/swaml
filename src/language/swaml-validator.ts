@@ -17,6 +17,7 @@ import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, is
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
 import { coreText, deploymentPlan, durationText, entryLabel, pathText, predecessors, statementText, suspendSite, type DeploymentPlan, type EntryPlacement, type OsTask } from './placement.js';
+import { spinningLoopMessage, spinningLoops } from './scheduling.js';
 type Env = Map<string, {
     type: string;
     mutable: boolean;
@@ -1882,6 +1883,10 @@ export class SwamlValidator {
         const parts: Env = new Map([...env].map(([name, cell]) => [name, cell.mutable && !attributes.has(name) ? { ...cell, mutable: false, outside: true } : cell]));
         for (const b of s.blocks)
             this.block(b, parts, c, op);
+        // SCH-D01 (0.5, warning): a loop that waits for a sibling part without letting it run on a Task (SCH-R04); checked
+        // whatever the placement, since a deployment can change later.
+        for (const x of spinningLoops(s, c))
+            this.report(x.loop, 'SW2026', spinningLoopMessage(x), true, { range: x.loop.$cstNode && x.loop.condition.$cstNode ? { start: x.loop.$cstNode.range.start, end: x.loop.condition.$cstNode.range.end } : undefined });
     }
     /** An event line (SIF-S07): its input (events and attributes only), its timer, and its block with the bindings. */
     private eventLine(line: a.EventLine, env: Env, c: Structure | undefined, op: Executable): void {

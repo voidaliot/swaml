@@ -266,10 +266,10 @@ test('VEW-M03 (approver ruling on G3): outside a repository the search stops at 
         writeFileSync(source, old04);
         const r = cli(dir, 'work');
         assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.ok(r.stdout.includes(`Side-file root work: the nearest folder of work/models/door.swaml that holds the editor's swaml folder (${SIDE_FILE_ROOT_MARKERS[0]}). The editor reads these side files when this folder is the workspace folder it opens.`), r.stdout);
+        assert.ok(r.stdout.includes(`Side-file root ${join(dir, 'work')}: the nearest folder of work/models/door.swaml that holds the editor's swaml folder (${SIDE_FILE_ROOT_MARKERS[0]}). The editor reads these side files when this folder is the workspace folder it opens.`), r.stdout);
         assert.ok(r.stdout.includes(`work/${sideFilePath('models/door.swaml')}: would write 2 saved view(s)`), r.stdout);
         const named = cli(dir, 'work/models/door.swaml');
-        assert.ok(named.stdout.includes('Side-file root work/models: work/models/door.swaml is in no git repository, so the folder it was given with.'), named.stdout);
+        assert.ok(named.stdout.includes(`Side-file root ${join(dir, 'work', 'models')}: work/models/door.swaml is in no git repository, so the folder it was given with.`), named.stdout);
         const option = cli(dir, '--side-file-root', '.', 'work/models');
         assert.equal(option.status, 0, option.stdout + option.stderr);
         assert.ok(option.stdout.includes(`: named with --side-file-root. The editor reads`), option.stdout);

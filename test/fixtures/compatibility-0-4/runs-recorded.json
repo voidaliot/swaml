@@ -1,0 +1,21 @@
+{
+  "gate": "E (swa.ml 0.5): the case results of the 0.4 run fixtures in release 0.4.0 (approver conditions on reviews H2 and H4)",
+  "recordedWith": {
+    "release": "v0.4.0",
+    "implementation": "0.4.0",
+    "commit": "7ef3631c3d9e32813b488ac236c169292efb4689",
+    "node": "v26.12.0",
+    "options": {
+      "untilNs": 100000000
+    },
+    "command": "node scripts/compatibility-0-4.mjs record-runs <clean, built checkout of v0.4.0>"
+  },
+  "sources": {
+    "test/fixtures/compatibility-0-4/runs/h4-preemption-probe.swaml": "8bbc889225d85b1b987f16410e35321587292849920b045448c4d93f5d9312fc",
+    "test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml": "2d7bd9157c3eaee529c254db10810074f29d37dca1221bc8643e70f7be12a311"
+  },
+  "entries": {
+    "case Probe::One round of test/fixtures/compatibility-0-4/runs/h4-preemption-probe.swaml": {"model":"test/fixtures/compatibility-0-4/runs/h4-preemption-probe.swaml","verdict":{"result":"pass","reason":null,"message":null,"threw":null},"status":"stopped","stores":{"Demo":{},"Demo.x":{"log":12},"Demo.z":{"seen":1}},"machines":{},"deployments":{"Demo":null,"Demo.x":"Probe::hw.low","Demo.z":"Probe::hw.high"},"kinds":{"assert":2,"complete":3,"deliver":1,"dispatch":3,"initialize":3,"offer":1,"publish":1,"ready":1,"release":3,"unlock":4,"wait":1,"write":3},"components":{"Demo":"f6ed82969a492d1beb97a31240426ea11b0c438ab9ace1efe9ac187f5eb9d853","Probe::One round":"696b6d03029ebeafbc944a867bbdd90ef1c05de02982fa61f572071c047c8393"},"identities":{"routes":["Demo.@connect0"],"ports":["Demo.x.out","Demo.z.inp"],"samples":[]}},
+    "case Spin::The flag ends the spin of test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml": {"model":"test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml","verdict":{"result":"pass","reason":null,"message":null,"threw":null},"status":"stopped","stores":{"Demo":{},"Demo.c":{"flag":true,"count":1}},"machines":{},"deployments":{"Demo":null,"Demo.c":"Spin::hw.t"},"kinds":{"assert":2,"complete":2,"dispatch":2,"fork":1,"initialize":2,"join":1,"partEnd":2,"ready":2,"release":2,"unlock":3,"wait":1,"write":2},"components":{"Demo":"270baf335fbcdcf2bc49d4181cdee677dbcf2ccacd687f2a23a9d5369afd3264","Spin::The flag ends the spin":"42ede3f73154db078945249d28b266a586114ba51610ec63aa33e53fefbc7faa"},"identities":{"routes":[],"ports":[],"samples":[]}}
+  }
+}

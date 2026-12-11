@@ -1,0 +1,25 @@
+// A 0.4 source written for gate E (approver condition on review H2): a part that spins until its sibling sets a flag, both
+// parts on one Task. 0.4 interleaved the parts per step, so the sibling set the flag after one round (count 1); 0.5 runs the
+// parts of an activation on a Task one at a time until they wait or end (SCH-R04), so the first part spins to its limit
+// (count 100). The case passes in both: the loop limit exits silently.
+package Spin {
+  import Swaml::Platform;
+  import Swaml::Os;
+  component def C {
+    attribute flag: bool = false;
+    attribute count: int = 0;
+    operation run() {
+      parallel { until (flag, 100) { count = count + 1; } } { flag = true; }
+    }
+    schedule { on start run(); }
+  }
+  component Demo { component c: C; }
+  component def Board specializes Node { component t: Task { redefines const attribute priority: uint = 1; } }
+  component hw: Board;
+  deployment D of Demo on hw { deploy c on t; }
+  test 'The flag ends the spin' of Demo {
+    wait 1ms;
+    assert Demo.c.flag;
+    assert Demo.c.count >= 1;
+  }
+}

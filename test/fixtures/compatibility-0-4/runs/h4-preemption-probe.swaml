@@ -1,0 +1,32 @@
+// A 0.4 source written for gate E (approver ruling on review H4): x on Task low (priority 1, every 10 ms) sends to z on
+// Task high (priority 9) of the same Core, then writes log twice. 0.4 ran x.c to its end before z.b; 0.5 lets high preempt
+// low at the send (SCH-R02), so z.b completes first. The stores and the case verdict are the same in both.
+package Probe {
+  import Swaml::Platform;
+  import Swaml::Os;
+  port def P { provides event e(n: int); }
+  component def X {
+    port out: P;
+    attribute log: int = 0;
+    operation c() { send out.e(1); log = log * 10 + 1; log = log * 10 + 2; }
+    schedule { on every 10ms c(); }
+  }
+  component def Z {
+    reversed port inp: P;
+    attribute seen: int = -1;
+    operation b(v: int) { seen = v; }
+    schedule { on receive inp.e(v) b(v); }
+  }
+  component Demo { component x: X; component z: Z; connect (x.out, z.inp); }
+  component def Board specializes Node {
+    component low: Task { redefines const attribute priority: uint = 1; redefines const attribute periodNs: uint = 10ms; }
+    component high: Task { redefines const attribute priority: uint = 9; }
+  }
+  component hw: Board;
+  deployment D of Demo on hw { deploy x on low; deploy z on high; }
+  test 'One round' of Demo {
+    wait 15ms;
+    assert Demo.x.log == 12;
+    assert Demo.z.seen == 1;
+  }
+}

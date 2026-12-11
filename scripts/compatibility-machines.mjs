@@ -257,7 +257,12 @@ export async function acceptedDifferences({ write = false, dir = join(root, 'tes
  * Accepted differences a later edition closed (test/fixtures/compatibility-2-2/closed): closed.json names each model, what it
  * showed and the rule that closed it, recorded-2.2.json holds its 3.1.0 result. Each model must now have exactly that result
  * (status, stores and the order of writes, publishes and discards), so a closed difference that opens again fails the gate.
- * C-3 (an if test in a migrated block was no step, SIF-R12) is closed by SCH-R01 in 0.5 (ADR 0031).
+ * C-3 (an if test in a migrated block was no step, SIF-R12) is closed by SCH-R01 in 0.5 (ADR 0031). Measured on 9ce68c7
+ * (review of 0.5.0, 11 December 2026) with two switches in a scratch copy: with the 0.5 rules and 2.2's queue order (the
+ * delivery-order sort of flowHeads dropped), c3-component-order-7129 and c3-store-5299 give their 3.1.0 results and the r10
+ * entries vanish, nothing else moves, so their remaining difference is r10 alone; with the 0.4 if-test rule and 2.2's queue
+ * order both still differ (C-3, as their 0.4 reasons said); with the 0.4 if-test rule alone c3-if-test-not-a-step differs
+ * again and both pins change. The approver accepted this measurement for the condition that C-3 leaves only when measured.
  */
 export async function closedDifferences({ dir = join(root, 'test', 'fixtures', 'compatibility-2-2', 'closed') } = {}) {
     const tools = await migrationTools(), failures = [], migrate04 = await migrator();

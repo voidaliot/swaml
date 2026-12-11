@@ -12,7 +12,10 @@
 // comment, so test/fixtures/compatibility-0-4/views/*.swaml are 0.4 sources written for this gate (review G2: comments
 // in every place a filter holds one, strings that look like comments); views-recorded.json holds, recorded once with the
 // same v0.4.0 build, what each of their views selects, and the check migrates each with swaml migrate --from 0.4 and
-// selects the saved views it writes.
+// selects the saved views it writes. Likewise test/fixtures/compatibility-0-4/runs/*.swaml are 0.4 sources written for
+// behaviour that no 0.4.0 example shows (approver conditions on reviews H2 and H4: a spinning part on a Task, SCH-R04, and
+// preemption at a send, SCH-R02); runs-recorded.json holds their case results recorded once with the same v0.4.0 build,
+// and the check runs their cases after swaml migrate --from 0.4 and compares them like the examples, ACCEPTED included.
 //
 // Every difference must be listed in ACCEPTED with the rule that makes it; an accepted difference that no longer
 // differs fails as well (gate E: an unnamed difference blocks).
@@ -20,6 +23,7 @@
 //   node scripts/compatibility-0-4.mjs                                   check this build (out/)
 //   node scripts/compatibility-0-4.mjs record <built v0.4.0 checkout>    record once, from a clean build of v0.4.0
 //   node scripts/compatibility-0-4.mjs record-views <built v0.4.0 checkout>   the view fixtures, once, from the same build
+//   node scripts/compatibility-0-4.mjs record-runs <built v0.4.0 checkout>    the run fixtures, once, from the same build
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -31,6 +35,10 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const fixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'recorded.json');
 const viewFixtures = join(root, 'test', 'fixtures', 'compatibility-0-4', 'views');
 const viewsFixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'views-recorded.json');
+const runFixtures = join(root, 'test', 'fixtures', 'compatibility-0-4', 'runs');
+const runsFixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'runs-recorded.json');
+/** The options of every case of the run fixtures. */
+const RUN_FIXTURE_OPTIONS = { untilNs: 100000000 };
 const RELEASE_COMMIT = '7ef3631c3d9e32813b488ac236c169292efb4689';
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const canonicalJson = value => JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
@@ -74,6 +82,10 @@ export const ACCEPTED = {
         reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
     'examples/tutorial/window-lifter/steps/step7-views.swaml': { differs: ['components', 'kinds'],
         reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml': { differs: ['components', 'kinds', 'stores'],
+        reason: 'SCH-R04 (0.5, ADR 0031): the parts of an activation on a Task run one at a time until they wait or end, so a part that spins until its sibling sets a flag runs to its loop limit before the sibling starts (count 1 in 0.4, 100 in 0.5, 99 more writes); the loop limit exits silently and the case still passes (docs/MIGRATION_0_5.md, docs/RELEASE_0_5_0.md)' },
+    'test/fixtures/compatibility-0-4/runs/h4-preemption-probe.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R02 (0.5, ADR 0031): a higher Task preempts a preemptive lower one at its send, so z.b completes before x.c ends (one preempt observation; the order of observations changes, the stores and the verdict are kept); redefines const attribute preemptive: bool = false; on the lower Task keeps the 0.4 order, and swaml migrate notes the Core' },
     'examples/tutorial/window-lifter/window-lifter.swaml': { differs: ['components', 'kinds'],
         reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
 };
@@ -165,6 +177,27 @@ function releaseBuild(buildRoot) {
 }
 /** The view fixtures: test/fixtures/compatibility-0-4/views/*.swaml, as paths relative to the repository root. */
 const viewFixtureFiles = () => existsSync(viewFixtures) ? readdirSync(viewFixtures).filter(f => f.endsWith('.swaml')).sort().map(f => `test/fixtures/compatibility-0-4/views/${f}`) : [];
+/** The run fixtures: test/fixtures/compatibility-0-4/runs/*.swaml, as paths relative to the repository root. */
+const runFixtureFiles = () => existsSync(runFixtures) ? readdirSync(runFixtures).filter(f => f.endsWith('.swaml')).sort().map(f => `test/fixtures/compatibility-0-4/runs/${f}`) : [];
+const runFixtureSubjects = files => files.map(model => ({ id: `cases of ${model}`, model, tests: true, options: RUN_FIXTURE_OPTIONS }));
+async function recordRuns(buildRoot) {
+    if (existsSync(runsFixtureFile))
+        throw Error('The run fixtures of gate E are recorded once; runs-recorded.json exists.');
+    const pkg = releaseBuild(buildRoot), files = runFixtureFiles(), entries = {}, sources = {};
+    const read = model => readFileSync(join(root, ...model.split('/')), 'utf8').replaceAll('\r\n', '\n');
+    for (const model of files)
+        sources[model] = sha256(read(model));
+    for await (const [id, model, result] of results(buildRoot, runFixtureSubjects(files), read, views0_4)) {
+        if (result.invalid)
+            throw Error(`${model} is not a valid 0.4 source: ${result.invalid.join('; ')}`);
+        entries[id] = { model, ...result };
+    }
+    writeFileSync(runsFixtureFile, JSON.stringify({
+        gate: 'E (swa.ml 0.5): the case results of the 0.4 run fixtures in release 0.4.0 (approver conditions on reviews H2 and H4)',
+        recordedWith: { release: 'v0.4.0', implementation: pkg.version, commit: RELEASE_COMMIT, node: process.version, options: RUN_FIXTURE_OPTIONS, command: 'node scripts/compatibility-0-4.mjs record-runs <clean, built checkout of v0.4.0>' },
+        sources, entries: '@' }, null, 2).replace('"entries": "@"', '"entries": {\n' + Object.entries(entries).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n') + '\n  }') + '\n');
+    return `Recorded the run fixtures of gate E: ${Object.keys(entries).length} results of ${files.length} file(s) from v0.4.0 (${RELEASE_COMMIT}) on Node.js ${process.version}.`;
+}
 /** Parses one source with the implementation built at buildRoot; returns { models, errors }. */
 async function parsed(buildRoot, model, text) {
     const base = pathToFileURL(buildRoot.replace(/[\\/]?$/u, '/')).href;
@@ -295,9 +328,9 @@ export async function check() {
     const list = (await subjects(read, exampleFiles(models), root)).filter(s => !missingModels.includes(s.model) && (s.tests || fixture.entries[s.id]));
     let same = 0;
     const shown = new Map();
-    const compare = (id, model, actual) => {
+    const compare = (id, model, actual, entries = fixture.entries) => {
         seen.add(id);
-        const expected = fixture.entries[id];
+        const expected = entries[id];
         if (!expected) {
             failures.push(`${id}: not in the 0.4.0 recording`);
             return;
@@ -322,6 +355,29 @@ export async function check() {
     };
     for await (const [id, model, actual] of results(root, list, read, views0_5))
         compare(id, model, actual);
+    // The run fixtures, after swaml migrate --from 0.4, against their 0.4.0 recording.
+    const runs = existsSync(runsFixtureFile) ? JSON.parse(readFileSync(runsFixtureFile, 'utf8')) : { sources: {}, entries: {} }, runFiles = runFixtureFiles();
+    const { migrateFile: migrate } = await import(pathToFileURL(join(root, 'out', 'src', 'migrate', 'tools.js')).href);
+    const migratedRuns = new Map();
+    for (const model of runFiles) {
+        const text = readFileSync(join(root, ...model.split('/')), 'utf8').replaceAll('\r\n', '\n');
+        if (runs.sources[model] !== sha256(text)) {
+            failures.push(`${model}: ${runs.sources[model] ? 'its text is not the text recorded with v0.4.0' : 'a run fixture that runs-recorded.json does not hold (record it with record-runs from v0.4.0)'}`);
+            continue;
+        }
+        const m = await migrate(text, [], '0.4');
+        if (m.refused.length)
+            failures.push(`${model}: swaml migrate --from 0.4 refuses it`);
+        else
+            migratedRuns.set(model, m.current ? text : m.text);
+    }
+    for (const model of Object.keys(runs.sources).filter(m => !runFiles.includes(m)))
+        failures.push(`${model}: recorded, but no longer in the workspace`);
+    for await (const [id, model, actual] of results(root, runFixtureSubjects([...migratedRuns.keys()]), model => migratedRuns.get(model), views0_5))
+        compare(id, model, actual, runs.entries);
+    for (const id of Object.keys(runs.entries))
+        if (!seen.has(id) && migratedRuns.has(runs.entries[id].model))
+            failures.push(`${id}: recorded, not run`);
     for (const id of Object.keys(fixture.entries))
         if (!seen.has(id) && !missingModels.includes(fixture.entries[id].model))
             failures.push(`${id}: recorded, not run`);
@@ -334,7 +390,7 @@ export async function check() {
             failures.push(`${model}: ${problem}`);
     }
     for (const [key, allowed] of Object.entries(ACCEPTED)) {
-        if (!fixture.entries[key] && !models.includes(key))
+        if (!fixture.entries[key] && !models.includes(key) && !runs.sources[key])
             failures.push(`${key}: accepted, but not recorded`);
         const gone = allowed.differs.filter(k => !shown.get(key)?.has(k) && (k !== 'source' || migrated));
         if (gone.length)
@@ -342,7 +398,7 @@ export async function check() {
     }
     const viewCheck = await checkViews();
     failures.push(...viewCheck.failures);
-    const report = `Gate E (examples of 0.4.0 after swaml migrate): ${same} of ${Object.keys(fixture.entries).length} results identical, ${accepted.length} with an accepted difference (${Object.values(ACCEPTED).map(a => a.reason).filter((r, i, all) => all.indexOf(r) === i).length} reasons); ${migrated ? `${Object.keys(fixture.sources).length - migrated.length} of ${Object.keys(fixture.sources).length} workspace examples are exactly what swaml migrate makes of their 0.4.0 text` : `the 0.4.0 sources commit is not in this clone, so the migrated texts were not compared`}; ${viewCheck.report}; ${failures.length} failure(s).`;
+    const report = `Gate E (examples of 0.4.0 after swaml migrate): ${same} of ${Object.keys(fixture.entries).length + Object.keys(runs.entries).length} results identical (${Object.keys(fixture.entries).length} results of examples, ${Object.keys(runs.entries).length} of ${Object.keys(runs.sources).length} run fixture(s)), ${accepted.length} with an accepted difference (${Object.values(ACCEPTED).map(a => a.reason).filter((r, i, all) => all.indexOf(r) === i).length} reasons); ${migrated ? `${Object.keys(fixture.sources).length - migrated.length} of ${Object.keys(fixture.sources).length} workspace examples are exactly what swaml migrate makes of their 0.4.0 text` : `the 0.4.0 sources commit is not in this clone, so the migrated texts were not compared`}; ${viewCheck.report}; ${failures.length} failure(s).`;
     return { report, failures };
 }
 
@@ -351,6 +407,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
         console.log(await record(process.argv[3]));
     else if (process.argv[2] === 'record-views')
         console.log(await recordViews(process.argv[3]));
+    else if (process.argv[2] === 'record-runs')
+        console.log(await recordRuns(process.argv[3]));
     else {
         const { report, failures } = await check();
         console.log(report);

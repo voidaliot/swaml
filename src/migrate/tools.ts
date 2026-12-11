@@ -10,6 +10,8 @@ import { migrateSource, type MachineReport, type Identity, type Parse } from './
 import { migrateTo0_4, parser3_2 } from './edition-0-4.js';
 import { migrateTo0_5, parse0_5, parser0_4, type RemovedViewItem } from './edition-0-5.js';
 import type { SavedView } from '../language/presentation.js';
+import { preemptionNotes, spinningLoopNotes } from './preemption.js';
+import type * as ast from '../language/generated/ast.js';
 import type { RemovedForm } from '../language/swaml-document-builder.js';
 
 /** The parser of the kept 2.2 grammar and the product identity, which migrateSource needs. */
@@ -249,4 +251,28 @@ export async function validateMigrated(texts: Map<string, string>, sourceAt?: Ma
     // A position is given in the file when sourceAt maps it there (review E-2), else in the migrated text.
     const where = (file: string, line: number, column: number) => { const p = sourceAt?.get(file)?.(line, column); return p ? `${p.line}:${p.column}` : `${line}:${column}`; };
     return new Map([...texts.keys()].map((file, i) => [file, (documents[i].diagnostics ?? []).filter(d => d.severity === 1).map(d => `${where(file, d.range.start.line + 1, d.range.start.character + 1)} ${d.code ?? ''} ${d.message}`)]));
+}
+/**
+ * The scheduling notes of texts read as one workspace (src/migrate/preemption.ts, ADR 0031): per file, each Core where 0.5
+ * can preempt and 0.4 could not, at the line of its first lower Task, and each loop of a parallel part that waits for a
+ * sibling part without letting it run on a Task (SCH-D01), at the loop; in line order, mapped back into the file by
+ * sourceAt as validateMigrated maps positions. A host prints them for every file, also one with nothing to rewrite.
+ */
+export async function schedulingNotesOf(texts: Map<string, string>, sourceAt?: Map<string, ((line: number, column: number) => { line: number; column: number }) | undefined>): Promise<Map<string, { line: number; column: number; message: string }[]>> {
+    const { shared, Swaml } = createSwamlServices(EmptyFileSystem);
+    const files = [...texts.keys()];
+    const documents: LangiumDocument[] = files.map((file, i) => Swaml.shared.workspace.LangiumDocumentFactory.fromString(texts.get(file)!, URI.parse(`file:///migrated/${i}/${encodeURIComponent(file)}`)));
+    for (const d of documents)
+        shared.workspace.LangiumDocuments.addDocument(d);
+    await shared.workspace.DocumentBuilder.build(documents, { validation: false });
+    const out = new Map<string, { line: number; column: number; message: string }[]>();
+    const models = documents.map(d => d.parseResult.value as ast.Model);
+    for (const note of [...preemptionNotes(models), ...spinningLoopNotes(models)].sort((x, y) => x.line - y.line || x.column - y.column)) {
+        const i = documents.findIndex(d => d.parseResult.value === note.model);
+        if (i < 0)
+            continue;
+        const file = files[i], p = sourceAt?.get(file)?.(note.line, note.column) ?? { line: note.line, column: note.column };
+        out.set(file, [...out.get(file) ?? [], { ...p, message: note.message }]);
+    }
+    return out;
 }
