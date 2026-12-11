@@ -3,7 +3,7 @@ import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
 import { spinningLoops, type SpinningLoop } from '../language/scheduling.js';
-import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind, type OrderSegment } from './order.js';
+import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind } from './order.js';
 import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
@@ -255,11 +255,14 @@ type Frame = {
     readiness?: Map<string, number>;
     /** SCH-R03: the readiness of the flow with which an activation took its Core last. */
     segmentReadiness?: Map<string, number>;
+    /** SCH-R04: the loops the flow runs now, innermost last, also in operations it calls (for the step-limit message). */
+    loops?: AstNode[];
     /** SCH-R03: the readiness of the activation's release, for the scan order of releases of one instant. */
     releaseReadiness?: Map<string, number>;
-    /** SCH-R03: the clock of the activation's flows when it took its Core last, and its lock last. */
+    /** SCH-R03: the clock of the activation's flows when it took its Core last, and its lock last, and its readiness then. */
     coreStart?: Map<string, number>;
     lockStart?: Map<string, number>;
+    lockReadiness?: Map<string, number>;
     /** SCH-R03: the release order of activations (parts take their owner's), for the scan order of WP8-R01. */
     seq?: number;
 };
@@ -650,8 +653,6 @@ class Interpreter {
     private happens = new OrderTracker();
     /** SCH-R03: the flow whose step runs now (drive), or the delivery whose sample-cell update runs now. */
     private current?: { flow: string; frame?: Frame };
-    /** SCH-R03: the last segment that held each occurrence's lock at this instant, for the lock order of its activations. */
-    private lastLock = new Map<Component, { time: number; segment: OrderSegment }>();
     /** SCH-R03: releases so far, the release order of activations. */
     private releases = 0;
     private time = 0;
@@ -724,11 +725,15 @@ class Interpreter {
     }
     private log(kind: string, subject: string, details: Record<string, unknown> = {}): void { this.trace.push({ timeNs: this.time, ordinal: this.trace.length + 1, kind, subject, ...details }); }
     private fuel = (): void => { if (++this.steps > this.options.maxSteps) {
-        this.limitFlow = this.current?.frame;
+        // At an event between steps no flow runs: the flow whose step ran last is the one that reached the limit.
+        this.limitFlow = this.current?.frame ?? this.lastDriven;
+        this.limitLoops = [...this.limitFlow?.loops ?? []];
         throw new ContractViolation('StepLimit', this.stepLimitMessage());
     } };
-    /** The flow whose step reached the step limit, for heldPart. */
+    /** The flow whose step reached the step limit and the loops it ran then (they unwind with the limit), for heldPart. */
     private limitFlow?: Frame;
+    private limitLoops: AstNode[] = [];
+    private lastDriven?: Frame;
     /** The activations driven at the current instant, in the order they first ran: a StepLimit names them. */
     private stepping = { time: -1, frames: new Set<Frame>() };
     /** A run that loops without time passing ends at the step limit; the report says at which instant and who was stepping. */
@@ -747,12 +752,10 @@ class Interpreter {
         const f = this.limitFlow;
         if (!f || f.done || !f.part || !f.at)
             return undefined;
-        const root = this.rootOf(f), group = f.part.group, block = group.node.blocks[f.part.index];
+        const root = this.rootOf(f), group = f.part.group;
         const flagged = spinningLoops(group.node).filter(x => x.part === f.part!.index + 1);
-        // The innermost flagged loop around the statement the flow ran.
-        let held: SpinningLoop | undefined;
-        for (let n: AstNode | undefined = f.at; n && n !== block && !held; n = n.$container)
-            held = flagged.find(x => x.loop === n);
+        // The innermost flagged loop the flow runs, also when the step that reached the limit is in an operation it calls.
+        const held = [...this.limitLoops].reverse().map(n => flagged.find(x => x.loop === n)).find(x => x);
         if (!held)
             return undefined;
         const line = (n: AstNode) => (n.$cstNode?.range.start.line ?? 0) + 1;
@@ -1085,7 +1088,7 @@ class Interpreter {
             // SCH-R03: the segment that leaves the Core, for those that take it later at this instant.
             this.happens.instant(this.time);
             const clock = this.happens.snapshotAll(this.tree(root).map(x => x.id).concat(root.id));
-            this.happens.leaveCore(f.key.core, { activation: root.id, readiness: root.segmentReadiness, start: root.coreStart ?? new Map(), clock, owner: root, before: other => this.scanFirst(root, other as Frame), keeps: other => !(other as Frame).key || !this.preempts((other as Frame).key!, root) });
+            this.happens.leave(`core ${f.key.core}`, { activation: root.id, readiness: root.segmentReadiness, start: root.coreStart ?? new Map(), clock, owner: root, before: other => this.scanFirst(root, other as Frame), keeps: other => !(other as Frame).key || !this.preempts((other as Frame).key!, root) });
             const stack = this.preempted.get(f.key.core);
             while (stack?.length) {
                 const back = stack.pop()!;
@@ -1151,12 +1154,12 @@ class Interpreter {
                 this.log('preempt', this.label(root), { activation: root.id, preempted: holder.id, task: f.key!.task, preemptedTask: holder.key!.task, core: f.key!.core.slice(f.key!.core.indexOf('|') + 1) });
             }
             if (f.key) {
-                // SCH-R03: an activation that takes a free Core comes after the segments there that were ready no later and
-                // come first in the scan.
-                if (!holder) {
+                // SCH-R03: an activation that takes the Core, free or from a holder it preempts, starts a segment: it comes
+                // after the segments there that hold before it (OrderTracker.take), and its readiness and start are its own.
+                if (holder !== root) {
                     this.happens.instant(this.time);
                     const flows = this.tree(root).map(x => x.id);
-                    this.happens.takeCore(f.key.core, f.id, flows, root);
+                    this.happens.take(`core ${f.key.core}`, f.id, flows, root);
                     root.segmentReadiness = f.readiness;
                     root.coreStart = this.happens.snapshotAll(flows);
                 }
@@ -1173,14 +1176,14 @@ class Interpreter {
                 this.log('dispatch', this.label(f), { activation: f.id, source: f.script ? undefined : this.source(f.entry), concurrent: f.entry.concurrent });
             }
             if (!f.entry.concurrent) {
-                // SCH-R03: the segment that held the lock last at this instant happens before this one when this one
-                // became ready after a step of it, or when its key comes strictly first and it was ready no later.
+                // SCH-R03: the segments that held the lock at this instant happen before this one when this one became
+                // ready after a step of one, or when the scan puts one first by a rule and it was ready no later.
                 if (f.c.lock !== root) {
-                    const last = this.lastLock.get(f.c), flows = this.tree(root).map(x => x.id);
+                    const flows = this.tree(root).map(x => x.id);
                     this.happens.instant(this.time);
-                    if (last && last.time === this.time)
-                        this.happens.takeLock(last.segment, f.id, flows, root);
+                    this.happens.take(`lock ${f.c.path}`, f.id, flows, root);
                     root.lockStart = this.happens.snapshotAll(flows);
+                    root.lockReadiness = f.readiness;
                 }
                 f.c.lock = root;
             }
@@ -1201,7 +1204,7 @@ class Interpreter {
     private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.groups?.length || this.idle(root))) {
         f.c.lock = undefined;
         this.happens.instant(this.time);
-        this.lastLock.set(f.c, { time: this.time, segment: { activation: root.id, readiness: root.segmentReadiness ?? root.readiness, start: root.lockStart ?? new Map(), clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)), owner: root, before: other => this.scanFirst(root, other as Frame), keeps: () => true } });
+        this.happens.leave(`lock ${f.c.path}`, { activation: root.id, readiness: root.lockReadiness, start: root.lockStart ?? new Map(), clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)), owner: root, before: other => this.scanFirst(root, other as Frame), keeps: () => true });
         this.log('unlock', f.c.path, { activation: root.id });
     } }
     /** The frame of the activation that a part of a parallel belongs to: the outermost owner (PAR-R03). */
@@ -1227,6 +1230,7 @@ class Interpreter {
         this.happens.instant(this.time);
         this.happens.step(f.id);
         this.current = { flow: f.id, frame: f };
+        this.lastDriven = f;
         try {
             this.driveStep(f);
         }
@@ -1668,27 +1672,40 @@ class Interpreter {
         }
         else if (a.isWhile(s) || a.isUntil(s)) {
             const limit = s.limit ? widen(yield* this.evaluate(s.limit, f, local), 'uint').data as number : Infinity;
-            for (let i = 0; i < limit; i++) {
-                this.fuel();
-                // The body moves f.at; a condition belongs to the loop statement again.
-                f.at = s;
-                if (a.isWhile(s) && !(yield* this.evaluate(s.condition, f, local)).data)
-                    break;
-                yield* this.block(s.body, f, local);
-                f.at = s;
-                if (a.isUntil(s) && (yield* this.evaluate(s.condition, f, local)).data)
-                    break;
+            // The loops a flow runs, innermost last, also those of operations it calls (heldPart).
+            (f.loops ??= []).push(s);
+            try {
+                for (let i = 0; i < limit; i++) {
+                    this.fuel();
+                    // The body moves f.at; a condition belongs to the loop statement again.
+                    f.at = s;
+                    if (a.isWhile(s) && !(yield* this.evaluate(s.condition, f, local)).data)
+                        break;
+                    yield* this.block(s.body, f, local);
+                    f.at = s;
+                    if (a.isUntil(s) && (yield* this.evaluate(s.condition, f, local)).data)
+                        break;
+                }
+            }
+            finally {
+                f.loops.pop();
             }
         }
         else if (a.isFor(s)) {
             const loop = new Map(local);
             f.at = s.initializer;
             bind(loop, s.initializer.name, typeKey(s.initializer.type), yield* this.evaluate(s.initializer.value, f, loop));
-            while ((f.at = s, yield* this.evaluate(s.condition, f, loop)).data) {
-                this.fuel();
-                yield* this.block(s.body, f, loop);
-                f.at = s.update;
-                this.assign(f, loop, s.update.target, yield* this.evaluate(s.update.value, f, loop));
+            (f.loops ??= []).push(s);
+            try {
+                while ((f.at = s, yield* this.evaluate(s.condition, f, loop)).data) {
+                    this.fuel();
+                    yield* this.block(s.body, f, loop);
+                    f.at = s.update;
+                    this.assign(f, loop, s.update.target, yield* this.evaluate(s.update.value, f, loop));
+                }
+            }
+            finally {
+                f.loops.pop();
             }
         }
         else if (a.isForEach(s)) {

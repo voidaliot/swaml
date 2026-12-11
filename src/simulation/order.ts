@@ -78,7 +78,8 @@ export class OrderTracker {
     private time = Number.NaN;
     private clocks = new Map<string, Clock>();
     private places = new Map<string, Access[]>();
-    private cores = new Map<string, OrderSegment[]>();
+    /** The segments that held each Core or lock (by resource name) at this instant, in the order they gave it back. */
+    private held = new Map<string, OrderSegment[]>();
     private keys = new Set<string>();
     /** The instant of each readiness snapshot: a readiness of an earlier instant is ready by time now. */
     private stamps = new WeakMap<Clock, number>();
@@ -99,7 +100,7 @@ export class OrderTracker {
         this.time = time;
         this.clocks.clear();
         this.places.clear();
-        this.cores.clear();
+        this.held.clear();
         this.instantWork = 0;
         this.off = !!this.limit?.run;
     }
@@ -115,7 +116,7 @@ export class OrderTracker {
         this.limit.run ||= this.work > this.perRun;
         this.clocks.clear();
         this.places.clear();
-        this.cores.clear();
+        this.held.clear();
     }
     private merge(into: Clock, from: Clock | undefined): void {
         if (!from)
@@ -138,13 +139,13 @@ export class OrderTracker {
         const c = this.clock(flow);
         c.set(flow, (c.get(flow) ?? 0) + 1);
     }
-    /** A segment left its Core (it waits or ends). */
-    leaveCore(core: string, segment: OrderSegment): void {
+    /** A segment gave back what it held (a Core or a lock, named by resource): it waits or ends. */
+    leave(resource: string, segment: OrderSegment): void {
         if (this.off)
             return;
-        const list = this.cores.get(core) ?? [];
+        const list = this.held.get(resource) ?? [];
         list.push(segment);
-        this.cores.set(core, list);
+        this.held.set(resource, list);
     }
     /**
      * Whether a segment happens before a flow that takes what the segment held (its Core or its lock), with the flow's clock
@@ -168,32 +169,35 @@ export class OrderTracker {
         return segment.before(owner) && this.readyBefore(segment.readiness, clock);
     }
     /**
-     * flow takes a free Core for its activation (flows): they happen after every segment of this instant on that Core that
-     * holdsBefore says it comes after; while such a segment ran, flow could not have taken the Core before it.
+     * flow takes a Core or a lock (resource) for its activation (flows): they happen after every segment of this instant
+     * that held it and that holdsBefore says it comes after; while such a segment held it, flow could not have taken it.
      */
-    takeCore(core: string, flow: string, flows: readonly string[], owner: unknown): void {
+    take(resource: string, flow: string, flows: readonly string[], owner: unknown): void {
         if (this.off)
             return;
-        // What the taking flow is known to come after grows with each segment it comes after: repeat until none is added.
-        const done = new Set<OrderSegment>(), segments = this.cores.get(core) ?? [];
-        for (let added = true; added && !this.off;) {
+        // Latest first: a segment the flow comes after carries what the segments it came after carried, so the flow knows
+        // their last step already and they add nothing. What the flow comes after grows with each segment it comes after,
+        // so a pass that added one is followed by another, until none is added.
+        const segments = this.held.get(resource) ?? [], clock = this.clock(flow), open = new Set(segments);
+        for (let added = true; added && open.size && !this.off;) {
             added = false;
-            for (const segment of segments)
-                if (!done.has(segment) && this.holdsBefore(segment, this.clock(flow), owner)) {
-                    done.add(segment);
-                    added = true;
-                    for (const f of new Set([flow, ...flows]))
-                        this.merge(this.clock(f), segment.clock);
-                    if (this.off)
-                        return;
+            for (let k = segments.length - 1; k >= 0 && !this.off; k--) {
+                const segment = segments[k];
+                if (!open.has(segment))
+                    continue;
+                this.spend(1);
+                if ((clock.get(segment.activation) ?? 0) >= (segment.clock.get(segment.activation) ?? 0) && segment.clock.has(segment.activation)) {
+                    open.delete(segment);
+                    continue;
                 }
+                if (!this.holdsBefore(segment, clock, owner))
+                    continue;
+                open.delete(segment);
+                added = true;
+                for (const f of new Set([flow, ...flows]))
+                    this.merge(this.clock(f), segment.clock);
+            }
         }
-    }
-    /** flow takes the lock that segment held last at this instant for its activation (flows): see holdsBefore. */
-    takeLock(segment: OrderSegment, flow: string, flows: readonly string[], owner: unknown): void {
-        if (!this.off && this.holdsBefore(segment, this.clock(flow), owner))
-            for (const f of new Set([flow, ...flows]))
-                this.merge(this.clock(f), segment.clock);
     }
     /** The cause a send carries: the sender's clock now. */
     cause(flow: string, activation: string): OrderCause {

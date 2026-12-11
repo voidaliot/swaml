@@ -318,7 +318,9 @@ export async function migrateCommand(args: string[]): Promise<number> {
     // given, also one with nothing to rewrite; migrate never adds the keeping line or rewrites the loop itself.
     {
         const texts = new Map(files.map(f => [f, results.get(f)!.text ?? sources.get(f)!]));
-        const notes = await schedulingNotesOf(texts, new Map(migrated.map(f => [f, results.get(f)!.sourceAt])), shown);
+        // A line a note names in a 2.2 file is a line of the 3.0 text its machines became, and the note says so.
+        const named = (file: string) => results.get(file)!.positions === '3.0' ? `${shown(file)}, in the 3.0 text its machines became` : shown(file);
+        const notes = await schedulingNotesOf(texts, new Map(migrated.map(f => [f, results.get(f)!.sourceAt])), named);
         for (const file of files) {
             // In a 2.2 file, the positions are those of the 3.0 text its machines became (as for the exits above).
             const where = results.get(file)!.positions === '3.0' ? ' (positions of the 3.0 text its machines became)' : '';

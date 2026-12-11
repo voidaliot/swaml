@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { run, valid } from './helpers.js';
 import { ORDER_DEPENDENCE_BOUND, type OrderDependence } from '../../src/simulation/order.js';
 import { eachTest } from '../../src/simulation/simulator.js';
+const trace = (r: { trace: unknown[] }) => r.trace as { kind: string }[];
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
 const brief = (d: OrderDependence[] | undefined) => (d ?? []).map(x => `${x.kind} ${x.place} @${x.timeNs / 1e6}ms: ${x.first.access} ${x.first.activation} / ${x.second.access} ${x.second.activation}`);
 
@@ -164,6 +165,53 @@ test('SCH-R03: on one Core the order is the Core\'s (no dependence); between two
     const twoCores = await run(platformRace(`component k1: Core { ${tasks.replace('t2', 'u2')} } component k2: Core { ${tasks.replace('t1', 'u1')} }`, 'deploy a on k1.t1; deploy b on k2.t2; deploy c on k2.t2; deploy r on k1.u2;'), 25000000);
     assert.deepEqual(twoCores.orderDependences?.map(d => [d.kind, d.place, d.first.source, d.second.source]), [
         ['queue', 'Demo.r.fromA.e', 'Test::B.t/0', 'Test::A.t/0'], ['attribute', 'Demo.r.last', 'Test::R.gotA/0', 'Test::R.gotA/0'], ['attribute', 'Demo.r.last', 'Test::R.gotB/0', 'Test::R.gotA/0']]);
+});
+// Second review N1, N2: a preemptor's segment has a readiness and a start of its own.
+const os = (defs: string, demo: string, board: string, deploys: string) => `package Test {
+  import Swaml::Platform;
+  import Swaml::Os;
+  port def P { provides event e(n: int); }
+  ${defs}
+  component Demo { ${demo} }
+  component def Board specializes Node { ${board} }
+  component hw: Board;
+  deployment D of Demo on hw { ${deploys} }
+}`;
+const prio = (name: string, priority: number) => `component ${name}: Task { redefines const attribute priority: uint = ${priority}; }`;
+test('SCH-R03 (second review N1): later takers of a Core are not ordered after a preemptor by a readiness it never had', async () => {
+    const r = await run(os(`
+  component def S { attribute n: int = 0; port toP: P; operation a() { n = 1; n = 2; send toP.e(n); } schedule { on every 20ms a(); } }
+  component def H { attribute m: int = 0; operation a() { ${Array.from({ length: 12 }, (_, i) => `m = ${i};`).join(' ')} } schedule { on every 20ms a(); } }
+  component def Y { port out: P; operation a() { send out.e(2); } schedule { on every 20ms a(); } }
+  component def Pr { reversed port inp: P; port out: P; operation a(k: int) { send out.e(1); } schedule { on receive inp.e(k) a(k); } }
+  component def T { reversed port inp: P; attribute last: int = 0; operation a(k: int) { last = k; } schedule { on receive inp.e(k) a(k); } }`,
+    'component s: S; component h: H; component y: Y; component p: Pr; component t: T; connect (s.toP, p.inp); connect (y.out, t.inp); connect (p.out, t.inp);',
+    `component k1: Core { ${prio('lo', 1)} ${prio('hi', 2)} } component k2: Core { ${prio('ts', 5)} }`,
+    'deploy s on k2.ts; deploy h on k1.lo; deploy y on k1.lo; deploy p on k1.hi; deploy t on k2.ts;'), 25000000);
+    assert.ok(trace(r).some(o => o.kind === 'preempt'), 'p preempts h');
+    // S runs on another Core: in another admissible order h and y finish before s sends, so y's and p's sends are open.
+    assert.ok(brief(r.orderDependences).some(d => d.startsWith('queue Demo.t.inp.e @20ms: send')), brief(r.orderDependences).join('\n'));
+});
+test('SCH-R03 (second review N2): a holder\'s statements after a preemptor its own step made ready follow the preemptor', async () => {
+    const r = await run(os(`
+  component def X { port out: P; port out2: P; operation c() { send out.e(1); send out2.e(1); } schedule { on every 20ms c(); } }
+  component def Y { reversed port inp: P; port out: P; operation a(k: int) { send out.e(2); } schedule { on receive inp.e(k) a(k); } }
+  component def T { reversed port inp: P; attribute last: int = 0; operation a(k: int) { last = k; } schedule { on receive inp.e(k) a(k); } }`,
+    'component x: X; component y: Y; component t: T; connect (x.out, y.inp); connect (y.out, t.inp); connect (x.out2, t.inp);',
+    `${prio('low', 1)} ${prio('high', 9)} ${prio('tt', 5)}`, 'deploy x on low; deploy y on high; deploy t on tt;'), 25000000);
+    assert.ok(trace(r).some(o => o.kind === 'preempt'), 'y preempts x');
+    assert.deepEqual(brief(r.orderDependences).filter(d => d.startsWith('queue')), []);
+});
+test('SCH-R03 (second review N3): a lock is ordered after every earlier holder at the instant, not only the last', async () => {
+    const r = await run(`package Test {
+  port def P { provides event e(n: int); }
+  component def C { port out: P; reversed port back: P; attribute x: int = 0;
+    operation p() { send out.e(1); x = 1; } operation r() { } operation q(n: int) { x = 2; }
+    schedule { on every 20ms p(); on every 20ms r(); on receive back.e(n) q(n); } }
+  component def D { reversed port inp: P; port out: P; operation b(n: int) { send out.e(n); } schedule { on receive inp.e(n) b(n); } }
+  component Demo { component c: C; component d: D; connect (c.out, d.inp); connect (d.out, c.back); }
+}`, 25000000);
+    assert.deepEqual(brief(r.orderDependences).filter(d => d.startsWith('attribute Demo.c.x')), []);
 });
 test('SCH-R03: the list is bounded; the rest is counted; verdicts and exit codes never change', async () => {
     const writes = (v: number) => Array.from({ length: 11 }, (_, i) => `if (true) { x = ${v * 100 + i}; }`).join(' ');

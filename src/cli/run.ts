@@ -112,7 +112,7 @@ export async function testCommand(args: string[]): Promise<number> {
                 console.log(`${''.padEnd(12)} ${total} order dependence(s) found, SCH-R03 (another admissible order of equal-time steps may give another result; not a verdict, and not every kind of dependence is watched): ${places.slice(0, 3).join(', ')}${places.length > 3 ? ', ...' : ''}`);
             }
             if (limit)
-                console.log(`${''.padEnd(12)} order dependences not analysed past their work bound from ${limit.timeNs} ns${limit.run ? ' to the end of the run' : ` in ${limit.instants} instant(s)`} (SCH-R03)`);
+                console.log(`${''.padEnd(12)} order dependences not analysed past their work bound in ${limit.instants} instant(s) from ${limit.timeNs} ns${limit.run ? ', and in every instant after the last of them' : ''} (SCH-R03)`);
         }
     }
     if ((f.values.has('--package') || f.values.has('--case')) && !count)

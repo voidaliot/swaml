@@ -322,8 +322,18 @@ test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling 
     assert.deepEqual(await warned('{ wait 1ms; flag = true; } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
     assert.deepEqual(await warned('{ if (n == 0) { flag = true; } } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
     assert.deepEqual(await warned('{ flag = true; } { while (not flag) { n = n + 1; } } { flag = false; }'), ['This loop of part 2 reads flag, which part 3 of the parallel writes']);
+    // Second review: only the writes before the first thing that may wait are discounted, a later write of that part counts;
+    // a wait of a written duration before the loop lets every part run first; a loop's own write counts only when it does
+    // not depend on what a sibling writes (its value or an if around it).
+    assert.deepEqual(await warned('{ flag = false; wait 1ms; flag = true; } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ wait 1ms; while (not flag) { n = n + 1; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ while (not flag) { flag = stop; } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    assert.deepEqual(await warned('{ while (not flag) { if (stop) { flag = true; } } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
     // Review: a loop with an empty body ends no step (SCH-R01), so it holds its flow whether or not it runs on a Task.
     assert.deepEqual(await warned('{ while (not flag) { } } { flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 2 cannot run before the loop ends, on a Swaml::Os Task or not, and the loop never sees its write. Restructure the parts (SCH-D01).']);
+    // Unplaced, an earlier part takes one step before such a loop starts: only its first statement surely ran.
+    assert.deepEqual((await warned('{ n = 1; flag = true; } { while (not flag) { } }')).map(m => m.replace(/, and its body is empty.*$/u, '')), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ flag = true; } { while (not flag) { } }'), []);
 });
 test('SCH-R04 (review): the step-limit message names the loop only when the flow that reached the limit is a part in a loop SW2026 flags; an empty body holds the flow unplaced too', async () => {
     const spin = (loop: string, deploys?: string) => model(`
@@ -348,6 +358,16 @@ test('SCH-R04 (review): the step-limit message names the loop only when the flow
     for (const text of [spin('while (true) { n = n + 1; }'), spin('while (true) { n = n + 1; }', 'deploy spin on t;')])
         assert.doesNotMatch(await limit(text), /Part \d of the parallel/u);
     assert.match(await limit(spin('while (not flag) { n = n + 1; }', 'deploy spin on t;')), / Part 1 of the parallel at line \d+ in Demo\.spin\.go held the Core of Task hw\.t in the loop while \(not flag\) at line \d+: /u);
+    // Second review: also when the step that reaches the limit is in an operation the loop calls, whatever the step count.
+    const called = model(`
+  component def Spin { attribute flag: bool = false; attribute n: int = 0; attribute m: int = 0;
+    operation bump() { n = n + 1; m = m + 1; m = m + 1; }
+    operation go() { parallel { while (not flag) { bump(); } } { flag = true; } }
+    schedule { on start go(); } }`, 'component spin: Spin;', task('t', { priority: 1 }), 'deploy spin on t;');
+    for (const maxSteps of [20000, 20001, 20002, 20003]) {
+        const r = simulate([(await valid(called)).model], 'Test::Demo', { untilNs: 15000000, maxSteps });
+        assert.match(String(trace(r).find(o => o.kind === 'violation')?.message), / Part 1 of the parallel at line \d+ in Demo\.spin\.go held the Core of Task hw\.t in the loop while \(not flag\) at line \d+: /u, String(maxSteps));
+    }
 });
 
 test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file with nothing to rewrite', async () => {

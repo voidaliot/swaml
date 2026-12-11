@@ -14,7 +14,7 @@ Two changes reach 0.4 sources. Views leave the language and are kept in the edit
 | the test of an `if` in a state's braces ran within the step of the statements around it | every statement that runs to its end ends a step; other work of the instant may run between | SCH-R01 |
 | on a Core with Tasks an activation ran to its wait or end, whatever the priorities | a higher Task runs between two statements of a lower one when the lower Task is preemptive (the default) or the higher one is an isr | SCH-R02 |
 | the parts of a parallel took turns step by step | on a Task the parts of an activation run one at a time until they wait or end; unplaced, they still take turns | SCH-R04 |
-| (nothing) | a run lists the accesses at one instant whose order it chose (`orderDependences`); no verdict changes | SCH-R03 |
+| (nothing) | a run lists accesses at one instant whose order it chose (`orderDependences`, not every kind); no verdict changes | SCH-R03 |
 
 In 0.5 a view form is one syntax error SW2000 at `view` or at the import, which says that views are kept in the editor's diagram side file and ends with `swaml migrate <file> rewrites it.` (VEW-D01). The other syntax errors of the file stay at their places. A `view` that is an ordinary name, such as `attribute view: bool;`, gets no diagnostic.
 
@@ -137,7 +137,7 @@ The step limit came before the script completed. Part 1 of the parallel at line 
 
 With a limit, `until (flag, 100) { count = count + 1; }` runs to its limit before the other part starts: `count` ends as 100 where 0.4 counted 1 (gate E runs this as `test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml`).
 
-Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. An attribute the loop assigns itself does not count, nor does a write of an earlier part that comes before anything in that part that may wait (on a Task that part runs first). A read or a write through a call is not followed. `swaml migrate` prints the same finding as a note for every such loop:
+Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. An attribute the loop assigns itself does not count, unless what it assigns depends on what another part writes; nor does a write of an earlier part that comes before anything in that part that may wait (on a Task that part runs first), nor, when the loop's part waits a written duration before the loop, such an early write of any other part. A read or a write through a call is not followed. `swaml migrate` prints the same finding as a note for every such loop:
 
 ```text
 m04/spin.swaml:84:9 note: this loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: swa.ml 0.5 runs the parts of an activation on a Swaml::Os Task one at a time until they wait or end (SCH-R04), where 0.4 let them take turns step by step, so on a Task part 2 cannot run before the loop ends and the loop never sees its write (SW2026). There is no automatic rewrite: restructure the parts, or let the loop wait a positive time on an extended Task.
@@ -157,7 +157,7 @@ In 0.4 the test of an `if` written in a state's braces ran within the step of wh
 
 ### Order dependences
 
-Within one instant the language leaves open the order of steps that no happens-before relation orders, and the reference run takes one admissible order (SCH-R03). A run now lists the accesses at one instant to one attribute, queue or port attribute, with a write or a send, whose order it chose. `swaml test` prints how many it found after each verdict:
+Within one instant the language leaves open the order of steps that no happens-before relation orders, and the reference run takes one admissible order (SCH-R03). A run now lists accesses at one instant to one attribute, queue or port attribute, with a write or a send, whose order it chose. `swaml test` prints how many it found after each verdict:
 
 ```text
 pass         CoolingFan::Runs at least the minimum time
