@@ -1,9 +1,8 @@
-import { AstUtils, CstUtils, DocumentState, GrammarUtils, WorkspaceCache, type AstNode, type ValidationAcceptor } from 'langium';
+import { AstUtils, CstUtils, GrammarUtils, type AstNode, type ValidationAcceptor } from 'langium';
 import type { Range } from 'vscode-languageserver';
 import type { LangiumServices } from 'langium/lsp';
 import * as a from './generated/ast.js';
 import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, endpoint, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
-import { selectView, viewCandidates, type ViewSubject } from './presentation.js';
 import { MESSAGE_SPELLING, decodeQuotedName, formatName, formatPath, formatQualifiedName, nameProblem } from './names.js';
 import { staleWrite, STALE_READ_WORK_LIMIT, type StaleReadBudget, type Summary } from './stale-read.js';
 const EXPRESSION_TYPES = new Set(['ConditionalExpression', 'BinaryExpression', 'UnaryExpression', 'Literal', 'CallExpression', 'TryExpression', 'ReferenceExpression', 'RecordLiteral', 'ArrayLiteral']);
@@ -28,14 +27,7 @@ export class SwamlValidator {
     private models: a.Model[] = [];
     private accept!: ValidationAcceptor;
     private currentModel!: a.Model;
-    private readonly viewSubjects: WorkspaceCache<string, ViewSubject[]>;
     constructor(private services: LangiumServices) {
-        this.viewSubjects = new WorkspaceCache(services.shared);
-        // Explicit in-memory builds also link new models without onUpdate.
-        services.shared.workspace.DocumentBuilder.onBuildPhase(DocumentState.Linked, () => this.viewSubjects.clear());
-    }
-    private selectView(view: a.View): ViewSubject[] {
-        return selectView(view, this.models, this.viewSubjects.get('subjects', () => viewCandidates(this.models)));
     }
     private reported = new Set<string>();
     /** Statement visits of the stale-read analysis per document; a reference validation limit (tests may lower it). */
@@ -98,8 +90,6 @@ export class SwamlValidator {
                     this.occurrenceDurations(e);
                 if (a.isPortDef(e))
                     this.port(e.members, e);
-                if (a.isViewDef(e) && p.name !== 'Swaml::Views')
-                    this.report(e, 'SW2010', 'The seven standard view definitions supply the supported projections.');
                 if (a.isQosPolicy(e))
                     this.policy(e);
                 if (a.isRequirement(e)) {
@@ -120,8 +110,6 @@ export class SwamlValidator {
                     this.report(e, 'SW2001', 'Enum literals must be unique.');
                 if (a.isDeployment(e))
                     this.deployment(e);
-                if (a.isView(e))
-                    this.view(e);
             }
             this.packageConnections(p);
             this.links(p);
@@ -2356,21 +2344,6 @@ export class SwamlValidator {
             return example(host);
         const need = e.entry.kind === 'every' ? `a task that is no ISR, with periodNs = 0 or a period that divides ${durationText(entryPeriod(e.entry, e.occurrence.structure) ?? 0)}` : e.entry.kind === 'receive' ? 'a task with periodNs = 0' : 'a task with periodNs = 0 that is no ISR';
         return `${head}; ${where} has no task that accepts it (it needs ${need}${extra}), so add one and place ${operation} or ${occurrence} on it.`;
-    }
-    private view(v: a.View): void {
-        const kind = v.definition.ref?.name;
-        if (!kind)
-            return;
-        for (const sel of v.subject ? [{ subject: v.subject }] : v.selections)
-            if (!this.selectView({ ...v, subject: sel.subject, selections: [] }).length)
-                this.report(v, 'SW2010', 'Unknown or ambiguous view subject ' + sel.subject + '.');
-        const selected = this.selectView(v);
-        if (!selected.length)
-            this.report(v, 'SW2010', 'View selects no subjects.');
-        for (const item of selected)
-            // Flow and Timing show executables, operations and cases; Sequence also starts from an operation.
-            if (['Flow', 'Timing'].includes(kind) && !isExecutable(item.node) && !a.isScenario(item.node) || kind === 'Interconnect' && !a.isComponentUsage(item.node) && !a.isComponentDef(item.node) || ['Case', 'Sequence'].includes(kind) && !a.isScenario(item.node) && !a.isComponentUsage(item.node) && !a.isComponentDef(item.node) && !a.isPackage(item.node) && !(kind === 'Sequence' && isExecutable(item.node)))
-                this.report(v, 'SW2010', `Subject ${item.path} is not valid for ${kind}.`);
     }
     /** The range of one property of a node, for diagnostics on the offending reference. */
     private at(n: AstNode, property: string): { range?: Range } { return { range: GrammarUtils.findNodeForProperty(n.$cstNode, property)?.range }; }

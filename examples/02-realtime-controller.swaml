@@ -1,5 +1,4 @@
 package Control {
-  import Swaml::Views;
   port def Temperature {
     provides attribute temperature: real;
   }
@@ -55,11 +54,4 @@ package Control {
   }
   satisfy Responsive by Demo.controller;
   verify Responsive by ControlLoop;
-  view overview: General of Demo;
-  view intent: Case of ControlLoop;
-  view sequence: Sequence of ControlLoop;
-  view inventory: Grid of Demo;
-  view architecture: Interconnect of Demo;
-  view logic: Flow of Demo.controller.regulate;
-  view timing: Timing of Demo.sensor.sample;
 }

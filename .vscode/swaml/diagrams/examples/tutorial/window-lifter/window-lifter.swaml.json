@@ -1,0 +1,56 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "overview",
+      "kind": "General",
+      "of": "WindowLifter"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "wiring",
+      "kind": "Interconnect",
+      "of": "ecu"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "states",
+      "kind": "Flow",
+      "of": "ecu.controller.control"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "oneTouch",
+      "kind": "Sequence",
+      "of": "Close with one touch"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "cases",
+      "kind": "Case",
+      "of": "WindowLifter"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "timing",
+      "kind": "Timing",
+      "of": "ecu.controller.control"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "WindowLifter",
+      "name": "inventory",
+      "kind": "Grid",
+      "of": "WindowLifter"
+    }
+  ]
+}

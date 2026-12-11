@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.4",
-  "edition": "0.4",
+  "languageVersion": "0.5",
+  "edition": "0.5",
   "entries": [
     {
       "keyword": "after",
@@ -23,12 +23,11 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true, also in view filters.",
+      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true.",
       "usage": "if (ready and count > 0) {\n  count = count - 1;\n}",
-      "example": "FilterPrimary ({infer FilterBinary.left=current} operator='and' right=FilterPrimary)*;",
+      "example": "ConditionalExpression | BinaryExpression | UnaryExpression | Literal | CallExpression | TryExpression | ReferenceExpression | RecordLiteral | ArrayLiteral;  ConditionalExpression | UnaryExpression ({infer BinaryExpression.left=current} operator=('*'|'/'|'%') right=UnaryExpression)* ({infer BinaryExpression.left=current} operator=('+'|'-') right=MultiplicativeExpression)* ({infer BinaryExpression.left=current} operator=('<'|'<='|'>'|'>=') right=AdditiveExpression)* ({infer BinaryExpression.left=current} operator=('=='|'!=') right=RelationalExpression)* ({infer BinaryExpression.left=current} operator='and' right=EqualityExpression)* ({infer BinaryExpression.left=current} operator='or' right=AndExpression)*;",
       "contextual": false,
       "productions": [
-        "FilterAnd",
         "Expression",
         "AndExpression"
       ]
@@ -215,7 +214,7 @@
       "meaning": "Used in component definitions and usages; see its grammar contexts and normative constraints.",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def, qos def and view def.",
+      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def and qos def.",
       "usage": "port def Messages {\n  provides event message(value: int);\n}",
       "example": "'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';",
       "contextual": false,
@@ -223,8 +222,7 @@
         "ComponentDef",
         "PortDef",
         "QosPolicy",
-        "Operation",
-        "ViewDef"
+        "Operation"
       ]
     },
     {
@@ -426,7 +424,7 @@
       "concern": "Packages and imports",
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "Makes the top-level declarations of another package usable by their short names.",
-      "usage": "import Swaml::Views;",
+      "usage": "import Swaml::Math;",
       "example": "'import' namespace=QualifiedName ';';",
       "contextual": false,
       "productions": [
@@ -449,20 +447,6 @@
       ]
     },
     {
-      "keyword": "include",
-      "meaning": "Adds a subject selection to a view.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Adds an element to a view, and with recursive everything inside it.",
-      "where": "Inside the braces of a view.",
-      "usage": "include Demo.sender;",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
-      ]
-    },
-    {
       "keyword": "int",
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
@@ -473,20 +457,6 @@
       "contextual": false,
       "productions": [
         "TypeRef"
-      ]
-    },
-    {
-      "keyword": "kind",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the kind of each selected element, such as \"component\" or \"operation\".",
-      "usage": "include Demo recursive where kind == \"component\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
-        "Name"
       ]
     },
     {
@@ -504,30 +474,15 @@
       ]
     },
     {
-      "keyword": "name",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the name of each selected element.",
-      "usage": "include Demo recursive where name != \"logger\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
-        "Name"
-      ]
-    },
-    {
       "keyword": "not",
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Turns true into false and false into true, in expressions and in view filters.",
+      "summary": "Turns true into false and false into true.",
       "usage": "if (not ready) {\n  return;\n}",
-      "example": "{infer FilterNot} 'not' operand=FilterPrimary | FilterComparison | '(' FilterExpression ')';",
+      "example": "{infer UnaryExpression} operator=('not'|'-') operand=UnaryExpression | PrimaryExpression;",
       "contextual": false,
       "productions": [
-        "FilterPrimary",
         "UnaryExpression"
       ]
     },
@@ -550,14 +505,13 @@
       "meaning": "Used in use cases, tests and associations; see its grammar contexts and normative constraints.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Names the subject of a use case, test or view, or the software root a deployment places.",
+      "summary": "Names the subject of a use case or test, or the software root a deployment places.",
       "usage": "test Idle of demo {\n  assert demo.count == 0;\n}",
       "example": "'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';",
       "contextual": false,
       "productions": [
         "Deployment",
-        "Scenario",
-        "View"
+        "Scenario"
       ]
     },
     {
@@ -618,7 +572,6 @@
       "contextual": false,
       "productions": [
         "Receive",
-        "FilterOr",
         "Expression",
         "OrExpression"
       ]
@@ -661,20 +614,6 @@
       "contextual": true,
       "productions": [
         "Parallel",
-        "Name"
-      ]
-    },
-    {
-      "keyword": "path",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the full path of each selected element.",
-      "usage": "include Demo recursive where path != \"Demo.audit\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
         "Name"
       ]
     },
@@ -746,20 +685,6 @@
         "ScheduleEntry",
         "EventLine",
         "ReceiveBranch"
-      ]
-    },
-    {
-      "keyword": "recursive",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Makes an include add everything inside the selected element as well.",
-      "where": "After the path of an include.",
-      "usage": "include Demo recursive;",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
       ]
     },
     {
@@ -1095,22 +1020,6 @@
       ]
     },
     {
-      "keyword": "view",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Declares a diagram of the model, typed by a view kind such as General or Sequence.",
-      "where": "Directly in a package that imports Swaml::Views.",
-      "usage": "view overview: General of demo;",
-      "example": "'view' 'def' name=Name documentation=Documentation? ';';",
-      "contextual": true,
-      "productions": [
-        "ViewDef",
-        "View",
-        "Name"
-      ]
-    },
-    {
       "keyword": "wait",
       "meaning": "Suspends for a duration and releases the serial lock.",
       "concern": "Suspending wait and receive",
@@ -1121,20 +1030,6 @@
       "contextual": false,
       "productions": [
         "Wait"
-      ]
-    },
-    {
-      "keyword": "where",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Filters what an include adds to a view by comparing name, kind or path.",
-      "where": "At the end of an include.",
-      "usage": "include Demo recursive where kind == \"operation\";",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
       ]
     },
     {

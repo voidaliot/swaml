@@ -18,7 +18,6 @@ export function largeModel(scale = 1) {
     const out = [], devices = 8, sites = 2 * scale;
     const line = (depth, text) => out.push('  '.repeat(depth) + text);
     line(0, 'package Plant {');
-    line(1, 'import Swaml::Views;');
     for (let k = 0; k < 20 * scale; k++) {
         line(1, `port def Signal${k} {`);
         for (let j = 0; j < 6; j++)
@@ -137,7 +136,6 @@ export function largeModel(scale = 1) {
         line(1, `satisfy 'Limit ${r}' by site${r % sites};`);
         line(1, `verify 'Limit ${r}' by 'Inspect ${r % (5 * scale)}';`);
     }
-    line(1, "view walkthrough: Sequence of 'Operate 0';");
     line(0, '}');
     return out.join('\n') + '\n';
 }

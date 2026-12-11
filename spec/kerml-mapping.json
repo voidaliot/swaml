@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.4",
+  "languageVersion": "0.5",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -579,78 +579,6 @@
         "Feature"
       ],
       "semantic": "CaseKind: preserve use cases, tests and associations, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "ViewDef",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "ViewDef: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "View",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "View: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "ViewSelection",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "ViewSelection: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterExpression",
-      "kind": "value",
-      "kernel": [
-        "Expression"
-      ],
-      "semantic": "FilterExpression: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterOr",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterOr: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterAnd",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterAnd: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterPrimary",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterPrimary: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterComparison",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterComparison: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
       "normative": "docs/spec/04-systems-and-conformance.md"
     },
     {

@@ -1,6 +1,5 @@
 package WindowLifter {
   /** A car window-lifter ECU: the switch panel sends commands over LIN, the ECU drives the window motor, tracks the glass with a Hall sensor and reverses when the motor current shows a trapped hand. Position counts run from 0 (closed) to 400 (fully open); the glass moves 4 counts every 10 ms. */
-  import Swaml::Views;
   import Swaml::Platform;
   enum Command {
     none, up, down, autoUp, autoDown
@@ -306,11 +305,4 @@ package WindowLifter {
   deployment InDoor of ecu on Vehicle {
     deploy on frontLeftDoor;
   }
-  view overview: General of WindowLifter;
-  view wiring: Interconnect of ecu;
-  view states: Flow of ecu.controller.control;
-  view oneTouch: Sequence of 'Close with one touch';
-  view cases: Case of WindowLifter;
-  view timing: Timing of ecu.controller.control;
-  view inventory: Grid of WindowLifter;
 }

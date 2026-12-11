@@ -3,6 +3,7 @@ const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { a
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { valid, invalid, run, parse } from './helpers.js';
+import { viewProblems } from '../../src/language/presentation.js';
 const wrap = (s: string) => `package Test { component Demo { ${s} } }`;
 for (const [name, text, code] of [
     ['uninitialized out', 'operation f(out x: int) { }', 'SW2006'],
@@ -25,9 +26,10 @@ test('non-Node deployment targets rejected', () => invalid('package Test { compo
 test('Node mutable data and behavior rejected', () => invalid('package Test { import Swaml::Platform; component def Bad specializes Node { attribute n: int = 0; operation f() { } } }', 'SW2009'));
 test('duplicate exact placement rejected', () => invalid('package Test { import Swaml::Platform; component Demo { } component Hardware: Platform { component cpu: Node; } deployment D of Demo on Hardware { deploy on cpu; deploy on cpu; } }', 'SW2009'));
 test('bad deployment index rejected', () => invalid('package Test { import Swaml::Platform; component def C { } component Demo { component cells: C[2]; } component Hardware: Platform { component cpu: Node; } deployment D of Demo on Hardware { deploy cells[2] on cpu; } }', 'SW2009'));
-test('view reports an invalid include even beside a valid subject', () => invalid('package Test { import Swaml::Views; component Demo { } view v: General { include Demo; include Missing; } }', 'SW2010'));
-test('port member and package views resolve', () => valid('package Test { import Swaml::Views; port def P { provides event pulse(); } component Demo { optional port p: P; operation emit() { send p.pulse(); } } view packageView: General of Test; view members: General of Demo.p.pulse; }'));
-test('wrong Flow subject rejected', () => invalid('package Test { import Swaml::Views; component Demo { } view f: Flow of Demo; }', 'SW2010'));
+// 0.5 (ADR 0030): views are saved views of the editor's side file; the checks 0.4 made as SW2010 are viewProblems.
+test('a saved view reports an invalid include even beside a valid subject', async () => { const r = await valid('package Test { component Demo { } }'); assert.deepEqual(viewProblems({ package: 'Test', name: 'v', kind: 'General', include: [{ path: 'Demo' }, { path: 'Missing' }] }, [r.model]), ['Unknown or ambiguous view subject Missing.']); });
+test('port member and package saved views resolve', async () => { const r = await valid('package Test { port def P { provides event pulse(); } component Demo { optional port p: P; operation emit() { send p.pulse(); } } }'); for (const of of ['Test', 'Demo.p.pulse']) assert.deepEqual(viewProblems({ package: 'Test', name: 'v', kind: 'General', of }, [r.model]), []); });
+test('a wrong Flow subject is a saved-view problem', async () => { const r = await valid('package Test { component Demo { } }'); assert.deepEqual(viewProblems({ package: 'Test', name: 'f', kind: 'Flow', of: 'Demo' }, [r.model]), ['Subject Test::Demo is not valid for Flow.']); });
 test('QoS field enum type is nominal', () => invalid('package Test { import Swaml::Qos; enum Wrong { atMostOnce } qos def P: Policy { delivery = Wrong.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.reject; requestTimeout = 1s; } }', 'SW2002'));
 test('complete policy may specialize another pinned policy', () => valid('package Test { import Swaml::Qos; qos def P: Default { delivery = Delivery.atMostOnce; ordering = Ordering.fifo; capacity = 2; overflow = Overflow.reject; requestTimeout = 1s; } }'));
 test('policy inheritance cycle rejected', () => invalid('package Test { qos def P: Q { } qos def Q: P { } }', 'SW2013'));

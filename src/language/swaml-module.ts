@@ -10,7 +10,7 @@ import { SwamlFormatter } from './formatter.js';
 import { STANDARD_LIBRARY, STANDARD_LIBRARY_3_0 } from './standard-library.js';
 import { applyStatementRecovery, guardParserStack, SwamlLexer, SwamlLexerErrorMessageProvider, SwamlParserErrorMessageProvider, SwamlValueConverter } from './swaml-syntax.js';
 export { effectiveQos } from './semantic.js';
-export { documentationText, modelComments, selectView, viewCandidates } from './presentation.js';
+export { documentationText, modelComments, parseViewFilter, selectView, viewCandidates, viewProblems, readSavedViews, SAVED_VIEW_KINDS, SAVED_VIEW_SCHEMA, ViewFilterError, type SavedView, type SavedViewKind, type SavedViewSelection, type ViewFilter, type ViewSubject } from './presentation.js';
 export { SWAML_IMPLEMENTATION_VERSION, SWAML_LANGUAGE_VERSION, SWAML_REFERENCE_PROFILE } from './edition.js';
 export type SwamlServices = LangiumServices & {
     validation: {

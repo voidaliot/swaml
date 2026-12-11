@@ -34,11 +34,8 @@
     "if",
     "import",
     "in",
-    "include",
     "int",
-    "kind",
     "ms",
-    "name",
     "not",
     "ns",
     "of",
@@ -49,13 +46,11 @@
     "out",
     "package",
     "parallel",
-    "path",
     "port",
     "provides",
     "qos",
     "real",
     "receive",
-    "recursive",
     "redefines",
     "requirement",
     "requires",
@@ -80,9 +75,7 @@
     "use",
     "var",
     "verify",
-    "view",
     "wait",
-    "where",
     "while"
   ],
   "states": {
@@ -93,7 +86,7 @@
     "code": "operation run() {\n  while (true) {\n    var reason: WakeReason = WakeReason.key;\n    state asleep {\n      on receive power.wake(r) {\n        reason = r;\n        exit;\n      }\n    }\n    wakes = wakes + 1;\n    lit = true;\n    if (reason == WakeReason.crash) {\n      state crashLight {\n        on receive power.sleep() exit;\n      }\n    } else {\n      state courtesy {\n        on entry {\n          courtesyStarts = courtesyStarts + 1;\n        }\n        on receive door.opened() to courtesy;\n        on receive power.sleep() exit;\n        after 20ms exit;\n      }\n    }\n    lit = false;\n  }\n}",
     "test": "A door opening restarts the courtesy time",
     "result": "pass",
-    "profile": "swaml-reference/0.4",
+    "profile": "swaml-reference/0.5",
     "timeNs": 40000000,
     "observations": [
       {
@@ -207,7 +200,7 @@
     "code": "operation startUp() {\n  parallel {\n    var settleMs: uint = 3;\n    wait (settleMs * 1ms);\n    cableChecked = true;\n  } {\n    wait 5ms;\n    gridChecked = true;\n  }\n  ready = true;\n  readyAtNs = Swaml::Time::now();\n}",
     "test": "Ready when both checks have ended",
     "result": "pass",
-    "profile": "swaml-reference/0.4",
+    "profile": "swaml-reference/0.5",
     "observations": [
       {
         "ordinal": 6,
@@ -324,15 +317,15 @@
       "code": "send command.set(power);"
     }
   ],
-  "languageVersion": "0.4",
-  "edition": "0.4",
-  "status": "released",
+  "languageVersion": "0.5",
+  "edition": "0.5",
+  "status": "unreleased candidate",
   "publishedEdition": "0.4",
   "model": "examples/02-realtime-controller.swaml",
-  "source": "package Control {\n  import Swaml::Views;\n  port def Temperature {\n    provides attribute temperature: real;\n  }\n  port def Commands {\n    provides event set(value: real);\n  }\n  component def Sensor {\n    port reading: Temperature;\n    operation sample() {\n      wait 1ms;\n      send reading.temperature(18.5);\n    }\n    schedule {\n      on every 10ms sample();\n    }\n  }\n  component def Controller {\n    reversed port reading: Temperature;\n    port command: Commands;\n    attribute target: real = 21.0;\n    operation regulate(measured: real) {\n      var power: real = (target - measured) * 0.1;\n      send command.set(power);\n    }\n    schedule {\n      on receive reading.temperature(t) regulate(t) deadline 5ms;\n    }\n  }\n  component def Heater {\n    reversed port command: Commands;\n    attribute power: real = 0.0;\n    operation apply(value: real) {\n      power = value;\n    }\n    schedule {\n      on receive command.set(value) apply(value);\n    }\n  }\n  component Demo {\n    component sensor: Sensor;\n    component controller: Controller;\n    component heater: Heater;\n    connect samples (sensor.reading, controller.reading);\n    connect commands (controller.command, heater.command);\n  }\n  requirement Responsive {\n    attribute limitMs: uint = 5;\n  }\n  test ControlLoop of Demo {\n    /** A sample reaches the controller, which commands the heater within its deadline. */\n    wait 12ms;\n    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;\n  }\n  satisfy Responsive by Demo.controller;\n  verify Responsive by ControlLoop;\n  view overview: General of Demo;\n  view intent: Case of ControlLoop;\n  view sequence: Sequence of ControlLoop;\n  view inventory: Grid of Demo;\n  view architecture: Interconnect of Demo;\n  view logic: Flow of Demo.controller.regulate;\n  view timing: Timing of Demo.sensor.sample;\n}\n",
-  "sha256": "4469d87e99fe78b507a4ad81264fb56c01b806b59d86a7ad9e38d4e4013942fa",
+  "source": "package Control {\n  port def Temperature {\n    provides attribute temperature: real;\n  }\n  port def Commands {\n    provides event set(value: real);\n  }\n  component def Sensor {\n    port reading: Temperature;\n    operation sample() {\n      wait 1ms;\n      send reading.temperature(18.5);\n    }\n    schedule {\n      on every 10ms sample();\n    }\n  }\n  component def Controller {\n    reversed port reading: Temperature;\n    port command: Commands;\n    attribute target: real = 21.0;\n    operation regulate(measured: real) {\n      var power: real = (target - measured) * 0.1;\n      send command.set(power);\n    }\n    schedule {\n      on receive reading.temperature(t) regulate(t) deadline 5ms;\n    }\n  }\n  component def Heater {\n    reversed port command: Commands;\n    attribute power: real = 0.0;\n    operation apply(value: real) {\n      power = value;\n    }\n    schedule {\n      on receive command.set(value) apply(value);\n    }\n  }\n  component Demo {\n    component sensor: Sensor;\n    component controller: Controller;\n    component heater: Heater;\n    connect samples (sensor.reading, controller.reading);\n    connect commands (controller.command, heater.command);\n  }\n  requirement Responsive {\n    attribute limitMs: uint = 5;\n  }\n  test ControlLoop of Demo {\n    /** A sample reaches the controller, which commands the heater within its deadline. */\n    wait 12ms;\n    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;\n  }\n  satisfy Responsive by Demo.controller;\n  verify Responsive by ControlLoop;\n}\n",
+  "sha256": "9b66200f0cbee82feed00887ba3c4727e94a777bdf51adfd1ba1830c7ab567d0",
   "projection": {
-    "languageVersion": "0.4",
+    "languageVersion": "0.5",
     "nodes": [
       {
         "id": "Control",
@@ -347,12 +340,12 @@
               "character": 0
             },
             "end": {
-              "line": 64,
+              "line": 56,
               "character": 1
             }
           }
         },
-        "code": "package Control {\n  import Swaml::Views;\n  port def Temperature {\n    provides attribute temperature: real;\n  }\n  port def Commands {\n    provides event set(value: real);\n  }\n  component def Sensor {\n    port reading: Temperature;\n    operation sample() {\n      wait 1ms;\n      send reading.temperature(18.5);\n    }\n    schedule {\n      on every 10ms sample();\n    }\n  }\n  component def Controller {\n    reversed port reading: Temperature;\n    port command: Commands;\n    attribute target: real = 21.0;\n    operation regulate(measured: real) {\n      var power: real = (target - measured) * 0.1;\n      send command.set(power);\n    }\n    schedule {\n      on receive reading.temperature(t) regulate(t) deadline 5ms;\n    }\n  }\n  component def Heater {\n    reversed port command: Commands;\n    attribute power: real = 0.0;\n    operation apply(value: real) {\n      power = value;\n    }\n    schedule {\n      on receive command.set(value) apply(value);\n    }\n  }\n  component Demo {\n    component sensor: Sensor;\n    component controller: Controller;\n    component heater: Heater;\n    connect samples (sensor.reading, controller.reading);\n    connect commands (controller.command, heater.command);\n  }\n  requirement Responsive {\n    attribute limitMs: uint = 5;\n  }\n  test ControlLoop of Demo {\n    /** A sample reaches the controller, which commands the heater within its deadline. */\n    wait 12ms;\n    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;\n  }\n  satisfy Responsive by Demo.controller;\n  verify Responsive by ControlLoop;\n  view overview: General of Demo;\n  view intent: Case of ControlLoop;\n  view sequence: Sequence of ControlLoop;\n  view inventory: Grid of Demo;\n  view architecture: Interconnect of Demo;\n  view logic: Flow of Demo.controller.regulate;\n  view timing: Timing of Demo.sensor.sample;\n}"
+        "code": "package Control {\n  port def Temperature {\n    provides attribute temperature: real;\n  }\n  port def Commands {\n    provides event set(value: real);\n  }\n  component def Sensor {\n    port reading: Temperature;\n    operation sample() {\n      wait 1ms;\n      send reading.temperature(18.5);\n    }\n    schedule {\n      on every 10ms sample();\n    }\n  }\n  component def Controller {\n    reversed port reading: Temperature;\n    port command: Commands;\n    attribute target: real = 21.0;\n    operation regulate(measured: real) {\n      var power: real = (target - measured) * 0.1;\n      send command.set(power);\n    }\n    schedule {\n      on receive reading.temperature(t) regulate(t) deadline 5ms;\n    }\n  }\n  component def Heater {\n    reversed port command: Commands;\n    attribute power: real = 0.0;\n    operation apply(value: real) {\n      power = value;\n    }\n    schedule {\n      on receive command.set(value) apply(value);\n    }\n  }\n  component Demo {\n    component sensor: Sensor;\n    component controller: Controller;\n    component heater: Heater;\n    connect samples (sensor.reading, controller.reading);\n    connect commands (controller.command, heater.command);\n  }\n  requirement Responsive {\n    attribute limitMs: uint = 5;\n  }\n  test ControlLoop of Demo {\n    /** A sample reaches the controller, which commands the heater within its deadline. */\n    wait 12ms;\n    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;\n  }\n  satisfy Responsive by Demo.controller;\n  verify Responsive by ControlLoop;\n}"
       },
       {
         "id": "Control::Temperature",
@@ -364,11 +357,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 2,
+              "line": 1,
               "character": 2
             },
             "end": {
-              "line": 4,
+              "line": 3,
               "character": 3
             }
           }
@@ -385,11 +378,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 3,
+              "line": 2,
               "character": 4
             },
             "end": {
-              "line": 3,
+              "line": 2,
               "character": 41
             }
           }
@@ -406,11 +399,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 5,
+              "line": 4,
               "character": 2
             },
             "end": {
-              "line": 7,
+              "line": 6,
               "character": 3
             }
           }
@@ -427,11 +420,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 6,
+              "line": 5,
               "character": 4
             },
             "end": {
-              "line": 6,
+              "line": 5,
               "character": 36
             }
           }
@@ -448,11 +441,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 8,
+              "line": 7,
               "character": 2
             },
             "end": {
-              "line": 17,
+              "line": 16,
               "character": 3
             }
           }
@@ -495,11 +488,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 9,
+              "line": 8,
               "character": 4
             },
             "end": {
-              "line": 9,
+              "line": 8,
               "character": 30
             }
           }
@@ -516,11 +509,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 3,
+              "line": 2,
               "character": 4
             },
             "end": {
-              "line": 3,
+              "line": 2,
               "character": 41
             }
           }
@@ -537,11 +530,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 10,
+              "line": 9,
               "character": 4
             },
             "end": {
-              "line": 13,
+              "line": 12,
               "character": 5
             }
           }
@@ -559,11 +552,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 18,
+              "line": 17,
               "character": 2
             },
             "end": {
-              "line": 29,
+              "line": 28,
               "character": 3
             }
           }
@@ -625,11 +618,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 19,
+              "line": 18,
               "character": 4
             },
             "end": {
-              "line": 19,
+              "line": 18,
               "character": 39
             }
           }
@@ -646,11 +639,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 3,
+              "line": 2,
               "character": 4
             },
             "end": {
-              "line": 3,
+              "line": 2,
               "character": 41
             }
           }
@@ -667,11 +660,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 20,
+              "line": 19,
               "character": 4
             },
             "end": {
-              "line": 20,
+              "line": 19,
               "character": 27
             }
           }
@@ -688,11 +681,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 6,
+              "line": 5,
               "character": 4
             },
             "end": {
-              "line": 6,
+              "line": 5,
               "character": 36
             }
           }
@@ -709,11 +702,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 21,
+              "line": 20,
               "character": 4
             },
             "end": {
-              "line": 21,
+              "line": 20,
               "character": 34
             }
           }
@@ -731,11 +724,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 22,
+              "line": 21,
               "character": 4
             },
             "end": {
-              "line": 25,
+              "line": 24,
               "character": 5
             }
           }
@@ -753,11 +746,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 30,
+              "line": 29,
               "character": 2
             },
             "end": {
-              "line": 39,
+              "line": 38,
               "character": 3
             }
           }
@@ -804,11 +797,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 31,
+              "line": 30,
               "character": 4
             },
             "end": {
-              "line": 31,
+              "line": 30,
               "character": 36
             }
           }
@@ -825,11 +818,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 6,
+              "line": 5,
               "character": 4
             },
             "end": {
-              "line": 6,
+              "line": 5,
               "character": 36
             }
           }
@@ -846,11 +839,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 32,
+              "line": 31,
               "character": 4
             },
             "end": {
-              "line": 32,
+              "line": 31,
               "character": 32
             }
           }
@@ -868,11 +861,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 33,
+              "line": 32,
               "character": 4
             },
             "end": {
-              "line": 35,
+              "line": 34,
               "character": 5
             }
           }
@@ -890,11 +883,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 40,
+              "line": 39,
               "character": 2
             },
             "end": {
-              "line": 46,
+              "line": 45,
               "character": 3
             }
           }
@@ -913,11 +906,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 44,
+              "line": 43,
               "character": 4
             },
             "end": {
-              "line": 44,
+              "line": 43,
               "character": 57
             }
           }
@@ -934,11 +927,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 45,
+              "line": 44,
               "character": 4
             },
             "end": {
-              "line": 45,
+              "line": 44,
               "character": 58
             }
           }
@@ -955,11 +948,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 41,
+              "line": 40,
               "character": 4
             },
             "end": {
-              "line": 41,
+              "line": 40,
               "character": 29
             }
           }
@@ -1002,11 +995,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 9,
+              "line": 8,
               "character": 4
             },
             "end": {
-              "line": 9,
+              "line": 8,
               "character": 30
             }
           }
@@ -1023,11 +1016,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 3,
+              "line": 2,
               "character": 4
             },
             "end": {
-              "line": 3,
+              "line": 2,
               "character": 41
             }
           }
@@ -1044,11 +1037,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 10,
+              "line": 9,
               "character": 4
             },
             "end": {
-              "line": 13,
+              "line": 12,
               "character": 5
             }
           }
@@ -1066,11 +1059,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 42,
+              "line": 41,
               "character": 4
             },
             "end": {
-              "line": 42,
+              "line": 41,
               "character": 37
             }
           }
@@ -1132,11 +1125,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 19,
+              "line": 18,
               "character": 4
             },
             "end": {
-              "line": 19,
+              "line": 18,
               "character": 39
             }
           }
@@ -1153,11 +1146,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 3,
+              "line": 2,
               "character": 4
             },
             "end": {
-              "line": 3,
+              "line": 2,
               "character": 41
             }
           }
@@ -1174,11 +1167,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 20,
+              "line": 19,
               "character": 4
             },
             "end": {
-              "line": 20,
+              "line": 19,
               "character": 27
             }
           }
@@ -1195,11 +1188,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 6,
+              "line": 5,
               "character": 4
             },
             "end": {
-              "line": 6,
+              "line": 5,
               "character": 36
             }
           }
@@ -1216,11 +1209,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 21,
+              "line": 20,
               "character": 4
             },
             "end": {
-              "line": 21,
+              "line": 20,
               "character": 34
             }
           }
@@ -1238,11 +1231,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 22,
+              "line": 21,
               "character": 4
             },
             "end": {
-              "line": 25,
+              "line": 24,
               "character": 5
             }
           }
@@ -1260,11 +1253,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 43,
+              "line": 42,
               "character": 4
             },
             "end": {
-              "line": 43,
+              "line": 42,
               "character": 29
             }
           }
@@ -1311,11 +1304,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 31,
+              "line": 30,
               "character": 4
             },
             "end": {
-              "line": 31,
+              "line": 30,
               "character": 36
             }
           }
@@ -1332,11 +1325,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 6,
+              "line": 5,
               "character": 4
             },
             "end": {
-              "line": 6,
+              "line": 5,
               "character": 36
             }
           }
@@ -1353,11 +1346,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 32,
+              "line": 31,
               "character": 4
             },
             "end": {
-              "line": 32,
+              "line": 31,
               "character": 32
             }
           }
@@ -1375,11 +1368,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 33,
+              "line": 32,
               "character": 4
             },
             "end": {
-              "line": 35,
+              "line": 34,
               "character": 5
             }
           }
@@ -1397,11 +1390,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 47,
+              "line": 46,
               "character": 2
             },
             "end": {
-              "line": 49,
+              "line": 48,
               "character": 3
             }
           }
@@ -1418,11 +1411,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 48,
+              "line": 47,
               "character": 4
             },
             "end": {
-              "line": 48,
+              "line": 47,
               "character": 32
             }
           }
@@ -1440,11 +1433,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 50,
+              "line": 49,
               "character": 2
             },
             "end": {
-              "line": 54,
+              "line": 53,
               "character": 3
             }
           }
@@ -1800,7 +1793,7 @@
     ]
   },
   "timing": {
-    "profile": "swaml-reference/0.4",
+    "profile": "swaml-reference/0.5",
     "intervals": [
       {
         "activation": "a1",
@@ -1967,7 +1960,7 @@
     ]
   },
   "run": {
-    "profile": "swaml-reference/0.4",
+    "profile": "swaml-reference/0.5",
     "target": {
       "kind": "component",
       "identity": "Control::Demo"
@@ -2055,11 +2048,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 12,
+              "line": 11,
               "character": 6
             },
             "end": {
-              "line": 12,
+              "line": 11,
               "character": 37
             }
           }
@@ -2133,11 +2126,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 24,
+              "line": 23,
               "character": 6
             },
             "end": {
-              "line": 24,
+              "line": 23,
               "character": 30
             }
           }
@@ -2276,11 +2269,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 12,
+              "line": 11,
               "character": 6
             },
             "end": {
-              "line": 12,
+              "line": 11,
               "character": 37
             }
           }
@@ -2354,11 +2347,11 @@
           "uri": "memory:/examples/02-realtime-controller.swaml",
           "range": {
             "start": {
-              "line": 24,
+              "line": 23,
               "character": 6
             },
             "end": {
-              "line": 24,
+              "line": 23,
               "character": 30
             }
           }

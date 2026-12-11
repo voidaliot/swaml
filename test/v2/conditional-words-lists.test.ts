@@ -333,17 +333,17 @@ test('the statement-recovery lookahead wrapper is installed, and a parser librar
 
 // ---------------------------------------------------------------- contextual words
 
-test('WP2-S01 WP2-G03 view, state, in and out are contextual: names in every position, keywords in their own', async () => {
+test('WP2-S01 WP2-G03 view is a name and state, in and out are contextual: names in every position, keywords in their own', async () => {
     const { value: r, logged } = await silently(() => valid(readFileSync(new URL('examples/36-contextual-words.swaml', root), 'utf8')));
     assert.deepEqual(logged, []);
     const names = AstUtils.streamAllContents(r.model).flatMap(n => typeof (n as { name?: unknown }).name === 'string' ? [`${n.$type}:${(n as unknown as { name: string }).name}`] : []).toArray();
-    for (const expected of ['Attribute:state', 'Attribute:view', 'PortUsage:in', 'PortUsage:out', 'PortMember:state', 'Argument:in', 'Argument:out', 'Argument:state', 'View:view', 'View:state'])
+    // 0.5 (ADR 0030): the example's views named view and state are saved views of its side file.
+    for (const expected of ['Attribute:state', 'Attribute:view', 'PortUsage:in', 'PortUsage:out', 'PortMember:state', 'Argument:in', 'Argument:out', 'Argument:state'])
         assert.ok(names.includes(expected), expected);
     assert.equal(runCase([r.model], 'UplinkSession::Session state is a plain name', { untilNs: 100000000 }).result, 'pass');
 });
 
 const everyPosition = `package view::state {
-  import Swaml::Views;
   enum Mode { view, state, in, out }
   datatype Fields { view: int; state: Mode; in: bool; out: real; }
   port def Gate {
@@ -401,20 +401,16 @@ const everyPosition = `package view::state {
     component view: Peer;
     connect (state.gate, view.gate);
   }
-  view out: General of in.state;
-  view state: General {
-    include in recursive where name == "state" or path != "view::state::in.view";
-  }
   test Checks of in {
     wait 2ms;
     assert in.state.state == Mode.in and in.view.state == Mode.in and in.view.got == 12 and in.state.view.view == 12 and in.state.sum == 113;
   }
 }`;
-test('WP2-S01 the words in every name position: package, enum literal, field, member, parameter, local, operation, state, jump target, view, both for … in positions', async () => {
+test('WP2-S01 the words in every name position: package, enum literal, field, member, parameter, local, operation, state, jump target, both for … in positions', async () => {
     const { value: r, logged } = await silently(() => valid(everyPosition));
     assert.deepEqual(logged, []);
     const names = AstUtils.streamAllContents(r.model).flatMap(n => typeof (n as { name?: unknown }).name === 'string' ? [`${n.$type}:${(n as unknown as { name: string }).name}`] : []).toArray();
-    for (const expected of ['Attribute:state', 'Attribute:view', 'Attribute:in', 'Field:view', 'Field:state', 'Field:in', 'Field:out', 'PortMember:view', 'PortMember:in', 'PortMember:out', 'Argument:in', 'Argument:out', 'LocalVariable:out', 'Operation:out', 'StateStep:state', 'StateStep:view','ComponentUsage:in', 'ComponentUsage:state', 'ComponentUsage:view', 'View:out', 'View:state'])
+    for (const expected of ['Attribute:state', 'Attribute:view', 'Attribute:in', 'Field:view', 'Field:state', 'Field:in', 'Field:out', 'PortMember:view', 'PortMember:in', 'PortMember:out', 'Argument:in', 'Argument:out', 'LocalVariable:out', 'Operation:out', 'StateStep:state', 'StateStep:view','ComponentUsage:in', 'ComponentUsage:state', 'ComponentUsage:view'])
         assert.ok(names.includes(expected), expected);
     assert.deepEqual(r.model.packages[0].elements.filter(a.isEnumType)[0].literals, ['view', 'state', 'in', 'out']);
     assert.equal(r.model.packages[0].name, 'view::state');
@@ -724,8 +720,11 @@ test('WP2-M02 WP2-M03 the KerML inventory maps the conditional to ControlFunctio
     assert.match(conditional.semantic, /only the selected branch/);
     assert.match(mapping.find(m => m.source === 'Association')!.semantic, /one reference per occurrence–case pair/);
     const keywords = JSON.parse(readFileSync(new URL('spec/keywords.json', root), 'utf8')).entries as { keyword: string; contextual: boolean; productions: string[] }[];
-    for (const word of ['view', 'state', 'in', 'out'])
+    for (const word of ['state', 'in', 'out'])
         assert.equal(keywords.find(k => k.keyword === word)!.contextual, true, word);
+    // 0.5 (ADR 0030): view, include, recursive, where, name, kind and path are no words.
+    for (const word of ['view', 'include', 'recursive', 'where', 'name', 'kind', 'path'])
+        assert.equal(keywords.find(k => k.keyword === word), undefined, word);
     assert.ok(keywords.find(k => k.keyword === 'if')!.productions.includes('ConditionalExpression'));
 });
 

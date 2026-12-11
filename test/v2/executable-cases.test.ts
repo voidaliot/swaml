@@ -11,9 +11,9 @@ import { runCase, runTests, simulate, type CaseResult } from '../../src/simulati
 import { caseTarget, nodes, resolveStatement } from '../../src/language/semantic.js';
 import { formatDocument } from '../../src/language/formatter.js';
 import * as a from '../../src/language/generated/ast.js';
+import { viewProblems, type SavedViewKind } from '../../src/language/presentation.js';
 /** A package whose subject atm is exercised by cases acting as the interface-only customer and bank stub. */
 const bank = (cases = '', extra = '') => `package Banking {
-  import Swaml::Views;
   port def Panel {
     provides attribute amount: uint;
     provides event cashRequested();
@@ -136,10 +136,12 @@ test('on call answers with the operation result and a top-level return ends the 
     assert.ok((await errors(script('return true;'), 'SW2002')).some(m => m.includes('ends the case')));
     await valid(script('if (true) { return; } wait 1ms;'));
 });
-test('Flow and Timing include cases; Sequence includes operations', async () => {
-    await valid(script('wait 1ms;', 'test', 'view f: Flow of Script; view t: Timing of Script; view s: Sequence of atm.fee; view q: Sequence of Script; view c: Case of Script;'));
-    assert.ok((await errors(script('wait 1ms;', 'test', 'view c: Case of atm.fee;'), 'SW2010')).some(m => m.includes('not valid for Case')));
-    assert.ok((await errors(script('wait 1ms;', 'test', 'view i: Interconnect of Script;'), 'SW2010')).some(m => m.includes('not valid for Interconnect')));
+test('Flow and Timing saved views include cases; Sequence includes operations (ADR 0030)', async () => {
+    const r = await valid(script('wait 1ms;')), problems = (kind: SavedViewKind, of: string) => viewProblems({ package: 'Banking', name: 'v', kind, of }, [r.model]);
+    for (const [kind, of] of [['Flow', 'Script'], ['Timing', 'Script'], ['Sequence', 'atm.fee'], ['Sequence', 'Script'], ['Case', 'Script']] as const)
+        assert.deepEqual(problems(kind, of), []);
+    assert.ok(problems('Case', 'atm.fee').some(m => m.includes('not valid for Case')));
+    assert.ok(problems('Interconnect', 'Script').some(m => m.includes('not valid for Interconnect')));
 });
 test('a malformed script recovers and keeps later declarations', async () => {
     const r = await parse(script('send customer.panel.(1); on receive customer.panel.cashOut(paid) { assert paid == ; }', 'test', 'requirement Later { }'));
@@ -344,7 +346,7 @@ test('swaml test prints a summary, emits JSON and fails on a failed case', async
         assert.match(ok.stdout, /^pass +Banking::Script$/m);
         assert.match(ok.stdout, /^no checks +Banking::Intent$/m);
         assert.match(ok.stdout, /2 case\(s\): 1 pass, 0 fail, 0 inconclusive, 1 no checks\./);
-        const bad = cli('--language-version', '0.4', '--json', '--options', opts, failing);
+        const bad = cli('--language-version', '0.5', '--json', '--options', opts, failing);
         assert.equal(bad.status, 1, bad.stderr);
         const report = JSON.parse(bad.stdout);
         assert.deepEqual(report.summary, { pass: 0, fail: 1, inconclusive: 0, noChecks: 0 });
@@ -358,8 +360,8 @@ test('swaml test prints a summary, emits JSON and fails on a failed case', async
         assert.equal(cli('--package', 'Broken', passing, failing).status, 1);
         const intent = JSON.parse(cli('--json', '--case', 'Banking::Intent', passing).stdout);
         assert.ok(intent.sourceDigests.some((d: { uri: string }) => d.uri.endsWith('pass.swaml')), 'digests also when no case ran');
-        assert.equal(intent.profile, 'swaml-reference/0.4');
-        assert.equal(intent.languageVersion, '0.4');
+        assert.equal(intent.profile, 'swaml-reference/0.5');
+        assert.equal(intent.languageVersion, '0.5');
         assert.equal(cli('--package', 'Nowhere', passing).status, 2);
         assert.equal(cli('--until-ns', '1', '--options', opts, passing).status, 2);
         assert.equal(cli().status, 2);

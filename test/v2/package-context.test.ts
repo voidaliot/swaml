@@ -5,9 +5,9 @@ import { invalid, parse, valid, workspace } from './helpers.js';
 import { projectModel } from '../../src/language/projection.js';
 import { interfaceOnly } from '../../src/language/semantic.js';
 import * as a from '../../src/language/generated/ast.js';
+import { viewProblems } from '../../src/language/presentation.js';
 /** A package context: definitions, top-level occurrences, package connections and links. */
 const bank = (members = '', extra = '') => `package Banking {
-  import Swaml::Views;
   port def Panel { provides event cashRequested(amount: uint); requires event cashOut(paid: uint); }
   port def BankLink { requires operation authorize(amount: uint) returns bool; }
   requirement 'Cash limit' { /** Withdrawals above the limit are refused. */ }
@@ -251,8 +251,10 @@ test('durations in policies and timeouts still parse beside names', () => valid(
 }`));
 
 // Views.
-test('Case views select packages and cases; Sequence views select cases', async () => {
-    await valid(wired('use case Withdraw of atm { } view overview: Case of Banking; view flow: Sequence of Withdraw; view whole: Sequence of Banking;'));
+test('Case saved views select packages and cases; Sequence saved views select cases (ADR 0030)', async () => {
+    const r = await valid(wired('use case Withdraw of atm { }'));
+    for (const [kind, of] of [['Case', 'Banking'], ['Sequence', 'Withdraw'], ['Sequence', 'Banking']] as const)
+        assert.deepEqual(viewProblems({ package: 'Banking', name: 'v', kind, of }, [r.model]), [], `${kind} of ${of}`);
 });
 
 // Authoring.

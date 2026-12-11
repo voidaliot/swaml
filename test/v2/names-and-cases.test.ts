@@ -6,10 +6,8 @@ import { invalid, parse, valid } from './helpers.js';
 import { CONTEXTUAL_KEYWORDS, RESERVED_WORDS, formatName, formatPath, formatQualifiedName, nameProblem, parseNameInput, parsePathInput } from '../../src/language/names.js';
 import { SwamlGrammar } from '../../src/language/generated/grammar.js';
 import { projectModel } from '../../src/language/projection.js';
-import { selectView } from '../../src/language/presentation.js';
 import * as a from '../../src/language/generated/ast.js';
 const routed = (cases: string) => `package Test {
-  import Swaml::Views;
   port def P { provides event ping(); }
   component def Sender { port p: P; operation emit() { send p.ping(); } schedule { on start emit(); } }
   component def Receiver { reversed port p: P; operation take() { } schedule { on receive p.ping() take(); } }
@@ -89,12 +87,11 @@ test('parser messages explain spaces, double quotes, reserved words and doc plac
     assert.doesNotMatch(unicode, /Bestell bersicht/);
 });
 test('rename writes quoted names wherever the name is spelled', async () => {
-    const source = routed('').replace('component Elsewhere', 'satisfy R by Demo.receiver;\n  view v: General { include Demo recursive where path == "Test::Demo.receiver"; }\n  component Elsewhere');
+    const source = routed('').replace('component Elsewhere', 'satisfy R by Demo.receiver;\n  component Elsewhere');
     const next = await rename(source, 'receiver: Receiver', 'Cash desk');
     assert.match(next, /component 'Cash desk': Receiver/);
     assert.match(next, /connect \(sender\.p, 'Cash desk'\.p\)/);
     assert.match(next, /satisfy R by Demo\.'Cash desk';/);
-    assert.match(next, /path == "Test::Demo\.Cash desk"/);
     const back = await rename(next, "'Cash desk': Receiver", 'receiver');
     assert.equal(back, source);
     assert.match(await rename(source, 'Receiver {', 'operation'), /component receiver: 'operation';/);

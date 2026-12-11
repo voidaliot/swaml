@@ -2,7 +2,6 @@ import { AstUtils, CstUtils, GrammarUtils, EmptyFileSystem, type AstNode, type C
 import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesProvider } from 'langium/lsp';
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
-import { viewCandidates, selectView } from './presentation.js';
 import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
 import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
@@ -20,7 +19,7 @@ export interface SemanticReference {
     uri: string;
     range: Range;
     declaration: boolean;
-    /** The reference is spelled inside a string literal, such as a view filter path. */
+    /** The reference is spelled inside a string literal. */
     literal?: boolean;
 }
 const property = (n: AstNode, p: string, i?: number): CstNode | undefined => GrammarUtils.findNodeForProperty(n.$cstNode, p as never, i);
@@ -345,21 +344,6 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 const op = owner(n, isExecutable);
                 add(n, property(n, 'target'), symbol(op && flowStates(op).find(s => s.name === n.target)));
             }
-            if (a.isView(n) && n.subject)
-                pathRefs(n, 'subject', n.subject);
-            if (a.isFilterComparison(n) && n.field === 'path')
-                pathRefs(n, 'value', n.value, undefined, 1);
-            if (a.isFilterComparison(n) && n.field === 'name') {
-                const v = owner(n, a.isView), selection = owner(n, a.isViewSelection);
-                if (v && selection) {
-                    const candidates = selectView({ ...v, subject: undefined, selections: [{ ...selection, filter: undefined }] }, models).filter(x => x.name === n.value);
-                    const targets = new Set(candidates.map(c => c.node));
-                    if (targets.size === 1)
-                        add(n, property(n, 'value'), symbol([...targets][0]), 1, n.value.length);
-                }
-            }
-            if (a.isViewSelection(n))
-                pathRefs(n, 'subject', n.subject);
             if (a.isSatisfaction(n))
                 pathRefs(n, 'design', n.design);
             if (a.isQosPolicy(n) && n.base)
@@ -429,9 +413,6 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
                 list.push({ range: r.range, newText: spelling(r) });
             changes.set(r.uri, list);
         }
-        const renamedNodes = new Set(index.filter(r => r.declaration && family.has(r.symbol.key)).map(r => r.symbol.node));
-        const pathChanges = viewCandidates(models).filter(s => renamedNodes.has(s.node)).map(s => { const suffix = /\[\d+\]$/.exec(s.path)?.[0] ?? ''; return { before: s.path, after: s.path.slice(0, s.path.length - selected.symbol.name.length - suffix.length) + newName + suffix }; }).sort((a, b) => b.before.length - a.before.length);
-        const expectedPath = (path: string) => { const change = pathChanges.find(c => path === c.before || path.startsWith(c.before + '.') || path.startsWith(c.before + '::')); return change ? change.after + path.slice(change.before.length) : path; };
         const snapshots = documents.map(d => ({ d, version: d.textDocument.version, text: d.textDocument.getText() }));
         const { createSwamlServices } = await import('./swaml-module.js');
         const trial = createSwamlServices(EmptyFileSystem), proposed = [];
@@ -466,12 +447,6 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
         const trialIndex = semanticIndex(trial.shared.workspace.LangiumDocuments.all.map(d => d.parseResult.value).filter(a.isModel).toArray());
         if (JSON.stringify(bindings(index, true)) !== JSON.stringify(bindings(trialIndex, false)))
             return undefined;
-        for (const snapshot of snapshots) {
-            const before = nodes(snapshot.d.parseResult.value).filter(a.isView), after = nodes(proposed.find(d => d.uri.toString() === snapshot.d.uri.toString())!.parseResult.value).filter(a.isView);
-            for (let i = 0; i < before.length; i++)
-                if (JSON.stringify(selectView(before[i], models).map(s => expectedPath(s.path))) !== JSON.stringify(selectView(after[i], trialModels).map(s => s.path)))
-                    return undefined;
-        }
         return { documentChanges: [...changes].map(([uri, edits]) => ({ textDocument: { uri, version: documents.find(d => d.uri.toString() === uri)?.textDocument.version ?? null }, edits })) };
     }
 }

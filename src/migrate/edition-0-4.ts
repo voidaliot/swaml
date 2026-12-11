@@ -15,14 +15,14 @@
  *   discarded by 3.2 (no region was armed yet) and is kept for the state by 0.4 (SIF-R06), whose arrival takes it;
  * - a state with nothing to look at (a 3.2 named step) gets exit; as its last item, with the edit the SW2024 quick fix makes.
  */
-import { AstUtils, GrammarUtils, EmptyFileSystem, type AstNode } from 'langium';
+import { AstUtils, GrammarUtils, type AstNode } from 'langium';
 import { createServicesForGrammar } from 'langium/grammar';
-import { createSwamlServices } from '../language/swaml-module.js';
 import { SwamlValueConverter } from '../language/swaml-syntax.js';
 import { exitInsertion, hasNothingToLookAt } from '../language/semantic.js';
 import type { RemovedForm } from '../language/swaml-document-builder.js';
 import * as a from '../language/generated/ast.js';
 import { GRAMMAR_3_2 } from './grammar-3-2.js';
+import { parser0_4, parse0_5 } from './edition-0-5.js';
 
 /** A parse result of either grammar. */
 export type Parsed = { value: any; lexerErrors: unknown[]; parserErrors: unknown[] };
@@ -35,9 +35,6 @@ export function parser3_2(): Promise<(text: string) => Parsed> {
     })();
     return kept;
 }
-const current = (() => { let s: ReturnType<typeof createSwamlServices>['Swaml'] | undefined; return () => (s ??= createSwamlServices(EmptyFileSystem).Swaml); })();
-/** The parse of text with the current (0.4) grammar. */
-export const parse0_4 = (text: string): Parsed => current().parser.LangiumParser.parse(text) as Parsed;
 
 /** The result of one 3.2 source migrated to 0.4. Offsets are offsets of the source given. */
 export interface Edition04Migration {
@@ -274,12 +271,14 @@ function operationName(n: AstNode): string {
  * value in braces whose place gives no type (KWR-D02) is reported with the validation.
  */
 export async function migrateTo0_4(source: string, workspace: readonly string[] = []): Promise<Edition04Migration> {
-    const parse3_2 = await parser3_2(), model = parse3_2(source).value as AstNode;
-    // The other files of the run, read as 3.2 or else as 0.4, for the callees a region's operation may call (review E-3).
+    const parse3_2 = await parser3_2(), parse0_4 = await parser0_4(), model = parse3_2(source).value as AstNode;
+    // The other files of the run, read as 3.2, else as 0.4, else as 0.5, for the callees a region's operation may call
+    // (review E-3).
     const callees: Callees = { models: [model], complete: true };
+    const clean = (p: Parsed | undefined) => !!p && !p.lexerErrors.length && !p.parserErrors.length;
     for (const other of workspace) {
-        const old = parse3_2(other), now = old.lexerErrors.length || old.parserErrors.length ? parse0_4(other) : undefined;
-        const read = now && !now.lexerErrors.length && !now.parserErrors.length ? now : old;
+        const old = parse3_2(other), now = clean(old) ? undefined : parse0_4(other), next = clean(old) || clean(now) ? undefined : parse0_5(other);
+        const read = clean(now) ? now! : clean(next) ? next! : old;
         callees.models.push(read.value as AstNode);
         if (read.lexerErrors.length || read.parserErrors.length)
             callees.complete = false;
@@ -351,7 +350,8 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
         return result;
     edits.sort((x, y) => x.start - y.start);
     const text = piece(source, 0, source.length, edits), back = mapBack(edits);
-    // 3.2 passed through a state with nothing to look at; 0.4 rests there. exit; keeps the 3.2 meaning (RST-S01).
+    // 3.2 passed through a state with nothing to look at; 0.4 rests there. exit; keeps the 3.2 meaning (RST-S01). The text
+    // is 0.4 (it may hold views), so the kept 0.4 grammar reads it.
     const parsed = parse0_4(text), insertions: Edit[] = [];
     for (const s of AstUtils.streamAllContents(parsed.value as AstNode).filter(a.isStateStep))
         if (hasNothingToLookAt(s)) {

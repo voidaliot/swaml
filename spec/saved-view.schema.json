@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://swa.ml/schema/swaml-saved-view/1",
+  "title": "swa.ml saved view, schema version 1",
+  "description": "One saved view of the editor's diagram side file (introduced with swa.ml 0.5, ADR 0030). A diagram side file (<root>/.vscode/swaml/diagrams/<source path>.json, version 13) lists its saved views in the array member views; the presentation of a saved view stays under the anchor @view:<package>::<name>. A saved view is a tool format, not part of the language: it names existing elements for a picture and changes nothing that runs, validates or simulates. The schema has a version of its own, independent of the language edition and of the side-file version; a tool keeps an entry whose schema it does not know as it is. Names and paths are decoded (a quoted name is written without its quotes; a name never contains '.', ':', '[' or ']'), and a path is resolved in the scope of the package, its imports included, as a path in that package's source is. swaml migrate writes one saved view for each view of a 0.4 source (docs/MIGRATION_0_5.md).",
+  "type": "object",
+  "required": ["schema", "package", "name", "kind"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": { "const": "swaml-saved-view/1", "description": "The schema identity and version." },
+    "package": { "type": "string", "minLength": 1, "description": "The decoded qualified name of the package whose scope resolves the view's paths, for example Door::Control." },
+    "name": { "type": "string", "minLength": 1, "description": "The decoded name of the view, unique among the saved views of its package." },
+    "kind": { "enum": ["General", "Interconnect", "Case", "Sequence", "Grid", "Flow", "Timing"], "description": "The diagram kind the view opens as." },
+    "of": { "type": "string", "minLength": 1, "description": "The one subject of the view: a decoded path in the package's scope, or the name of a package." },
+    "include": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The selections of the view, in order. The view shows the union of what they select, in first-selection order.",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "description": "A decoded path in the package's scope, or the name of a package." },
+          "recursive": { "type": "boolean", "description": "Also selects every element under the path." },
+          "where": { "type": "string", "description": "A filter every selected element must meet: comparisons of name, kind or path with == or != and a double-quoted string (escapes \\\" \\\\ \\n \\r \\t), combined with not, and, or (loosest) and parentheses." }
+        }
+      }
+    },
+    "documentation": { "type": "string", "description": "The documentation text of the view, without comment markers." }
+  },
+  "oneOf": [
+    { "required": ["of"], "not": { "required": ["include"] } },
+    { "required": ["include"], "not": { "required": ["of"] } }
+  ]
+}

@@ -33,7 +33,6 @@ const groups=[
  ['requirements','Requirements and package intent links',['Requirement','Satisfaction','Verification'],['requirement','satisfy','verify','by'],'16-requirements-and-views','Traceability::Delivery','requirement'],
  ['cases','Use cases, tests and associations',['Scenario','CaseKind','Association'],['use','case','test','associate','of'],'28-use-cases','Cash Machine::Withdraw cash','case'],
  ['scripts','Executable case scripts',['EndpointPath','Expect'],['expect','from','within'],'29-executable-cases','AtmTests::Bank refusal','script'],
- ['views','Seven library view definitions',['ViewDef','View','ViewSelection','FilterExpression','FilterOr','FilterAnd','FilterPrimary','FilterBinary','FilterNot','FilterComparison'],['view','include','recursive','where','name','kind','path'],'16-requirements-and-views','Traceability::Demo','view'],
  ['timing','Declared and observed timing',[],[],'17-function-timing','Timing::Demo.sample','timing'],
  ['documentation','Owned documentation and lexical notes',['Documentation','DOC_COMMENT'],[],'16-requirements-and-views','Traceability::Delivery','note'],
  ['expressions','Typed expressions and operators',['Expression','OrExpression','AndExpression','EqualityExpression','RelationalExpression','AdditiveExpression','MultiplicativeExpression','UnaryExpression','PrimaryExpression','BinaryExpression','ConditionalExpression','ReferenceExpression','Selector','ValuePath','Literal','Numeric'],['and','not','true','false'],'05-values-and-flow','Values::Demo','expression'],
@@ -107,7 +106,7 @@ const kernelOverride={ConditionalExpression:["ControlFunctions::'if'"]};
 const ruleGroup=new Map(),keyGroup=new Map();for(const g of groups){for(const r of g[2])ruleGroup.set(r,g);for(const k of g[3])keyGroup.set(k,g);}
 for(const p of productions)if(!ruleGroup.has(p.name))throw Error('Uncovered production '+p.name);
 for(const k of keywords)if(!keyGroup.has(k))throw Error('Uncovered keyword '+k);
-const chapter=g=>['package','values','components','multiplicity','attributes','expressions','lexical','documentation'].includes(g[0])?'01-structure-and-types': ['ports','connection','forwarding'].includes(g[0])?'02-communication':['deployment','requirements','cases','scripts','views'].includes(g[0])?'04-systems-and-conformance':'03-behavior';
+const chapter=g=>['package','values','components','multiplicity','attributes','expressions','lexical','documentation'].includes(g[0])?'01-structure-and-types': ['ports','connection','forwarding'].includes(g[0])?'02-communication':['deployment','requirements','cases','scripts'].includes(g[0])?'04-systems-and-conformance':'03-behavior';
 // Editor help (spec/keyword-help.json): a reader sentence, an optional plain place and a validated example per keyword.
 // meaning, example (the grammar fragment) and productions keep the text of the published 3.2 keyword reference.
 const help=JSON.parse(readFileSync("spec/keyword-help.json","utf8")).entries;
