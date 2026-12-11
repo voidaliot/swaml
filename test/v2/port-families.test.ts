@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatDocument } from '../../src/language/formatter.js';
+import { semanticIndex } from '../../src/language/path-services.js';
 import { checkBinding } from '../../src/language/binding.js';
 import { projectModel } from '../../src/language/projection.js';
 import { connectionPairs, portSize } from '../../src/language/semantic.js';
@@ -243,4 +244,22 @@ test('PRT-T01 (approver ruling P9) a binding names element routes as name[i] und
     const result = checkBinding({ schema: 'swaml-binding/1', deployment: 'Test::Plan', crossCoreLatencyNs: [{ connection: 'Demo.link[1]', maxNs: 1 }, { connection: 'Demo.@connect1', maxNs: 1 }, { connection: 'Demo.link', maxNs: 1 }] }, [r.model]);
     assert.deepEqual(result.resolved.connections, ['Demo.link[0]', 'Demo.link[1]', 'Demo.@connect1']);
     assert.deepEqual(result.findings.filter(x => x.severity === 'error').map(x => `${x.identity}: ${x.reason}`), ['Demo.link: no connection route of Test::Plan has this identity']);
+});
+
+test('PRT-S06 PRT-S07 references and rename follow a port family through element paths, a read index and a bound index', async () => {
+    const source = model(HUB.replace('operation take(k: uint, f: int) { last[k] = f; seen = lower[k].level; send lower[k].ack(f * 100); }', 'operation take(k: uint, f: int) { last[k] = f; seen = lower[k].level; var j: uint = k; send lower[j].ack(f * 100); }'));
+    const r = await valid(source);
+    const refs = semanticIndex([r.model]);
+    const text = (x: { range: { start: { line: number; character: number }; end: { line: number; character: number } } }) => source.slice(r.doc.textDocument.offsetAt(x.range.start), r.doc.textDocument.offsetAt(x.range.end));
+    const of = (name: string, declaration: boolean) => refs.filter(x => x.symbol.name === name && x.declaration === declaration);
+    // The port family: its declaration, the read, the send, the trigger and the connection end.
+    assert.deepEqual(of('lower', false).map(text), ['lower', 'lower', 'lower', 'lower']);
+    // j, read by the send's index; k, the index the trigger binds and passes on.
+    assert.deepEqual(of('j', false).map(text), ['j']);
+    const bound = refs.filter(x => x.symbol.property === 'endpointIndex');
+    assert.deepEqual(bound.map(x => [text(x), x.declaration]), [['k', true], ['k', false]]);
+    const services = r.Swaml.lsp.RenameProvider!, offset = source.indexOf('lower[k].frame') + 'lower['.length;
+    const edit = await services.rename(r.doc, { textDocument: { uri: r.doc.uri.toString() }, position: r.doc.textDocument.positionAt(offset), newName: 'which' });
+    const changes = Object.values(edit?.changes ?? {}).flat().concat((edit?.documentChanges ?? []).flatMap(c => 'edits' in c ? c.edits as never[] : []));
+    assert.equal(changes.length, 2);
 });

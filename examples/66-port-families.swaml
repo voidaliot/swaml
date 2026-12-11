@@ -1,0 +1,50 @@
+package Radio {
+  /** Issue #84: a hub talks to every channel of a part family through one port family, drawn as one line. */
+  port def RadioChannelLink {
+    provides event frame(seq: uint, payload: int);
+    requires event ack(seq: uint);
+    provides attribute rssi: int = -90;
+  }
+  component def RadioChannelAdapter {
+    port lower: RadioChannelLink;
+    attribute seq: uint = 0;
+    attribute acked: uint = 0;
+    attribute level: int = -60;
+    operation transmit() {
+      seq = seq + 1;
+      level = level + 2;
+      send lower.rssi(level);
+      send lower.frame(seq, level);
+    }
+    operation confirmed(n: uint) {
+      acked = n;
+    }
+    schedule {
+      on every 10ms transmit();
+      on receive lower.ack(n) confirmed(n);
+    }
+  }
+  component def RadioHub {
+    // One port per channel: lower[0] and lower[1], each with its own queue, sample and peer.
+    reversed port lower: RadioChannelLink[2];
+    attribute frames: uint[2] = [0, 0];
+    attribute strongest: int = -90;
+    operation take(channel: uint, seq: uint, payload: int) {
+      frames[channel] = frames[channel] + 1;
+      if (lower[channel].rssi > strongest) {
+        strongest = lower[channel].rssi;
+      }
+      send lower[channel].ack(seq);
+    }
+    schedule {
+      // k is the index of the element the frame came through.
+      on receive lower[k].frame(seq, payload) take(k, seq, payload);
+    }
+  }
+  component Station {
+    component channels: RadioChannelAdapter[2];
+    component hub: RadioHub;
+    // One line for two connections: channels[0].lower to hub.lower[0] and channels[1].lower to hub.lower[1].
+    connect radio (channels.lower, hub.lower);
+  }
+}

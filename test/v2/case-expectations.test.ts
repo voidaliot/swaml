@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatDocument } from '../../src/language/formatter.js';
+import { semanticIndex } from '../../src/language/path-services.js';
 import { expectation } from '../../src/language/semantic.js';
 import * as a from '../../src/language/generated/ast.js';
 import { runCase } from '../../src/simulation/simulator.js';
@@ -221,4 +222,13 @@ test('EXP-R02 a call followed by expect ... from the called operation is met by 
     // A second call starts after it: the first call's message no longer meets an expectation.
     const second = await play('m.kickOff(5); m.kickOff(6); expect m.kickOut.go(5) from kickOff to m;');
     assert.equal(second.result.message, 'Expectation not met: expect m.kickOut.go(5) from kickOff to m: the nearest was m.kickOut.go(5) to m.kickIn, sent at 0ns before the script\'s last send, call, wait or receive started');
+});
+
+test('EXP-S01 references follow the sender, the receiver and the from operation of an expectation', async () => {
+    const source = shop('send customer.panel.request(5); expect m.controller.cash.pay(10) from withdraw to m.dispenser.cash within 1ms;');
+    const r = await valid(source);
+    const refs = semanticIndex([r.model]).filter(x => !x.declaration);
+    const at = (name: string) => refs.filter(x => x.symbol.name === name).map(x => r.doc.textDocument.offsetAt(x.range.start)).filter(o => o > source.indexOf('expect m.'));
+    for (const name of ['controller', 'cash', 'pay', 'withdraw', 'dispenser'])
+        assert.ok(at(name).length >= 1, name);
 });

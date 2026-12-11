@@ -3,7 +3,7 @@ import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesPro
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { viewCandidates, selectView } from './presentation.js';
-import { additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
+import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
 import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
@@ -40,12 +40,30 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         return symbol;
     };
     const symbol = (n: AstNode | undefined, p = 'name', i?: number) => n && byNode.get(n)?.find(s => s.property === p && s.index === i);
+    /** The name token of a port element index p[k] inside an endpoint or call path, the first one. */
+    const indexLeaf = (n: AstNode, p: string, name: string): LeafCstNode | undefined => {
+        const leaves = property(n, p) ? CstUtils.flattenCst(property(n, p)!).filter(l => !l.hidden).toArray() : [];
+        return leaves.find((l, i) => decoded(l) === name && leaves[i - 1]?.text === '[');
+    };
+    /** Declares the element index an input binds (PRT-S07) as a symbol of its own, property endpointIndex. */
+    function indexSymbol(n: Node, name: string): void {
+        const leaf = indexLeaf(n, 'endpoint', name);
+        if (!leaf)
+            return;
+        const uri = AstUtils.getDocument(n).uri.toString(), symbol: SemanticSymbol = { key: `${uri}#${leaf.offset}`, node: n, name, property: 'endpointIndex', uri, range: leaf.range };
+        symbols.push(symbol);
+        byNode.set(n, [...(byNode.get(n) ?? []), symbol]);
+        refs.push({ symbol, uri, range: leaf.range, declaration: true });
+    }
     for (const model of models)
         for (const n of nodes(model)) {
             if (n.name && !a.isPolicySetting(n) && !a.isFieldValue(n))
                 make(n, 'name', n.name, undefined, n.type);
             if (a.isEnumType(n))
                 n.literals.forEach((v, i) => make(n, 'literals', v, i));
+            // 0.5 (PRT-S07): on receive p[k].m(…) declares k, the element index, inside its endpoint.
+            if ((a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isEventLine(n)) && n.endpoint && indexBinding(n.endpoint) !== undefined)
+                indexSymbol(n, indexBinding(n.endpoint)!);
             if (a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isEventLine(n))
                 n.bindings.forEach((v, i) => { const c = container(n), script = owner(n, a.isScenario), scripted = script && n.endpoint ? caseTarget(script, n.endpoint) : undefined, ep = scripted?.kind === 'port' ? scripted : c && n.endpoint && memberEndpoint(c, n.endpoint); make(n, 'bindings', v, i, ep ? ep.member.kind === 'attribute' ? ep.member.type : ep.member.parameters[i]?.type : undefined); });
         }
@@ -85,6 +103,8 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
             }
             if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.bindings.includes(name))
                 return symbol(p, 'bindings', p.bindings.indexOf(name));
+            if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.endpoint && indexBinding(p.endpoint) === name)
+                return symbol(p, 'endpointIndex');
             if (a.isForEach(p) && isWithin(origin, p.body) && p.variable.name === name)
                 return symbol(p.variable);
             if (a.isFor(p) && !isWithin(origin, p.initializer) && p.initializer.name === name)
@@ -100,7 +120,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         return c && symbol(members(c).find(x => a.isAttribute(x) && x.name === name));
     };
     const childNode = (parent: Node, part: string): Node | undefined => {
-        const name = part.replace(/\[\d+\]$/, '');
+        const name = part.replace(/\[[^\]]*\]$/, '');
         if (a.isComponentDef(parent) || a.isComponentUsage(parent))
             return members(parent).find(m => (m as Node).name === name) as Node;
         if (isExecutable(parent))
@@ -122,7 +142,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         const parts = path.split('.');
         let current = start, pos = offset;
         for (let i = 0; i < parts.length; i++) {
-            const part = parts[i], name = part.replace(/\[\d+\]$/, '');
+            const part = parts[i], name = part.replace(/\[[^\]]*\]$/, '');
             if (!current) {
                 const decl = resolve(n, name, models);
                 current = decl as Node | undefined;
@@ -145,6 +165,10 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 current = childNode(current, part);
                 if (current)
                     add(n, cst, symbol(current), pos, name.length, path);
+                // 0.5 (PRT-S06): a name index of a port element in an output reads a visible value; an input's declares a binding.
+                const index = segment(part).index;
+                if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
+                    add(n, cst, valueSymbol(n, index), pos + name.length + 1, index.length, path);
             }
             pos += part.length + 1;
         }
@@ -156,9 +180,12 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         for (let i = 0; cst && current && i < parts.length; i++) {
             if (i)
                 current = childNode(current, parts[i]);
-            // A part family segment such as twins[0] names the part; its literal index is not part of the name (WP1-S06).
+            // A part family segment such as twins[0] names the part; its index is not part of the name (WP1-S06, PRT-S10).
             if (current)
-                add(n, cst, symbol(current), pos, parts[i].replace(/\[\d+\]$/, '').length, path);
+                add(n, cst, symbol(current), pos, parts[i].replace(/\[[^\]]*\]$/, '').length, path);
+            const index = segment(parts[i]).index;
+            if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
+                add(n, cst, valueSymbol(n, index), pos + parts[i].length - index.length - 1, index.length, path);
             pos += parts[i].length + 1;
         }
     };
@@ -197,10 +224,10 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         const form = c && sampledReadForm(n, c);
         if (!form)
             return;
-        const port = n.path.split('.')[0], steps = fieldSteps(n, cst);
+        const port = n.path.split('.')[0], steps = fieldSteps(n, cst), at = form.element ? 1 : 0;
         add(n, cst, symbol(form.port), 0, port.length, n.path);
-        (steps[0] as { mark: (s: SemanticSymbol | undefined) => void }).mark(symbol(form.member));
-        fieldRefs(form.member.type, steps.slice(1));
+        (steps[at] as { mark?: (s: SemanticSymbol | undefined) => void }).mark?.(symbol(form.member));
+        fieldRefs(form.member.type, steps.slice(at + 1));
     };
     for (const model of models)
         for (const n of nodes(model)) {
@@ -229,6 +256,15 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 add(n, property(n, 'operation'), symbol(members(c).filter(isExecutable).find(x => x.name === n.operation)));
                 if (n.predecessor)
                     add(n, property(n, 'predecessor'), symbol(members(c).filter(isExecutable).find(x => x.name === n.predecessor)));
+            }
+            // 0.5 (EXP-S01): the sender and the receiver start at the case's subject; from names an operation of the sender.
+            if (a.isExpect(n) && script) {
+                if (n.sender)
+                    scriptRefs(n, 'sender', n.sender, script);
+                if (n.receiver)
+                    scriptRefs(n, 'receiver', n.receiver, script);
+                if (n.operation)
+                    add(n, property(n, 'operation'), symbol(expectation(n).expectation?.operation));
             }
             if (a.isCallExpression(n)) {
                 if (n.target.includes('.') && c)
