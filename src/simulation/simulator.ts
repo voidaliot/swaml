@@ -116,6 +116,10 @@ type Sent = {
     /** The instant of its offer: the window of an expectation is compared by instant (EXP-R02). */
     time: number;
     id: string;
+    /** The sending statement, part of the canonical order of messages of one instant (EXP-T01, approver ruling X4). */
+    origin?: string;
+    /** SCH-R03: the sender's happens-before context; a met expectation happens after the messages it was assigned. */
+    cause?: OrderCause;
     source: string;
     target: string;
     member: string;
@@ -123,6 +127,20 @@ type Sent = {
     args: Value[];
     /** The operations that were running in the sending activation: its own and those it was calling. */
     senders: string[];
+};
+/**
+ * 0.5 (EXP-R02, approver ruling X4): the expectations met by messages of one instant, in the order they were met, each
+ * with the messages of that instant it matches, and an assignment of a different message to each. The assignment grows
+ * by one augmenting path per expectation, so an expectation is met when one exists with it, whatever the order of the
+ * offers; more offers never take one away, so a met expectation stays met. When the instant ends, the observations name
+ * the canonical assignment (finishGroup).
+ */
+type ExpectGroup = {
+    time: number;
+    members: { matches: (x: Sent) => boolean; candidates: Sent[]; observation?: TraceEvent }[];
+    assigned: Sent[];
+    /** The member each assigned message is assigned to, by message id. */
+    owner: Map<string, number>;
 };
 type Yield = {
     kind: 'step';
@@ -153,7 +171,8 @@ type Yield = {
     /** 0.5: an expect waits for a matching offer until the end of the instant start + D, D 0 without within (EXP-R03). */
     kind: 'expect';
     timeout: number;
-    matches: (sent: Sent) => boolean;
+    /** Whether a new offer lets the expectation be met (EXP-R02, approver ruling X4); a true answer has joined it to its instant. */
+    meet: (sent: Sent) => Sent | undefined;
     durationNs?: number;
 };
 /**
@@ -697,12 +716,15 @@ class Interpreter {
      * 0.5 (EXP-R02, approver rulings): the window of an expectation is compared by instant, never by the order of
      * equal-time work. matchTime is the instant of the message the previous expectation matched, actionTime the instant
      * the script's most recent send, call, wait or receive started, and handlerTimes the start of each receive handler
-     * the script is in; all 0 before the first. matched holds the messages an expectation has met, never met again.
+     * the script is in; all 0 before the first. group holds the expectations met by messages of the instant matchTime
+     * and an assignment of distinct messages of that instant to them (approver ruling X4).
      */
     private matchTime = 0;
     private actionTime = 0;
     private handlerTimes: number[] = [];
-    private matched = new Set<string>();
+    private group?: ExpectGroup;
+    /** 0.5: the resolution of each expect statement, made once per run (review round 3). */
+    private resolvedExpects = new Map<a.Expect, Expectation | undefined>();
     /** Marks the start of a send, call, wait or receive of the case script (EXP-R02). */
     private scriptAction(f: Frame): void {
         if (f.script && this.expects)
@@ -984,6 +1006,8 @@ class Interpreter {
             else
                 throw e;
         }
+        // The expectations met in the last instant name their canonical messages before the run returns (EXP-T01).
+        this.finishGroup();
         return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments, ...(this.happens.found.length ? { orderDependences: this.happens.found } : {}), ...(this.happens.omitted ? { orderDependencesOmitted: this.happens.omitted } : {}) };
     }
     /** Applies the one deployment of a top-level occurrence, if it has one, to that occurrence's tree. */
@@ -2265,7 +2289,7 @@ class Interpreter {
         if (level)
             level.group = group;
         s.blocks.forEach((b, index) => {
-            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}) };
+            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}), ...(f.stack ? { stack: [...f.stack] } : {}) };
             // A part starts with a copy of every local around the parallel (PAR-R01); writes of a parallel forked by a look
             // count as writes of that look (SIF-R08).
             p.iterator = this.partFlow(b, p, new Map([...local].map(([n, c]) => [n, { ...c, value: copy(c.value) }])));
@@ -2812,21 +2836,31 @@ class Interpreter {
     private sendersOf(f: Frame): { senders?: string[] } {
         return this.expects ? { senders: [...new Set([f.op, ...f.stack ?? []].filter(x => !!x).map(x => x.name))] } : {};
     }
-    /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it matches (EXP-R01, EXP-R03). */
+    /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it now can be (EXP-R01 to EXP-R03). */
     private sentOffer(m: Message): void {
-        const sent: Sent = { time: this.time, id: m.id, source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
+        const sent: Sent = { time: this.time, id: m.id, ...(m.origin ? { origin: m.origin } : {}), ...(m.cause ? { cause: m.cause } : {}), source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
         this.sent.push(sent);
+        if (this.group?.time === sent.time)
+            for (const member of this.group.members)
+                if (member.matches(sent))
+                    member.candidates.push(sent);
         for (const f of this.frames)
-            if (f.suspended && f.waiting?.kind === 'expect' && f.waiting.matches(sent))
-                this.resume(f, { sent });
+            if (f.suspended && f.waiting?.kind === 'expect') {
+                const met = f.waiting.meet(sent);
+                if (met)
+                    this.resume(f, { sent: met });
+            }
     }
     /**
      * 0.5: an expect statement of a case script (EXP-R01 to EXP-R04). The expected values and the deadline are evaluated
-     * when it starts; the first matching offer after the window start meets it, at once or, with within, when it is
-     * offered before the deadline. Otherwise the case fails with reason Expectation.
+     * when it starts. It is met by a message of the earliest instant of its window in which it and the expectations met
+     * before it in that instant can each have a different matching message (approver ruling X4), at once or when an offer
+     * up to the end of the instant start + D makes that possible. Otherwise the case fails with reason Expectation.
      */
     private *expect(s: a.Expect, f: Frame, local: Environment): Iterator {
-        const resolved = expectation(s).expectation;
+        if (!this.resolvedExpects.has(s))
+            this.resolvedExpects.set(s, expectation(s).expectation);
+        const resolved = this.resolvedExpects.get(s);
         if (!resolved)
             throw new RuntimeFault('Type', `${s.$cstNode?.text ?? 'expect'} names no message of the subject`);
         // A call in the statement's own values or deadline is part of the expectation, not an action before it (EXP-R02).
@@ -2836,21 +2870,24 @@ class Interpreter {
         const deadline = s.deadlineValue ? durationValue(yield* this.evaluate(s.deadlineValue, f, local)) : s.deadline ? nanos(s.deadline) : undefined;
         this.actionTime = mark;
         f.at = s;
-        const from = this.expectFloor(), start = this.time;
-        const matches = (x: Sent) => this.inWindow(x, from) && this.expectMatches(resolved, values, x);
-        let met = this.sent.find(matches);
+        const from = this.expectFloor(), start = this.time, end = start + (deadline ?? 0);
+        const matches = (x: Sent) => x.time >= from && this.expectMatches(resolved, values, x);
+        let met = this.meetFrom(matches, from);
         // A plain expect settles at the end of its instant, with a deadline of zero; within D at the end of the instant
-        // start + D, inclusive (EXP-R03, approver ruling). With the window compared by instant (EXP-R02), the verdict
-        // never depends on the order of equal-time work.
+        // start + D, inclusive (EXP-R03, approver ruling). With the window compared by instant (EXP-R02) and the messages
+        // of an instant assigned, not taken in turn (X4), the verdict never depends on the order of equal-time work.
         if (!met) {
-            const reply = yield { kind: 'expect', timeout: deadline ?? 0, matches, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
-            met = reply?.sent && reply.sent.time <= start + (deadline ?? 0) ? reply.sent : undefined;
+            const reply = yield { kind: 'expect', timeout: deadline ?? 0, meet: (x: Sent) => x.time <= end ? this.meetOffer(matches, x) : undefined, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
+            met = reply?.sent;
         }
         f.at = s;
         if (met) {
-            this.matchTime = met.time;
-            this.matched.add(met.id);
+            // SCH-R03: the script goes on after the messages assigned in this instant were offered.
+            this.happens.instant(this.time);
+            for (const x of this.group!.assigned)
+                this.happens.join(f.id, x.cause);
             this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'met', message: met.id, offeredNs: met.time, sourcePort: met.source, targetPort: met.target, member: met.member });
+            this.group!.members.at(-1)!.observation = this.trace.at(-1);
             return voidValue();
         }
         const near = this.nearest(resolved, values, from);
@@ -2860,8 +2897,138 @@ class Interpreter {
     }
     /** 0.5: the first instant whose messages may meet an expectation (EXP-R02). */
     private expectFloor(): number { return Math.max(this.matchTime, this.actionTime, this.handlerTimes.at(-1) ?? 0); }
-    /** 0.5: whether a message is in an expectation's window: sent in its first instant or later, and not met before (EXP-R02). */
-    private inWindow(x: Sent, from: number): boolean { return x.time >= from && !this.matched.has(x.id); }
+    /** The index of the first kept offer of the instant from or later: offers are kept in time order. */
+    private sentFrom(from: number): number {
+        let lo = 0, hi = this.sent.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (this.sent[mid].time < from)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+    /** The kept offers of one instant. */
+    private sentAt(time: number): Sent[] {
+        const out: Sent[] = [];
+        for (let i = this.sentFrom(time); i < this.sent.length && this.sent[i].time === time; i++)
+            out.push(this.sent[i]);
+        return out;
+    }
+    /** An expectation starts: the earliest instant of its window that can meet it (EXP-R02, approver ruling X4). */
+    private meetFrom(matches: (x: Sent) => boolean, from: number): Sent | undefined {
+        for (let i = this.sentFrom(from); i < this.sent.length;) {
+            const time = this.sent[i].time, of: Sent[] = [];
+            for (; i < this.sent.length && this.sent[i].time === time; i++)
+                of.push(this.sent[i]);
+            const candidates = of.filter(matches);
+            const met = candidates.length ? this.joinInstant(time, matches, candidates) : undefined;
+            if (met)
+                return met;
+        }
+        return undefined;
+    }
+    /** An offer while an expectation waits: it may meet it, or free a message for it in the instant of the group. */
+    private meetOffer(matches: (x: Sent) => boolean, x: Sent): Sent | undefined {
+        if (this.group?.time === x.time) {
+            if (!matches(x) && !this.group.members.some(m => m.matches(x)))
+                return undefined;
+            return this.joinInstant(x.time, matches, this.sentAt(x.time).filter(matches));
+        }
+        return matches(x) ? this.joinInstant(x.time, matches, [x]) : undefined;
+    }
+    /**
+     * An expectation is met by a message of the instant time when it and the expectations met before it in that instant
+     * can each have a different matching message of that instant: an augmenting path from it (approver ruling X4).
+     */
+    private joinInstant(time: number, matches: (x: Sent) => boolean, candidates: Sent[]): Sent | undefined {
+        if (!candidates.length)
+            return undefined;
+        if (this.group?.time !== time) {
+            this.finishGroup();
+            this.group = { time, members: [{ matches, candidates }], assigned: [candidates[0]], owner: new Map([[candidates[0].id, 0]]) };
+            this.matchTime = time;
+            return candidates[0];
+        }
+        const g = this.group, i = g.members.length;
+        g.members.push({ matches, candidates });
+        if (this.augment(g, i, new Set(), 0))
+            return g.assigned[i];
+        g.members.pop();
+        return undefined;
+    }
+    /** Kuhn's augmenting path from member i; members below fixed keep their messages. A free message is taken first. */
+    private augment(g: ExpectGroup, i: number, seen: Set<string>, fixed: number): boolean {
+        for (const x of g.members[i].candidates)
+            if (!seen.has(x.id) && !g.owner.has(x.id)) {
+                seen.add(x.id);
+                g.assigned[i] = x;
+                g.owner.set(x.id, i);
+                return true;
+            }
+        for (const x of g.members[i].candidates) {
+            if (seen.has(x.id))
+                continue;
+            seen.add(x.id);
+            const j = g.owner.get(x.id);
+            if (j === undefined || (j >= fixed && this.augment(g, j, seen, fixed))) {
+                g.assigned[i] = x;
+                g.owner.set(x.id, i);
+                return true;
+            }
+        }
+        return false;
+    }
+    /** The canonical order of the messages of one instant: target port, values, sending operations, sending statement. */
+    private static messageKey(x: Sent): string {
+        return [x.target, JSON.stringify(x.args.map(plain)), x.senders.join(','), x.origin ?? ''].join('\u0000');
+    }
+    /**
+     * When an instant's group is complete, its observations name the canonical assignment (EXP-T01, approver ruling X4):
+     * in the order they were met, each expectation takes the first message in key order that still leaves an assignment
+     * for those after it. It is the least assignment in that order, so it does not depend on the order of the offers.
+     */
+    private finishGroup(): void {
+        const g = this.group;
+        if (!g)
+            return;
+        // The messages of the instant are put in key order once; each member's candidates follow that order.
+        const keyed = this.sentAt(g.time).map(x => ({ x, key: Interpreter.messageKey(x) })).sort((p, q) => p.key < q.key ? -1 : p.key > q.key ? 1 : 0).map(p => p.x);
+        for (const member of g.members) {
+            const ids = new Set(member.candidates.map(x => x.id));
+            member.candidates = keyed.filter(x => ids.has(x.id));
+        }
+        for (let i = 0; i < g.members.length; i++) {
+            for (const x of g.members[i].candidates) {
+                const j = g.owner.get(x.id);
+                if (j === i)
+                    break;
+                if (j !== undefined && j < i)
+                    continue;
+                const previous = g.assigned[i];
+                g.owner.delete(previous.id);
+                g.owner.set(x.id, i);
+                g.assigned[i] = x;
+                // The member that held x finds another message among those after i, or i keeps what it had.
+                if (j === undefined || this.augment(g, j, new Set([x.id]), i + 1))
+                    break;
+                g.owner.set(x.id, j);
+                g.owner.set(previous.id, i);
+                g.assigned[i] = previous;
+            }
+        }
+        g.members.forEach((member, i) => {
+            const x = g.assigned[i];
+            if (member.observation)
+                Object.assign(member.observation, { message: x.id, offeredNs: x.time, sourcePort: x.source, targetPort: x.target, member: x.member });
+        });
+    }
+    /**
+     * 0.5: whether a message is assigned to an expectation met in its instant. An expectation that missed with a matching
+     * message of that instant finds every such message assigned: one that is not would have met it (EXP-R04).
+     */
+    private assignedInGroup(x: Sent): boolean { return this.group?.time === x.time && this.group.owner.has(x.id); }
     /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
     private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
         return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
@@ -2886,7 +3053,7 @@ class Interpreter {
      * window with other values, any other.
      */
     private nearest(e: Expectation, values: Value[], from: number): Sent | undefined {
-        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => this.inWindow(x, from);
+        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.time >= from && !this.assignedInGroup(x);
         const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
         return same.filter(x => inWindow(x) && this.sameValues(e, values, x)).at(-1) ?? same.filter(x => !inWindow(x) && full(x)).at(-1) ?? same.filter(inWindow).at(-1) ?? same.at(-1);
     }
@@ -2894,7 +3061,7 @@ class Interpreter {
         const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
         const handler = this.handlerTimes.at(-1) ?? 0;
         const early = handler >= this.actionTime && handler >= this.matchTime && handler > 0 ? 'in an instant before the receive handler started' : this.matchTime > this.actionTime ? 'in an instant before the message the previous expectation matched' : 'in an instant before the script\'s last send, call, wait or receive started';
-        const why = this.matched.has(x.id) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
+        const why = this.assignedInGroup(x) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
         return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {

@@ -367,3 +367,131 @@ test('EXP-R02 (approver ruling) inside a receive handler of the script the windo
     // After the handler the window starts at the receive statement, so what was sent while it waited counts.
     assert.equal((await run('on receive act.bell.note() { } expect s.src.out.tick(2) to s.sink;')).result, 'pass');
 });
+
+// Approver ruling X4 (review round 3 F1): the messages of one instant are assigned to the expectations met in it, not
+// taken in offer order. op1 sends o.a(1) and op2 sends o.a(2), both at 10 ms, released by t1 and t2.
+const pair = (script: string, decl = 'component t1: Trig; component t2: Trig;', hi?: string[]) => `package P {${hi ? '\n  import Swaml::Platform;\n  import Swaml::Os;' : ''}
+  port def A { provides event a(n: int); }
+  port def K { provides event go(); }
+  component def Trig { port out: K; operation t() { send out.go(); } schedule { on every 10ms t(); } }
+  component def X { port o: A; reversed port k1: K; reversed port k2: K;
+    operation op1() { send o.a(1); } operation op2() { send o.a(2); }
+    schedule { on receive k1.go() op1(); on receive k2.go() op2(); } }
+  component def Sink { reversed port i: A; attribute n: uint = 0; operation t() { n = n + 1; } schedule { on receive i.a(v) t(); } }
+  component def S { ${decl} component x: X; component sink: Sink;
+    connect (t1.out, x.k1); connect (t2.out, x.k2); connect (x.o, sink.i); }
+  component s: S;
+  ${hi ? `component def Ecu specializes Node {
+    component hi: Task { redefines const attribute kind: TaskKind = TaskKind.extended; redefines const attribute priority: uint = 10; }
+    component lo: Task { redefines const attribute kind: TaskKind = TaskKind.extended; redefines const attribute priority: uint = 1; } }
+  component ecu: Ecu;
+  deployment D of s on ecu { ${['t1', 't2', 'x.op1', 'x.op2'].map(x => `deploy ${x} on ${hi.includes(x) ? 'hi' : 'lo'};`).join(' ')} deploy sink on lo; }` : ''}
+  use case C of s { ${script} }
+}`;
+/** The verdict and the expect observations, each named message replaced by its content: sending statement and target. */
+const assigned = async (source: string) => {
+    const r = await valid(source);
+    const result = runCase([r.model], 'P::C', { untilNs: 30_000_000 });
+    const trace = result.run?.trace ?? [];
+    const content = (id: unknown) => { const o = trace.find(t => t.kind === 'offer' && t.message === id); return o ? `${String(o.source)} ${String(o.targetPort)}` : String(id); };
+    return [`${result.result} ${result.message ?? ''}`.trim(), ...trace.filter(t => t.kind === 'expect').map(t => `${String(t.result)} ${content(t.message)} ${String(t.offeredNs)}`)];
+};
+const orders = (script: string) => [pair(script), pair(script, 'component t2: Trig; component t1: Trig;'), pair(script, undefined, ['t1', 'x.op1']), pair(script, undefined, ['t2', 'x.op2'])];
+
+test('EXP-R02 EXP-T01 (approver ruling X4) one verdict and the same expect observations, by content, in both declaration orders and both placements', async () => {
+    for (const script of ['wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a(2) to s.sink;', 'wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a from op2 to s.sink;', 'expect s.x.o.a to s.sink within 10ms; expect s.x.o.a from op2 to s.sink;', 'wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a to s.sink;']) {
+        const all = await Promise.all(orders(script).map(assigned));
+        for (const each of all.slice(1))
+            assert.deepEqual(each, all[0], script);
+        assert.equal(all[0][0], 'pass', script);
+    }
+    // The canonical assignment: in the order they were met, each takes the first message by target, values, operations
+    // and sending statement that leaves one for the rest.
+    assert.deepEqual(await assigned(pair('wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a to s.sink;', 'component t2: Trig; component t1: Trig;')), ['pass', 'met P::X.op1/0 s.sink.i 10000000', 'met P::X.op2/0 s.sink.i 10000000']);
+    assert.deepEqual(await assigned(pair('wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a(1) to s.sink;')), ['pass', 'met P::X.op2/0 s.sink.i 10000000', 'met P::X.op1/0 s.sink.i 10000000']);
+});
+test('EXP-R02 (approver ruling X4) expect a; expect a(1); passes with a(1) and a(2) in one instant; a met expectation stays met', async () => {
+    for (const source of orders('wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a(1) to s.sink;'))
+        assert.equal((await assigned(source))[0], 'pass');
+    // The first is met once a message exists for it; a third that finds no message left fails by itself.
+    for (const source of orders('wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a(1) to s.sink; expect s.x.o.a to s.sink;')) {
+        const [verdict, first, second, third] = await assigned(source);
+        assert.match(verdict, /^fail Expectation not met: expect s\.x\.o\.a to s\.sink: the nearest was s\.x\.o\.a\(\d\) to s\.sink\.i, sent at 10000000ns and met an earlier expectation$/u);
+        assert.deepEqual([first, second, third.split(' ')[0]], ['met P::X.op2/0 s.sink.i 10000000', 'met P::X.op1/0 s.sink.i 10000000', 'missed']);
+    }
+});
+test('EXP-R02 (approver ruling X4) two expectations and one matching message in the instant: the second fails, or waits with within', async () => {
+    const fails = await assigned(pair('wait 10ms; expect s.x.o.a(1) to s.sink; expect s.x.o.a(1) to s.sink;'));
+    assert.equal(fails[0], 'fail Expectation not met: expect s.x.o.a(1) to s.sink: the nearest was s.x.o.a(1) to s.sink.i, sent at 10000000ns and met an earlier expectation');
+    assert.deepEqual(await assigned(pair('wait 10ms; expect s.x.o.a(1) to s.sink; expect s.x.o.a(1) to s.sink within 10ms;')), ['pass', 'met P::X.op1/0 s.sink.i 10000000', 'met P::X.op1/0 s.sink.i 20000000']);
+});
+test('EXP-R02 (approver ruling X4) the assignment stays fast with thousands of messages in one instant', async () => {
+    const source = `package Q {
+  port def A { provides attribute a: int = 0; }
+  component def X { port o: A; operation burst() { for (var i: int = 0; i < 2000; i = i + 1) { send o.a(i); } } schedule { on every 10ms burst(); } }
+  component def Sink { reversed port i: A; attribute last: int = 0; operation look() { last = i.a; } schedule { on every 10ms look(); } }
+  component def S { component x: X; component sink: Sink; connect (x.o, sink.i); }
+  component s: S;
+  use case C of s {
+    wait 10ms;
+    for (var i: int = 0; i < 300; i = i + 1) { expect s.x.o.a to s.sink; }
+    for (var i: int = 0; i < 300; i = i + 1) { expect s.x.o.a(i) to s.sink; }
+    for (var i: int = 0; i < 300; i = i + 1) { expect s.x.o.a(1999 - i) to s.sink; }
+  }
+}`;
+    const r = await valid(source);
+    const started = performance.now();
+    const result = runCase([r.model], 'Q::C', { untilNs: 15_000_000, maxSteps: 10_000_000 });
+    const ms = performance.now() - started;
+    assert.equal(result.result, 'pass', result.message);
+    assert.equal((result.run?.trace ?? []).filter(t => t.kind === 'expect' && t.result === 'met').length, 900);
+    assert.ok(ms < 20_000, `${Math.round(ms)} ms`);
+});
+
+test('EXP-R01 (review round 3) a send in a part of a parallel of a called operation is sent while that operation and its caller run', async () => {
+    const source = (from: string) => `package P {
+  port def A { provides event a(n: int); }
+  component def X { port o: A; attribute k: int = 0;
+    operation helper() { parallel { send o.a(1); } { k = 1; } }
+    operation go() { helper(); }
+    schedule { on every 10ms go(); } }
+  component def Sink { reversed port i: A; attribute n: int = 0; operation t(v: int) { n = v; } schedule { on receive i.a(v) t(v); } }
+  component def S { component x: X; component sink: Sink; connect (x.o, sink.i); }
+  component s: S;
+  use case C of s { expect s.x.o.a(1) from ${from} to s.sink within 10ms; }
+}`;
+    for (const from of ['helper', 'go']) {
+        const r = await valid(source(from));
+        assert.equal(runCase([r.model], 'P::C', { untilNs: 30_000_000 }).result, 'pass', from);
+    }
+});
+test('EXP-D05 (review round 3) a subject beyond the reference limits is SW2013 only, and resolving an expectation stays linear in a port family', async () => {
+    // Each element is owned by the read with a name index (PRT-S08), so the only problem is the size.
+    const families = (n: number) => `${Array.from({ length: n }, (_, i) => `optional reversed port p${i}: B[10000];`).join(' ')} attribute seen: int = 0; operation look() { var k: int = 0; seen = ${Array.from({ length: n }, (_, i) => `p${i}[k].v`).join(' + ')}; } schedule { on every 10ms look(); }`;
+    const source = (extra: string) => `package P {
+  port def A { provides event a(); } port def B { provides attribute v: int = 0; }
+  component def X { port o: A; operation go() { send o.a(); } schedule { on every 10ms go(); } }
+  component def Sink { reversed port i: A; attribute n: int = 0; operation t() { n = n + 1; } schedule { on receive i.a() t(); } }
+  component def S { component x: X; component sink: Sink; connect (x.o, sink.i); ${extra} }
+  component s: S;
+  use case C of s { expect s.x.o.a() from go to s.sink within 10ms; }
+}`;
+    await valid(source(families(10)));
+    const over = await parse(source(families(11)));
+    assert.deepEqual((over.doc.diagnostics ?? []).filter(d => d.severity === 1).map(d => d.code), ['SW2013']);
+    // One sender reaching every element of a family of 2000, in a subject of 2000 more occurrences.
+    const wide = `package W {
+  port def A { provides event a(); }
+  component def X { port o: A; operation go() { send o.a(); } schedule { on every 10ms go(); } }
+  component def Sink { optional reversed port inp: A[2000]; attribute n: int = 0; operation t() { n = n + 1; } schedule { on receive inp[k].a() t(); } }
+  component def F { attribute z: int = 0; }
+  component def S { component x: X; component sink: Sink; component filler: F[2000]; connect (x.o, sink.inp); }
+  component s: S;
+  use case C of s { expect s.x.o.a() to s.sink within 10ms; }
+}`;
+    const r = await valid(wide);
+    const n = r.model.packages[0].elements.find(a.isScenario)!.statements[0] as a.Expect;
+    const started = performance.now();
+    assert.equal(expectation(n).expectation?.targets.length, 2000);
+    assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
+});

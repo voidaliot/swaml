@@ -2029,6 +2029,9 @@ export function expectation(n: a.Expect): { expectation?: Expectation; problems:
     const scenario = owner(n, a.isScenario), subject = scenario?.subject?.ref, problems: ExpectationProblem[] = [];
     if (!scenario || !subject || !n.sender || !n.receiver)
         return { problems };
+    // A subject beyond the reference limits is SW2013 and is not expanded, so nothing of it can be missing (review round 3).
+    if (occurrenceCount(subject) > OCCURRENCE_LIMIT)
+        return { problems };
     const from = expectedEnd(scenario, subject, n.sender, 'sender');
     if ('problem' in from)
         return { problems: [from.problem] };
@@ -2067,17 +2070,19 @@ export function expectation(n: a.Expect): { expectation?: Expectation; problems:
     // A forwarded boundary sends nothing itself: the run offers the message at the port it forwards (EXP-S02, review S1).
     if (source !== port.portPath)
         return { problems: [...problems, { kind: 'forwarded', member, at: port.portPath, leaf: source }] };
+    // The subject's occurrences by path, made once: a family end reaches as many ports as it has elements (review round 3).
+    const byPath = new Map(occurrences(subject).map(o => [o.path, o]));
     const reached = links.filter(l => l.ends.includes(source)).map(l => l.ends.find(e => e !== source) ?? source).filter(target => {
         const element = target.split('.').at(-1)!, occurrence = target.slice(0, target.length - element.length - 1);
-        const o = occurrences(subject).find(x => x.path === occurrence), tp = o && members(o.structure).filter(a.isPortUsage).find(x => x.name === segment(element).name);
+        const o = byPath.get(occurrence), tp = o && members(o.structure).filter(a.isPortUsage).find(x => x.name === segment(element).name);
         const m = tp && portMembers(tp).find(x => x.name === member.name && x.kind === member.kind);
         return !!m && direction(tp!, m) === (member.kind === 'operation' ? 'provides' : 'requires');
     });
     // A receiver takes the message at one of its ports, or at a port inside it that one of its boundary ports forwards
     // to (EXP-S03, review S7): the run offers it to the leaf port.
     const ownerOf = (target: string) => target.slice(0, target.lastIndexOf('.'));
-    const boundary = members(to.structure).filter(a.isPortUsage).flatMap(q => portElements(q).map(e => `${to.occurrence}.${e}`));
-    const targets = reached.filter(t => receiverPort ? t === receiverPort.portPath || leaf(receiverPort.portPath) === t : ownerOf(t) === to.occurrence || boundary.some(q => leaf(q) === t));
+    const boundary = new Set(members(to.structure).filter(a.isPortUsage).flatMap(q => portElements(q).map(e => leaf(`${to.occurrence}.${e}`))));
+    const targets = reached.filter(t => receiverPort ? t === receiverPort.portPath || leaf(receiverPort.portPath) === t : ownerOf(t) === to.occurrence || boundary.has(t));
     if (!targets.length)
         problems.push({ kind: 'route', from: port.portPath, to: receiverPort?.portPath ?? to.occurrence, member, port: port.port, reached });
     return {

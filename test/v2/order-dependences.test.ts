@@ -4,7 +4,8 @@
 // exit code, and an empty list proves nothing.
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from './helpers.js';
+import { run, valid } from './helpers.js';
+import { runCase } from '../../src/simulation/simulator.js';
 import { ORDER_DEPENDENCE_BOUND, type OrderDependence } from '../../src/simulation/order.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
 const brief = (d: OrderDependence[] | undefined) => (d ?? []).map(x => `${x.kind} ${x.place} @${x.timeNs / 1e6}ms: ${x.first.access} ${x.first.activation} / ${x.second.access} ${x.second.activation}`);
@@ -148,4 +149,28 @@ test('SCH-R03 PRT-S02 (review X2): a sample cell place is a concrete element of 
         const places = [...new Set((await run(source(read), 40000000)).orderDependences?.map(d => `${d.kind} ${d.place}`) ?? [])];
         assert.deepEqual(places, [`portAttribute Demo.c.level[${read}].value`], `read ${read}`);
     }
+});
+
+test('SCH-R03 (review round 3) a met expectation happens after the offer that met it, so the script\'s next send does not pair with the sender\'s', async () => {
+    const source = (script: string) => `package P {
+  port def A { provides event a(); }
+  port def C { provides event c(); }
+  component def X { port o: A; port o2: C; operation go() { send o2.c(); send o.a(); } schedule { on every 10ms go(); } }
+  component def Sink { reversed port i: A; reversed port k: C; attribute n: uint = 0; operation t() { n = n + 1; } operation u() { n = n + 2; }
+    schedule { on receive i.a() t(); on receive k.c() u(); } }
+  component def S { reversed port k: C; component x: X; component sink: Sink; connect (x.o, sink.i); connect (x.o2, sink.k); connect (k, sink.k); }
+  component def Act { port out: C; }
+  component s: S; component act: Act; connect (act.out, s.k);
+  use case U of s { ${script} }
+  associate act to U;
+}`;
+    const places = async (script: string) => {
+        const r = await valid(source(script));
+        const result = runCase([r.model], 'P::U', { untilNs: 15_000_000 });
+        assert.equal(result.result, 'pass');
+        return (result.run?.orderDependences ?? []).map(d => `${d.kind} ${d.place} ${d.first.source} / ${d.second.source}`);
+    };
+    assert.deepEqual(await places('wait 5ms; expect s.x.o.a() to s.sink within 10ms; send act.out.c();'), []);
+    // Without the expectation the script's send and go's are unordered.
+    assert.deepEqual(await places('wait 10ms; send act.out.c();'), ['queue s.sink.k.c P::X.go/0 / P::U/1']);
 });
