@@ -1,13 +1,13 @@
 import { access, constants, mkdir, readFile, readdir, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { migrateFile, schedulingNotesOf, validateMigrated, type FileMigration, type SourceEdition } from '../migrate/tools.js';
 import { parser3_2 } from '../migrate/edition-0-4.js';
 import { SIDE_FILE_ROOT_MARKERS, sideFilePath, sideFileWithViews } from '../migrate/side-file.js';
 import { withoutLanguageVersion } from './options.js';
 
-export const MIGRATE_USAGE = 'swaml migrate [--write] [--from 0.4|3.2] [--side-file-root directory] file.swaml|directory [more files or directories...]';
+export const MIGRATE_USAGE = 'swaml migrate [--write] [--allow-timer-ties] [--from 0.4|3.2] [--side-file-root directory] file.swaml|directory [more files or directories...]';
 /** Directories a directory walk never enters. */
 const SKIPPED = new Set(['node_modules', 'out', '.git']);
 
@@ -157,12 +157,13 @@ const EDITIONS: readonly SourceEdition[] = ['0.4', '3.2'];
  * file that cannot be read.
  */
 export async function migrateCommand(args: string[]): Promise<number> {
-    let paths: string[], write = false, from: SourceEdition | undefined, rootOption: string | undefined;
+    let paths: string[], write = false, allowTimerTies = false, from: SourceEdition | undefined, rootOption: string | undefined;
     try {
         const rest = withoutLanguageVersion(args);
         paths = [];
         for (let i = 0; i < rest.length; i++) {
             const a = rest[i];
+            if (a === '--allow-timer-ties') { allowTimerTies = true; continue; }
             if (a === '--write')
                 write = true;
             else if (a === '--from' || a.startsWith('--from=')) {
@@ -227,9 +228,10 @@ export async function migrateCommand(args: string[]): Promise<number> {
         }
     }
     // Each file is migrated with the others of the run, where a region's operation may find what it calls (review E-3).
+    const options = { allowTimerTies, peers: new Map() };
     for (const file of files)
-        results.set(file, await migrateFile(sources.get(file)!, files.filter(f => f !== file).map(f => sources.get(f)!), from));
-    const shown = (file: string) => relative(process.cwd(), file) || file;
+        results.set(file, await migrateFile(sources.get(file)!, files.filter(f => f !== file).map(f => sources.get(f)!), from, options));
+    const shown = (file: string) => relative(process.cwd(), file).split(sep).join('/') || file;
     // A run is one source edition (VEW-M02): with no --from, files read as 3.2 (or 2.2) beside files that were read as 0.4
     // or 0.5 but whose migration as 3.2 sources gives another result are refused as a whole, since such a file means
     // another thing in each edition. A file that both readings migrate alike (or leave alike) is no reason to refuse.

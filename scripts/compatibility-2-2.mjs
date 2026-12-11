@@ -106,7 +106,7 @@ export async function migrator() {
     return async source => {
         if (!cache.has(source)) {
             const migration = source.includes('\r') || !clean(parse32(source))
-                ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source);
+                ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source, [], { allowTimerTies: true });
             // N3 (swa.ml 0.5, docs/MIGRATION_0_5.md): the views leave the 0.4 text as saved views, as swaml migrate writes them.
             const text04 = migration.text;
             const v = text04 !== undefined && !text04.includes('\r') && clean(parse04(text04)) ? await migrateTo0_5(text04) : undefined;

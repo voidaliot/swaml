@@ -10,7 +10,7 @@
  * run on a Task, and schedulingNotesOf gives both for texts read as one workspace (ADR 0031).
  */
 export { migrateSource, type MachineReport, type MigrationResult, type Parse, type Identity } from './machines.js';
-export { migrateTo0_4, parser3_2, type Edition04Migration } from './edition-0-4.js';
+export { migrateTo0_4, parser3_2, type MigrationOptions, type Edition04Migration } from './edition-0-4.js';
 export { migrateTo0_5, parser0_4, parse0_5, type Edition05Migration, type RemovedViewItem } from './edition-0-5.js';
 export { sideFileWithViews, sideFilePath, SIDE_FILE_VERSION, type SideFileUpdate } from './side-file.js';
 export { preemptionNotes, spinningLoopNotes, KEEP_0_4_ORDER, type PreemptionNote, type SpinningLoopNote } from './preemption.js';

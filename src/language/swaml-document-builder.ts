@@ -61,8 +61,8 @@ export class SwamlDocumentBuilder extends DefaultDocumentBuilder {
 }
 /** 2.2 state-machine syntax: initial S; in an operation, final state, or a transition when (g) to T (a release guard written with when keeps its own hint). */
 const LEGACY_MACHINE = /(?<=[;{}]\s*)initial\s+(?:[A-Za-z_]\w*|'(?:[^'\\\n]|\\.)*')\s*;|(?<=[;{}]\s*)final\s+state\s+(?:[A-Za-z_]\w*|'(?:[^'\\\n]|\\.)*')\s*\{|\bwhen\s*\([^;{}]*\)\s*to\b/;
-/** Comments and string literals blanked with spaces (offsets kept), so their text never looks like machine syntax. */
-const codeOnly = (text: string) => text.replace(/"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '));
+/** Mask comments, strings and quoted name contents without moving offsets. Preserve the quotes so NAME still matches. */
+const codeOnly = (text: string) => text.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, m => m.startsWith("'") ? "'" + ' '.repeat(m.length - 2) + "'" : m.replace(/[^\n]/g, ' '));
 /** Where text holds 2.2 state-machine syntax outside comments and strings, if anywhere. */
 export function legacyMachineSyntax(text: string): RegExpExecArray | null { return LEGACY_MACHINE.exec(codeOnly(text)); }
 const NAME = String.raw`(?:[A-Za-z_]\w*|'(?:[^'\\\n]|\\.)*')`;
@@ -150,8 +150,11 @@ export function withoutRemovedForms(text: string, forms: readonly { form: Remove
  * takes a count only after a definition, so this is a syntax error, reported at the count with what to write instead.
  */
 export function inlineCounts(text: string): { name: string; offset: number; length: number; message: string }[] {
-    return [...codeOnly(text).matchAll(new RegExp(String.raw`\bcomponent\s+(${NAME})\s*(\[[^\]\n;{}]*\]?)`, 'dg'))].map(m => ({ name: m[1], offset: m.indices![2][0], length: m[2].length,
-        message: `A part written without a definition has no count: write a component def with its members, then component ${m[1]}: Def${m[2].endsWith(']') ? m[2] : '[n]'}; (INL-D02).` }));
+    return [...codeOnly(text).matchAll(new RegExp(String.raw`\bcomponent\s+(${NAME})\s*(\[[^\]\n;{}]*\]?)`, 'dg'))].map(m => {
+        const name = text.slice(...m.indices![1]);
+        return { name, offset: m.indices![2][0], length: m[2].length,
+        message: `A part written without a definition has no count: write a component def with its members, then component ${name}: Def${m[2].endsWith(']') ? m[2] : '[n]'}; (INL-D02).` };
+    });
 }
 export const LEGACY_MACHINE_MESSAGE = 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.';
 /** The portable service supplies the same stable diagnostics to CLI and LSP hosts. */

@@ -9,8 +9,8 @@
  * - returns void -> nothing; publish -> send; on call -> on receive; while/until (c, n times) -> (c, n); idempotent ->
  *   nothing;
  * - interruptible { B } on receive p.m(x) { H } -> a state whose event line on receive p.m(x) { H exit; } leaves it and
- *   whose timers run the statements between the waits of B, where that keeps the 3.2 meaning of every message that
- *   arrives while the operation runs; refused otherwise. One difference stays and is reported with the region (note):
+ *   whose timers run the statements between the waits of B, only with explicit acceptance of timer ties. At expiry a 0.4
+ *   timer precedes delivery whereas a 3.2 wait can still be interrupted. Also,
  *   a message that arrives at the instant the operation is released, before its activation reaches the region, was
  *   discarded by 3.2 (no region was armed yet) and is kept for the state by 0.4 (SIF-R06), whose arrival takes it;
  * - a state with nothing to look at (a 3.2 named step) gets exit; as its last item, with the edit the SW2024 quick fix makes.
@@ -46,7 +46,7 @@ export interface Edition04Migration {
     exits: { offset: number; state: string; operation: string }[];
     /**
      * Every interruptible region rewritten, at interruptible, with the states written for it (none when it never waited)
-     * and the note on the one 3.2 behaviour the states do not keep, when they wait (see the module comment).
+     * and the note on the differences from 3.2, when they wait (see the module comment).
      */
     regions: { offset: number; operation: string; states: string[]; note?: string }[];
     /** Why a region cannot be migrated, at interruptible. */
@@ -194,11 +194,8 @@ function suspensionReason(why: NonNullable<Suspension>, name: string, outside: b
  * stands in the flow of a parameterless operation without result released by its one on start entry, which does not
  * suspend outside the region; its body suspends only at waits written in it directly and its handler never suspends,
  * which counts every call of an operation of a component as possibly suspending, since a redefinition may make it wait.
- * Then the 3.2 region and the 0.4 states take the same messages at the same instants once the operation runs: a message
- * delivered while the region waits ends it and runs the handler in both, and one delivered after it is discarded in
- * both. A message delivered at the instant of the release but before the activation reaches the region (another
- * activation of that instant sent it first) is the one difference: 3.2 discarded it, as no region was armed, while 0.4
- * keeps it for the state (SIF-R06), whose arrival look takes it. It is reported as the region's note, never silently.
+ * A delivery exactly at expiry could interrupt the old wait (phase 2). A state timer (phase 1) wins that tie.
+ * An arrival before the region can also be retained. Require an explicit decision before accepting this rewrite.
  */
 function region(r: any, source: string, edits: readonly Edit[], callees: Callees, index: number): { edit: Edit; states: string[]; operation: string } | { reason: string } {
     const body = r.$container, op = body?.$container;
@@ -221,7 +218,7 @@ function region(r: any, source: string, edits: readonly Edit[], callees: Callees
     if (before)
         return { reason: suspensionReason(before, name, true) };
     const statements = r.body.statements as any[], waits = statements.filter(s => s.$type === 'Wait');
-    // A wait written in the region is a timer of the state; its computed duration, if any, must not suspend either.
+    // A wait written in the region becomes a timer of the state; its computed duration, if any, must not suspend either.
     const inside = [...statements.map(s => s.$type === 'Wait' ? (s.delay ? suspends(s.delay, local) : undefined) : suspends(s, local)), suspends(r.handler, local)].find(w => w);
     if (inside)
         return { reason: suspensionReason(inside, name, false) };
@@ -235,16 +232,18 @@ function region(r: any, source: string, edits: readonly Edit[], callees: Callees
     const open = kw(r.body, '{')!.end, close = kw(r.body, '}')!.offset;
     const bounds = [open, ...waits.flatMap(w => [start(w), end(w)]), close];
     const segments = Array.from({ length: waits.length + 1 }, (_, i) => piece(source, bounds[2 * i], bounds[2 * i + 1], edits));
-    const delay = (w: any) => source.slice(kw(w, 'wait')!.end, kw(w, ';')!.offset).trim();
-    const out: string[] = [...reindent(segments[0], indent)];
+    const delay = (w: any) => source.slice(kw(w, 'wait')!.end, kw(w, ';')!.offset).trimStart().replace(/[ \t]+$/, '');
+    const prefix = retainedComments(source, start(r), open);
+    const boundary = retainedComments(source, close, kw(r, 'on')!.offset);
+    const out: string[] = reindent(prefix + segments[0], indent);
     if (!waits.length)
         // A region that never waits is never interrupted: its handler never ran in 3.2.
-        return { edit: { start: start(r), end: end(r), text: out.join('\n').slice(indent.length) }, states: [], operation: name };
+        return { edit: { start: start(r), end: end(r), text: out.join('\n').slice(indent.length) + retainedComments(source, close, end(r)) }, states: [], operation: name };
     const state = `Region${index}`, states = [state];
     const handler = piece(source, kw(r.handler, '{')!.end, kw(r.handler, '}')!.offset, edits);
-    const head = source.slice(kw(r, 'on')!.offset, start(r.handler)).trim();
+    const head = source.slice(kw(r, 'on')!.offset, start(r.handler)).trimStart().replace(/[ \t]+$/, '');
     const line = (pad: string, title: string, text: string) => [`${pad}${title} {`, ...reindent(text, pad + unit), `${pad}${unit}exit;`, `${pad}}`];
-    out.push(`${indent}state ${state} {`, ...line(indent + unit, head, handler));
+    out.push(`${indent}state ${state} {`, ...reindent(boundary, indent + unit), ...line(indent + unit, head, handler));
     if (waits.length === 1)
         out.push(...line(indent + unit, `after ${delay(waits[0])}`, segments[1]));
     else
@@ -265,24 +264,26 @@ function operationName(n: AstNode): string {
     return names.length > 1 ? `${names[0]}::${names.slice(1).join('.')}` : names.join('');
 }
 
+export interface MigrationOptions {
+    /** Explicit permission to turn ordinary waits into higher-priority state timers. */
+    allowTimerTies?: boolean;
+    /** Share parsed peer texts only for the lifetime of one project migration. */
+    peers?: Map<string, Parsed>;
+}
+
+function retainedComments(source: string, from: number, to: number): string {
+    // Match quoted identifiers first: a type name can contain comment delimiters.
+    const tokens = source.slice(from, to).match(/'(?:[^'\\\n]|\\.)*'|\/\/[^\n]*\n|\/\*[\s\S]*?\*\//g) ?? [];
+    return tokens.filter(t => t.startsWith('/')).map(t => ' ' + t + (t.endsWith('\n') ? '' : ' ')).join('');
+}
+
 /**
  * Migrates one 3.2 (or 3.0, 3.1) source, LF line ends, that the kept 3.2 grammar parses without errors. The text is
  * undefined when a region is refused; nothing else is refused here: the migrated text is validated by the caller, so a
  * value in braces whose place gives no type (KWR-D02) is reported with the validation.
  */
-export async function migrateTo0_4(source: string, workspace: readonly string[] = []): Promise<Edition04Migration> {
-    const parse3_2 = await parser3_2(), parse0_4 = await parser0_4(), model = parse3_2(source).value as AstNode;
-    // The other files of the run, read as 3.2, else as 0.4, else as 0.5, for the callees a region's operation may call
-    // (review E-3).
-    const callees: Callees = { models: [model], complete: true };
-    const clean = (p: Parsed | undefined) => !!p && !p.lexerErrors.length && !p.parserErrors.length;
-    for (const other of workspace) {
-        const old = parse3_2(other), now = clean(old) ? undefined : parse0_4(other), next = clean(old) || clean(now) ? undefined : parse0_5(other);
-        const read = clean(now) ? now! : clean(next) ? next! : old;
-        callees.models.push(read.value as AstNode);
-        if (read.lexerErrors.length || read.parserErrors.length)
-            callees.complete = false;
-    }
+export async function migrateTo0_4(source: string, workspace: readonly string[] = [], options: MigrationOptions = {}): Promise<Edition04Migration> {
+    const parse3_2 = await parser3_2(), model = parse3_2(source).value as AstNode;
     const edits: Edit[] = [], forms: Edition04Migration['forms'] = [], regions: any[] = [];
     const add = (form: RemovedForm, word: AstNode['$cstNode'], edit: Edit) => {
         forms.push({ form, offset: word!.offset });
@@ -291,12 +292,13 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
     for (const n of AstUtils.streamAllContents(model) as Iterable<any>) {
         if (n.$type === 'RecordLiteral') {
             const word = kw(n, 'record')!;
-            add('record', word, { start: word.offset, end: kw(n, '{')!.offset, text: '' });
+            const stop = kw(n, '{')!.offset;
+            add('record', word, { start: word.offset, end: stop, text: retainedComments(source, word.offset, stop) });
         }
         else if (n.$type === 'TypeRef' && n.primitive === 'void' && n.$containerProperty === 'result') {
             const word = kw(n, 'void')!, returns = kw(n.$container, 'returns')!;
             const from = returns.offset - /[ \t]*$/.exec(source.slice(0, returns.offset))![0].length;
-            add('void', word, { start: from, end: word.end, text: '' });
+            add('void', word, { start: from, end: word.end, text: retainedComments(source, from, word.end) });
         }
         else if (n.$type === 'Send' && n.kind === 'publish') {
             const word = kw(n, 'publish')!;
@@ -308,7 +310,7 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
         }
         else if ((n.$type === 'While' || n.$type === 'Until') && n.limit) {
             const word = kw(n, 'times')!;
-            add('times', word, { start: word.offset - /\s*$/.exec(source.slice(0, word.offset))![0].length, end: word.end, text: '' });
+            add('times', word, { start: word.offset - /[ \t]*$/.exec(source.slice(0, word.offset))![0].length, end: word.end, text: '' });
         }
         else if (n.$type === 'PortMember' && n.idempotent) {
             const word = kw(n, 'idempotent')!;
@@ -318,6 +320,21 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
             regions.push(n);
     }
     const result: Edition04Migration = { forms: forms.sort((x, y) => x.offset - y.offset), exits: [], regions: [], refused: [] };
+    // Only interruptible regions need nonlocal call analysis. Never reparse peers for ordinary token edits.
+    const callees: Callees = { models: [model], complete: true };
+    const parse0_4 = await parser0_4();
+    if (regions.length) for (const text of workspace) {
+        const other = text.replace(/\r\n/g, '\n');
+        let read = options.peers?.get(other);
+        if (!read) {
+            const old = parse3_2(other), now = old.lexerErrors.length || old.parserErrors.length ? parse0_4(other) : undefined;
+            const next = now && (now.lexerErrors.length || now.parserErrors.length) ? parse0_5(other) : undefined;
+            read = next ? (!next.lexerErrors.length && !next.parserErrors.length ? next : old) : now ?? old;
+            options.peers?.set(other, read);
+        }
+        callees.models.push(read.value as AstNode);
+        if (read.lexerErrors.length || read.parserErrors.length) callees.complete = false;
+    }
     // Regions, outermost only: a region inside another region is refused with it.
     const perOperation = new Map<AstNode, number>();
     for (const r of regions) {
@@ -335,6 +352,10 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
             result.refused.push({ offset: kw(r, 'interruptible')!.offset, reason: `${operationName(r)}: ${done.reason}` });
             continue;
         }
+        if (done.states.length && !options.allowTimerTies) {
+            result.refused.push({ offset: start(r), reason: `${operationName(r)}: a message arriving exactly when a wait expires can interrupt it in 3.2. The state timer wins that tie in 0.4. Review the timing before using --allow-timer-ties or rewrite the region by hand.` });
+            continue;
+        }
         // The region's own edits are applied in its text; the region replaces them.
         for (let i = edits.length - 1; i >= 0; i--)
             if (edits[i].start >= done.edit.start && edits[i].end <= done.edit.end)
@@ -342,7 +363,7 @@ export async function migrateTo0_4(source: string, workspace: readonly string[] 
         edits.push(done.edit);
         const member = r.endpoint as string;
         result.regions.push({ offset: kw(r, 'interruptible')!.offset, operation: operationName(r), states: done.states,
-            ...(done.states.length ? { note: `a message on ${member} that arrives at the instant ${done.operation} is released, before it reaches the region, was discarded by 3.2 and now reaches state ${done.states[0]} (SIF-R06)` } : {}) });
+            ...(done.states.length ? { note: `a message on ${member} that arrives at the instant ${done.operation} is released, before it reaches the region, was discarded by 3.2 and now reaches state ${done.states[0]} (SIF-R06). At exact wait expiry the timer now wins over delivery, which could interrupt the 3.2 wait.` } : {}) });
         forms.push({ form: 'interruptible', offset: kw(r, 'interruptible')!.offset });
     }
     result.forms.sort((x, y) => x.offset - y.offset);
