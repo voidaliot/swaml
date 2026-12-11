@@ -1,18 +1,20 @@
 name: Release
 
 # Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. When Language checks
-# pass for the push of a release commit to main, scripts/release-on-main.mjs releases the version in package.json: its
-# release commit (the last main commit that changed the version, the edition, the date of its changelog section, its
-# release notes or, for X.Y.0, the edition's reference, PDF, manifest, checksum or pin) must carry the version, the
-# edition, notes and a changelog section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A
-# version that is not ready releases nothing, and a later push never releases it (it warns instead). For an X.Y.0
-# release, Publication and compatibility then runs on that exact commit. This tags the commit, creates the GitHub
-# release with the notes and, for X.Y.0, the edition's PDF, manifest, checksum and reference, checks what the release
-# serves and deploys the site (a tag pushed with the workflow token starts no other workflow, so Pages is dispatched).
-# GitHub refuses the workflow token a tag on a commit that changed a workflow file once it is no longer a branch head:
-# such a commit is tagged by hand, and any run (by hand, or for the next merge) releases a tag that has no release yet.
-# The repository variable RELEASE_ON_MERGE=false stops the release on merge; running this workflow by hand on main
-# releases the version on main from its release commit or from the commit given (dry run: decide only).
+# pass for the push of a commit to main, scripts/release-on-main.mjs releases the version in that commit's package.json
+# (not main's head, which a later merge may have moved on): its release commit (the last main commit carrying the
+# version that changed the version, the edition, the date of its changelog section, its release notes or, for X.Y.0,
+# the edition's reference, PDF, manifest, checksum or pin) must carry the version, the edition, notes and a changelog
+# section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A version that is not ready releases
+# nothing, and another push never releases it (it warns instead). For an X.Y.0 release, Publication and compatibility
+# then runs on that exact commit. This tags the commit, creates the GitHub release with the notes and, for X.Y.0, the
+# edition's PDF, manifest, checksum and reference, checks what the release serves and deploys the site (a tag pushed
+# with the workflow token starts no other workflow, so Pages is dispatched). GitHub refuses the workflow token a tag on
+# a commit that changed a workflow file once it is no longer a branch head: such a commit is tagged by hand, and a
+# re-run of its run, or a run by hand with the commit, releases the tag (so does any run for a push of its version);
+# a tag whose commit cannot release its version fails those runs. The repository variable RELEASE_ON_MERGE=false stops
+# the release on merge; running this workflow by hand on main releases the version on main from its release commit,
+# or the version of the commit given from that commit (dry run: decide only).
 on:
   workflow_run:
     workflows: [Language checks]

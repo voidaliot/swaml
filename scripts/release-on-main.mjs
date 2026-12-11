@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Decides whether main releases its version, and prepares that release, for .github/workflows/release.yml.
 //
-// Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. The version in
-// package.json on main is released when vX.Y.Z has no GitHub release yet and its release commit is ready. The release
-// commit is the last commit of main's first-parent history that changed what the release is: the version in
-// package.json, the edition in spec/standard.json, the date of the version's changelog section, its release notes
-// docs/RELEASE_X_Y_Z.md or, for a minor release X.Y.0, the edition's reference, PDF, manifest, checksum or pin. A later
-// merge that changes none of them (a tooling fix, an Unreleased changelog entry) never moves it, so the tag names the
-// commit whose publication was reviewed. That commit is ready when it:
+// Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. A run for the push of
+// a commit to main is about the version in that commit's package.json, never about main's head: a merge that changes
+// the version while the run waits must not hide the release of the commit pushed. A run by hand is about the version of
+// the commit given or, without one, of main's head. That version is released when vX.Y.Z has no GitHub release yet and
+// its release commit is ready. The release commit is the last commit of main's first-parent history that carries the
+// version and changed what the release is: the version in package.json, the edition in spec/standard.json, the date of
+// the version's changelog section, its release notes docs/RELEASE_X_Y_Z.md or, for a minor release X.Y.0, the edition's
+// reference, PDF, manifest, checksum or pin. A later merge that changes none of them (a tooling fix, an Unreleased
+// changelog entry) never moves it, so the tag names the commit whose publication was reviewed. That commit is ready
+// when it:
 //
 // - carries the version, the edition X.Y in spec/standard.json (docs/RELEASE_NUMBERS.md), its release notes and a
 //   changelog section `## X.Y.Z — YYYY-MM-DD` dated for its own UTC day (a release carries the date of the day it is
@@ -16,15 +19,18 @@
 //   passes that check for the edition, the frozen reference and release notes included.
 //
 // A version that is not ready (no release notes, no dated changelog section, an X.Y.0 whose PDF is not pinned yet)
-// releases nothing. The Language checks run of the release commit's own push releases it; a later push never does
-// (it reports what it sees as a warning), so a release that went wrong fails one run, not every run after it. Then run
-// Release by hand, optionally with the commit to release, which must be on main's first-parent history and ready; a
-// commit given releases the version it carries, also when main has a newer one.
+// releases nothing. The Language checks run of the release commit's own push releases it, also when main has moved to
+// a newer version meanwhile; another push of the same version never does (it reports what it sees as a warning), so a
+// release that went wrong fails one run, not every run after it. Then re-run that run, or run Release by hand with the
+// commit to release, which must be on main's first-parent history and ready; a commit given releases the version it
+// carries, also when main has a newer one.
 //
 // A tag that exists without its release (pushed by hand, or by a run that stopped after tagging) is released from the
-// commit it names, on any run, until that works; RELEASE_ON_MERGE=false or deleting the tag stops the attempts. GitHub
-// refuses the workflow token a new ref on a commit that changed a workflow file unless the commit is still a branch
-// head, so such a commit is tagged by hand, and the next run of Release, by hand or for the next merge, releases it.
+// commit it names by every run about its version, until that works, and fails them while that commit cannot release it;
+// RELEASE_ON_MERGE=false or deleting the tag stops the attempts. GitHub refuses the workflow token a new ref on a
+// commit that changed a workflow file unless the commit is still a branch head, so such a commit is tagged by hand,
+// and a re-run of its run or a run of Release by hand with the commit releases it (so does the next merge, while main
+// still carries its version).
 //
 // The workflow runs publication acceptance on the release commit of an X.Y.0 release, then tags it, creates the GitHub
 // release with the notes and the edition's files, checks the files it serves and deploys the site.
@@ -76,6 +82,9 @@ export function changelogDate(changelog, version) {
 export const tagByHand = (tag, version, commit) =>
     `git fetch origin && git tag -a ${tag} -m "swa.ml ${version}" ${commit} && git push origin ${tag}`;
 
+/** What to do once the commit is tagged by hand. */
+const afterTagByHand = commit => `re-run this run, or run Release by hand with the commit ${commit}`;
+
 /**
  * Whether the commit, ignoring the run that is asking, is ready to be released and how. Returns {action: 'release',
  * createTag} or {action: 'skip', reason}; throws a ReleaseError when the commit must not be released as it is.
@@ -88,13 +97,18 @@ export const tagByHand = (tag, version, commit) =>
 export function evaluate(facts) {
     const { plan } = facts;
     const { tag, version, edition } = plan;
+    // A version that is not ready releases nothing, unless someone asked for its release: a commit named by hand, or a
+    // tag pushed for it, fails the run instead of being passed over.
     const notReady = reason => {
         if (facts.requested) throw new ReleaseError(`${facts.commit ?? 'The requested commit'} cannot release ${version}: ${reason}`);
+        if (facts.tagCommit)
+            throw new ReleaseError(`${tag} names ${facts.tagCommit}, which cannot release ${version}: ${reason}. Delete the tag `
+                + `(git push origin :refs/tags/${tag}) and let the merge that completes ${version} tag its release commit.`);
         return { action: 'skip', reason: `${version} is not ready: ${reason}` };
     };
     if (!facts.commit) return notReady('main has no commit with it');
     if (facts.commitVersion !== version)
-        return notReady(`its release commit ${facts.commit} carries version ${facts.commitVersion}`);
+        return notReady(`${facts.commit} carries version ${facts.commitVersion}`);
     if (!facts.notes) return notReady(`${plan.notes} is missing`);
     if (facts.changelog === null) return notReady(`CHANGELOG.md has no ${version} section`);
     if (facts.changelog === 'Unreleased') return notReady(`its changelog section is not dated`);
@@ -112,14 +126,15 @@ export function evaluate(facts) {
         throw new ReleaseError(`${tag} names ${facts.tagCommit}, not the release commit ${facts.commit}`);
     if (!facts.tagCommit && !facts.canTag)
         throw new ReleaseError(`GitHub does not let the workflow token tag ${facts.commit}: it changed a workflow file and is no longer the `
-            + `head of main. Tag it by hand (${tagByHand(tag, version, facts.commit)}), then run Release on main; the next merge would release it too.`);
+            + `head of main. Tag it by hand (${tagByHand(tag, version, facts.commit)}), then ${afterTagByHand(facts.commit)}.`);
     return { action: 'release', createTag: !facts.tagCommit };
 }
 
 /**
  * The decision of this run. facts adds to those of evaluate: released (the GitHub release exists) and source (the
- * commit whose push passed Language checks, for an automatic run). Returns {action: 'release', createTag},
- * {action: 'published'} (the release exists and names the commit requested), or {action: 'skip', reason, warning}.
+ * commit whose push passed Language checks, for an automatic run; plan is the version that commit carries). Returns
+ * {action: 'release', createTag}, {action: 'published'} (the release exists and names the commit requested), or
+ * {action: 'skip', reason, warning}.
  */
 export function decide(facts) {
     const { tag } = facts.plan;
@@ -129,18 +144,18 @@ export function decide(facts) {
             throw new ReleaseError(`${tag} is released from ${facts.tagCommit}, not from ${facts.commit}`);
         return facts.requested ? { action: 'published' } : { action: 'skip', reason: `${tag} is released` };
     }
-    // Only the run of the release commit's own push releases it (or any run, once its tag exists).
-    const laterPush = Boolean(facts.source) && !facts.tagCommit && facts.source !== facts.commit;
+    // Only the run of the release commit's own push releases it (or any run of its version, once its tag exists).
+    const otherPush = Boolean(facts.source) && !facts.tagCommit && facts.source !== facts.commit;
     let verdict;
     try {
         verdict = evaluate(facts);
     } catch (error) {
-        if (!(error instanceof ReleaseError) || !laterPush) throw error;
+        if (!(error instanceof ReleaseError) || !otherPush) throw error;
         return { action: 'skip', reason: `${tag} is not released`, warning: error.message };
     }
-    if (laterPush && verdict.action === 'release')
+    if (otherPush && verdict.action === 'release')
         return { action: 'skip', reason: `${tag} is not released`, warning: `${tag} is not released: its release commit ${facts.commit} is not `
-            + `this push. The run of its own push releases it; if that run did not, run Release on main by hand.` };
+            + `this push. The run of its own push releases it; if that run did not, run Release by hand with the commit ${facts.commit}.` };
     return verdict;
 }
 
@@ -261,6 +276,17 @@ export function findReleaseCommit(root, base, plan, limit = 2000) {
     return null;
 }
 
+/**
+ * The last commit of head's first-parent history, from head back to oldest, whose package.json carries version (oldest
+ * when none after it does). A commit after it carries another version, so it neither releases this version nor
+ * changes its release commit: findReleaseCommit starts from here.
+ */
+export function lastCommitOfVersion(root, head, oldest, version) {
+    for (const commit of git(root, 'rev-list', '--first-parent', head, `^${oldest}`).split('\n').filter(Boolean))
+        if (jsonVersion(gitOrNull(root, 'show', `${commit}:package.json`)) === version) return commit;
+    return oldest;
+}
+
 /** Whether commit is on base's first-parent history. */
 export function onFirstParentHistory(root, base, commit) {
     return git(root, 'rev-list', '--first-parent', base).split('\n').includes(commit);
@@ -331,8 +357,15 @@ async function main() {
     if (source && !/^[0-9a-f]{40}$/u.test(source)) throw new ReleaseError('SOURCE_SHA must be a full commit hash');
     const requestedName = (process.env.RELEASE_COMMIT ?? '').trim();
     if (requestedName && !/^[0-9a-f]{7,40}$/u.test(requestedName)) throw new ReleaseError('The commit to release must be a commit hash');
+    if (source && requestedName) throw new ReleaseError('Give SOURCE_SHA (a run for a push) or RELEASE_COMMIT (the commit to release), not both');
+    // A run for a push is about the commit pushed. Without it, the run would take the version of main's head instead,
+    // which a later merge may have changed, and pass over the release of the commit pushed.
+    if (!source && !requestedName && process.env.GITHUB_EVENT_NAME === 'workflow_run')
+        throw new ReleaseError('A run for a push to main needs SOURCE_SHA, the commit whose push passed Language checks');
 
     const firstParent = commit => gitOrNull(root, 'cat-file', '-e', `${commit}^{commit}`) !== null && onFirstParentHistory(root, head, commit);
+    if (source && !firstParent(source))
+        throw new ReleaseError(`${source}, whose push passed Language checks, is not a commit of main's first-parent history`);
     // A commit named by hand, or chosen by the decide job, releases its own version, even once main has a newer one.
     const requested = Boolean(requestedName);
     let commit = null;
@@ -341,14 +374,16 @@ async function main() {
         if (!commit || !firstParent(commit)) throw new ReleaseError(`${requestedName} is not a commit of main's first-parent history`);
     }
 
-    const plan = releasePlan(jsonVersion(git(root, 'show', `${commit ?? head}:package.json`)));
+    // The version of this run: that of the commit named, of the commit pushed, or (a run by hand without a commit) of
+    // main's head.
+    const plan = releasePlan(jsonVersion(git(root, 'show', `${commit ?? (source || head)}:package.json`)));
     if (plan.publication && releaseTag(plan.edition).tag !== plan.tag)
         throw new ReleaseError(`scripts/release-tags.mjs tags the edition ${plan.edition} as ${releaseTag(plan.edition).tag}, not ${plan.tag}`);
     const released = apiOrNull(`repos/${repository}/releases/tags/${plan.tag}`, '--jq', '.id') !== null;
     const tagCommit = remoteTagCommit(repository, plan.tag);
     if (tagCommit && !firstParent(tagCommit))
         throw new ReleaseError(`${plan.tag} names ${tagCommit}, which is not a commit of main's first-parent history`);
-    if (!requested) commit = tagCommit ?? findReleaseCommit(root, head, plan);
+    if (!requested) commit = tagCommit ?? findReleaseCommit(root, source ? lastCommitOfVersion(root, head, source, plan.version) : head, plan);
 
     const read = path => commit ? gitOrNull(root, 'show', `${commit}:${path}`) : null;
     const facts = { plan, released, tagCommit, commit, requested, source };
