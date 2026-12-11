@@ -7,7 +7,7 @@ import { RELEASE_GUARD_HINT, SwamlValueConverter } from '../language/swaml-synta
 import { legacyMachineSyntax } from '../language/swaml-document-builder.js';
 import { GRAMMAR_2_2 } from './grammar-2-2.js';
 import { migrateSource, type MachineReport, type Identity, type Parse } from './machines.js';
-import { migrateTo0_4, parse0_4, parser3_2 } from './edition-0-4.js';
+import { type MigrationOptions, migrateTo0_4, parse0_4, parser3_2 } from './edition-0-4.js';
 import type { RemovedForm } from '../language/swaml-document-builder.js';
 
 /** The parser of the kept 2.2 grammar and the product identity, which migrateSource needs. */
@@ -145,7 +145,7 @@ export function lineEdits(before: string, after: string): MigrationEdit[] {
  * workspace holds the texts of the other files of the run: a region's operation may call an operation declared there,
  * such as one inherited from a base definition, and whether that call waits decides whether the region can be rewritten.
  */
-export async function migrateFile(original: string, workspace: readonly string[] = []): Promise<FileMigration> {
+export async function migrateFile(original: string, workspace: readonly string[] = [], options: MigrationOptions = {}): Promise<FileMigration> {
     // Line ends: the migration works on LF text and writes the file's own CRLF line ends back (review m9).
     const crlf = original.includes('\r\n'), source = crlf ? original.replace(/\r\n/g, '\n') : original;
     const back = (text: string) => crlf ? text.replace(/\n/g, '\r\n') : text;
@@ -178,7 +178,7 @@ export async function migrateFile(original: string, workspace: readonly string[]
         machines = r.machines;
         map = r.map;
     }
-    const m = await migrateTo0_4(base, workspace.map(t => t.replace(/\r\n/g, '\n'))), at = (offset: number) => position(base, offset);
+    const m = await migrateTo0_4(base, workspace, options), at = (offset: number) => position(base, offset);
     const positions = base === guards.text ? 'file' : '3.0';
     if (m.refused.length)
         return { edits: [], machines, guards: [], map: {}, refused: m.refused.map(x => ({ ...at(x.offset), reason: positions === 'file' ? x.reason : `${x.reason} (a position of the 3.0 text its machines became)` })) };

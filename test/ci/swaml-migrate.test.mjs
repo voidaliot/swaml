@@ -257,7 +257,10 @@ test('0.4: an interruptible region becomes a state whose event line cancels the 
     // (1099: no region was armed yet). 0.4 keeps that one for the state (SIF-R06), and migrate says so in a note.
     for (const [send, expected, v032] of [['wait 2ms; publish out.stop(5);', 1005, 1005], ['wait 12ms; publish out.stop(5);', 1099, 1099], ['publish out.stop(7);', 1007, 1099]]) {
         const dir = workspace({ 'r.swaml': region(work, undefined, send) });
-        const r = swaml(dir, '--write', 'r.swaml');
+        const blocked = swaml(dir, '--write', 'r.swaml');
+        assert.equal(blocked.status, 1);
+        assert.match(blocked.out, /--allow-timer-ties/);
+        const r = swaml(dir, '--write', '--allow-timer-ties', 'r.swaml');
         assert.equal(r.status, 0, r.out);
         assert.match(r.out, /R::W\.work: interruptible region -> state Region1\n\s+note: a message on input\.stop that arrives at the instant work is released, before it reaches the region, was discarded by 3\.2 and now reaches state Region1 \(SIF-R06\)/);
         const text = readFileSync(join(dir, 'r.swaml'), 'utf8');
@@ -346,7 +349,7 @@ test('0.4: a region whose operation calls something that may wait, through a usa
     refused({ 'r.swaml': inherited }, ['r.swaml'], 9, /R::W\.work: work calls hold outside the region, which no file of the run declares, so migrate cannot tell whether it waits/);
     // The control: a nested operation and a package operation run their own bodies, which do not wait, so the region is rewritten.
     const plain = workspace({ 'r.swaml': usage(`operation work() { operation twice(x: int) returns int { return x * 2; } last = twice(1); ${region} last = last + 1000; }`, { members: '' }) });
-    const ok = swaml(plain, '--write', 'r.swaml');
+    const ok = swaml(plain, '--write', '--allow-timer-ties', 'r.swaml');
     assert.equal(ok.status, 0, ok.out);
     assert.match(ok.out, /R::W\.work: interruptible region -> state Region1/);
 });
