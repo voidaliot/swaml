@@ -327,8 +327,9 @@ test('SIF-T08 a computed timer is evaluated once at arrival and recorded with it
     assert.equal(store.y, 1);
 });
 
-test('SIF-R12 an if test in a state\'s braces is not a scheduling step: other activations of the instant interleave as with a 2.2 guard', async () => {
-    // Kills: if test counted as a step. Two occurrences start at 0: d counts its steps while c's arrival look tests ten ifs.
+test('SCH-R01 (0.5, ADR 0031) an if test in a state\'s braces is a step like every other statement: the SIF-R12 exception is gone', async () => {
+    // Kills: an if test in a state that takes no step (the 0.4 rule). Two occurrences start at 0: d counts its steps while
+    // c's arrival look tests three ifs; each test is one step, as an assert is.
     const source = (tests: string) => `package Flow {
   port def P { provides event n(); }
   component def C { reversed port p: P; attribute x: uint = 0; attribute y: uint = 0;
@@ -346,7 +347,10 @@ test('SIF-R12 an if test in a state\'s braces is not a scheduling step: other ac
         return (simulate([r.model], 'Flow', { untilNs: 1e9 }).trace as Observation[]).filter(o => o.kind === 'write' || o.kind === 'state').map(o => `${o.kind} ${o.subject}`);
     };
     const tests = Array.from({ length: 3 }, () => 'if (x > 9) { x = 1; }').join(' ');
-    assert.deepEqual(await order(tests), await order(''));
+    const asserts = Array.from({ length: 3 }, () => 'assert x <= 9;').join(' ');
+    assert.deepEqual(await order(tests), await order(asserts));
+    assert.notDeepEqual(await order(tests), await order(''));
+    assert.deepEqual(await order(tests), ['state c.run', 'write d.k', 'write d.k', 'write d.k', 'write c.y', 'write d.k', 'write d.k', 'write d.k', 'write c.y']);
 });
 
 // The flow-state counterparts of WP5's internal transitions, guarded timers and completion (test/v2/state-reactions.test.ts).

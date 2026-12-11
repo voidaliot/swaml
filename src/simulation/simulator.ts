@@ -348,9 +348,10 @@ type Event = {
 };
 /**
  * The ordering key of an activation on a Swaml::Os Task (WP8-R01): its Task's priority, the Task's declaration
- * rank on the platform and the entry's in-task position (WP8-M01).
+ * rank on the platform and the entry's in-task position (WP8-M01). preemptive and isr are the Task's preemptive and
+ * kind == isr, which decide preemption on its Core (SCH-R02, 0.5).
  */
-export type RunKey = { priority: number; rank: number; position: number; task: string; core: string };
+export type RunKey = { priority: number; rank: number; position: number; task: string; core: string; preemptive: boolean; isr: boolean };
 /**
  * WP8-R01: at equal time and phase, descending Task priority (unplaced at priority 0), then activations on a Task
  * before unplaced ones of equal priority, then, on the same Task, in-task position; then the insertion ordinal. Two
@@ -604,6 +605,16 @@ class Interpreter {
     private ordered: Frame[] = [];
     /** WP8-R02: the activation that runs on each Core (RunKey.core) from its dispatch or resumption to its next wait or end. */
     private running = new Map<string, Frame>();
+    /**
+     * SCH-R02 (0.5): the activations each Core's holder preempted, innermost last. When the holder waits or ends, the last
+     * one holds the Core again and continues with its next statement, unless a preemptor of it is ready (nesting by priority).
+     */
+    private preempted = new Map<string, Frame[]>();
+    /**
+     * SCH-R04 (0.5): on a Task, the flow of an activation with parts that runs now: it runs until it waits or ends before
+     * another flow of that activation takes a step. Unplaced activations interleave their flows step by step (PAR-R03).
+     */
+    private flowHolder = new Map<Frame, Frame>();
     /** WP8-R01: entries already numbered on each Task by the deployments applied so far (platform identity|Task path). */
     private taskEntries = new Map<string, number>();
     private time = 0;
@@ -877,7 +888,7 @@ class Interpreter {
             const id = `${platform}|${e.task.path}`, offset = this.taskEntries.get(id) ?? 0;
             counts.set(id, Math.max(counts.get(id) ?? 0, e.position + 1));
             const forComponent = this.keys.get(c) ?? this.keys.set(c, new Map()).get(c)!;
-            forComponent.set(e.entry, { priority: Number(e.task.priority ?? 0n), rank: e.task.rank, position: offset + e.position, task: e.task.path, core: `${platform}|${e.task.core}` });
+            forComponent.set(e.entry, { priority: Number(e.task.priority ?? 0n), rank: e.task.rank, position: offset + e.position, task: e.task.path, core: `${platform}|${e.task.core}`, preemptive: e.task.preemptive ?? true, isr: e.task.kind === 'isr' });
         }
         for (const [id, n] of counts)
             this.taskEntries.set(id, (this.taskEntries.get(id) ?? 0) + n);
@@ -977,17 +988,39 @@ class Interpreter {
         }
         list.splice(lo, 0, f);
     }
-    /** WP8-R02: the Core of an activation on a Task is free again when that activation waits or ends. */
+    /**
+     * WP8-R02: the Core of an activation on a Task is free again when that activation waits or ends. SCH-R02: the activation
+     * it preempted last, if any, then holds the Core again (a ready preemptor of that one takes it at the next scan).
+     */
     private leaveCore(f: Frame): void {
         const root = this.rootOf(f);
-        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root)))
+        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root))) {
             this.running.delete(f.key.core);
+            const stack = this.preempted.get(f.key.core);
+            while (stack?.length) {
+                const back = stack.pop()!;
+                if (!back.done && !this.idle(back)) {
+                    this.running.set(f.key.core, back);
+                    break;
+                }
+            }
+        }
+    }
+    /**
+     * SCH-R02 (0.5, ADR 0031): b may run between two statements of the holder of its Core when b's Task has a higher priority
+     * and the holder's Task is preemptive, or b's Task is an ISR. preemptive belongs to the Task that is preempted (OSEK).
+     */
+    private preempts(b: RunKey, holder: Frame): boolean {
+        const k = holder.key!;
+        return b.priority > k.priority && (k.preemptive || b.isr);
     }
     private pump(): void {
         this.consume();
         // WP8-R01: dispatches and ready continuations follow the ordering keys; without Tasks, the release order.
         // WP8-R02: an activation on a Task holds its Core from dispatch or resumption to its next wait or end, so no other
-        // activation of that Core is dispatched or continued in between, whatever its key (no preemption).
+        // activation of that Core is dispatched or continued in between, unless it preempts the holder (SCH-R02, 0.5): its
+        // Task has a higher priority and the holder's Task is preemptive, or its Task is an ISR. A preemptor never takes a
+        // lock the holder holds: the lock test comes first, and the activations of one occurrence share one lock.
         for (const f of this.tasked ? this.ordered : this.frames) {
             // The parts of a parallel run in their owner's activation: its lock and its Core are theirs (PAR-R03).
             const root = this.rootOf(f);
@@ -995,11 +1028,23 @@ class Interpreter {
                 queued?: boolean;
             }).queued || (!f.entry.concurrent || !f.started) && f.c.lock && f.c.lock !== root)
                 continue;
-            const holder = f.key && this.running.get(f.key.core);
-            if (holder && holder !== root)
+            // SCH-R04 (0.5): on a Task, one flow of an activation runs at a time, until it waits or ends.
+            const flow = f.key && this.flowHolder.get(root);
+            if (flow && flow !== f && !flow.done && !flow.suspended)
                 continue;
-            if (f.key)
+            const holder = f.key && this.running.get(f.key.core);
+            if (holder && holder !== root) {
+                if (!this.preempts(f.key!, holder))
+                    continue;
+                const stack = this.preempted.get(f.key!.core) ?? this.preempted.set(f.key!.core, []).get(f.key!.core)!;
+                stack.push(holder);
+                this.log('preempt', this.label(root), { activation: root.id, preempted: holder.id, task: f.key!.task, preemptedTask: holder.key!.task, core: f.key!.core.slice(f.key!.core.indexOf('|') + 1) });
+            }
+            if (f.key) {
                 this.running.set(f.key.core, root);
+                if (f.part || root.groups?.length)
+                    this.flowHolder.set(root, f);
+            }
             if (f.entry.concurrent && !f.started && this.concurrent(f.c) >= this.options.maxConcurrent)
                 throw new ContractViolation('ConcurrentOverflow');
             if (!f.started) {
@@ -1013,9 +1058,11 @@ class Interpreter {
             (f as Frame & {
                 queued: boolean;
             }).queued = true;
+            // A flow whose Core a preemptor took before its turn came waits for the Core again (SCH-R02).
             this.at(this.time, 4, () => { (f as Frame & {
                 queued: boolean;
-            }).queued = false; this.drive(f); }, undefined, f.key);
+            }).queued = false; if (!f.key || this.running.get(f.key.core) === this.rootOf(f))
+                this.drive(f); }, undefined, f.key);
         }
     }
     /** Dispatched, not completed concurrent activations of c. */
@@ -1119,6 +1166,7 @@ class Interpreter {
             const i = this.ordered.indexOf(f);
             if (i >= 0)
                 this.ordered.splice(i, 1);
+            this.flowHolder.delete(f);
             this.leaveCore(f);
         }
         if (failure)
@@ -1536,10 +1584,8 @@ class Interpreter {
         }
         else if (a.isFail(s))
             throw new RuntimeFault('Failure', s.reason);
-        // A test is not a step (SIF-R12): an if written in a state's braces outside on entry and on exit takes no
-        // scheduling step of its own; the statements it runs do. This keeps 2.2's interleaving, in which a guard was none.
-        if (a.isIf(s) && this.inLookText(s))
-            return voidValue();
+        // SCH-R01 (0.5, ADR 0031): every statement that runs to its end is one step, wherever it is written; the 0.4
+        // exception for an if in a state's braces (SIF-R12) is gone.
         yield { kind: 'step' };
         return voidValue();
     }
@@ -1652,16 +1698,6 @@ class Interpreter {
     /** The moment a timer of a level runs out: its arrival plus its duration (SIF-R01 step 2). */
     private due(l: FlowLevel, t: a.EventLine): number { return l.entered + (t.delay ? nanos(t.delay) : l.delays.get(t)!); }
     private timersDue(levels: readonly FlowLevel[]): boolean { return levels.some(l => this.timerLines(l).some(t => !l.presented.has(t) && this.time >= this.due(l, t))); }
-    /** Whether a node is written in a state's braces outside on entry and on exit (SIF-R12). */
-    private inLookText(n: AstNode): boolean {
-        for (let c = n.$container; c; c = c.$container) {
-            if (a.isStateAction(c) || isExecutable(c))
-                return false;
-            if (a.isStateStep(c))
-                return true;
-        }
-        return false;
-    }
     /**
      * SIF-R01: reaching the states of path in order. Each gets its state observation, its timer start, its on entry once and
      * its computed timers (steps 1 to 4); parents on the way get only these, outermost first (direct entry). A parent reached

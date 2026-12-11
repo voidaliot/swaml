@@ -61,7 +61,22 @@ export function summary(result) {
  * status, stores, machines, deployments, kinds, components, views, source; never identities) and why. Every other difference fails, and so
  * does an accepted difference that no result shows any more.
  */
-export const ACCEPTED = {};
+export const ACCEPTED = {
+    'examples/56-cooling-fan.swaml': { differs: ['components'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes; every verdict, final store and state is kept' },
+    'examples/showcase/autosar-adaptive-v2x-telemetry.swaml': { differs: ['components'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes; every verdict, final store and state is kept' },
+    'examples/showcase/autosar-classic-door-controller.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'examples/showcase/cloud-fleet-monitoring.swaml': { differs: ['components'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes; every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/steps/step6-requirements.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/steps/step7-views.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+    'examples/tutorial/window-lifter/window-lifter.swaml': { differs: ['components', 'kinds'],
+        reason: 'SCH-R01 (0.5, ADR 0031): the test of an if in the braces of a state is a step like every other statement, so work of other occurrences ready at the same instant may run after it; the order of observations within some components changes, and a machine that waited for its input in 0.4 finds it already delivered (one receiveWait and one unlock fewer); every verdict, final store and state is kept' },
+};
 
 /** The subjects: every run of runs.json and the cases of every example (not under an invalid directory), with options. */
 async function subjects(read, examples, buildRoot) {
