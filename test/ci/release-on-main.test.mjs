@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { changelogDate, decide, evaluate, findReleaseCommit, lastCommitOfVersion, onFirstParentHistory, pinsEdition, releaseBody, releasePlan, ReleaseError,
-    workflowTokenCanTag }
+import { changelogDate, decide, evaluate, findReleaseCommit, lastCommitOfVersion, olderThan, onFirstParentHistory, pinsEdition, previousVersion,
+    previousVersionWarning, releaseBody, releasePlan, ReleaseError, workflowTokenCanTag }
     from '../../scripts/release-on-main.mjs';
 import { releaseTag } from '../../scripts/release-tags.mjs';
 
@@ -110,6 +110,47 @@ test('a tag pushed for a version fails every run of that version while its commi
     assert.equal(skip(ready({ notes: false, source: later })).warning, undefined);
 });
 
+test('a tag on a ready commit other than the release commit is released from it, with a warning', () => {
+    const found = 'b'.repeat(40);
+    const decision = decide(ready({ tagCommit: commit, found, source: later }));
+    assert.equal(decision.action, 'release');
+    assert.match(decision.warning, /^v0\.4\.0 names a{40}, not b{40}, the release commit main has for 0\.4\.0: it is released from a{40}/u);
+    assert.equal(decide(ready({ tagCommit: commit, found: commit })).warning, undefined);
+    // The advice for a tag that cannot release names the release commit main has, when that is another commit.
+    assert.throws(() => decide(ready({ tagCommit: commit, found, notes: false })), /Delete the tag \(git push origin :refs\/tags\/v0\.4\.0\): the merge that completes 0\.4\.0 tags its release commit; if that merge is on main already \(its release commit is now b{40}\), re-run the run of its push or run Release by hand with the commit b{40}\./u);
+});
+
+test('a malformed changelog date fails the run of its own push, and only warns in another push', () => {
+    const invalid = { changelog: 'invalid', changelogError: 'The 0.4.0 changelog heading needs a date YYYY-MM-DD: ## 0.4.0 — 10 December 2026' };
+    assert.throws(() => decide(ready(invalid)), /heading needs a date/u);
+    assert.match(skip(ready({ ...invalid, source: later })).warning, /heading needs a date/u);
+    // Not ready still comes first.
+    assert.equal(skip(ready({ ...invalid, notes: false })).warning, undefined);
+});
+
+test('a push of the next version warns while the version before looks passed over', () => {
+    const next = { source: later };
+    assert.equal(previousVersionWarning(ready({ ...next, released: true, tagCommit: commit })), null);
+    // Not ready and not tagged: left for a later release, nothing to say.
+    assert.equal(previousVersionWarning(ready({ ...next, notes: false })), null);
+    assert.equal(previousVersionWarning(ready({ ...next, commit: null })), null);
+    assert.match(previousVersionWarning(ready(next)),
+        /^v0\.4\.0 is not released, and main has moved on to another version: its release commit a{40} is ready\. .*run Release by hand with the commit a{40}\./u);
+    assert.match(previousVersionWarning(ready({ ...next, checksPassed: false })), /moved on to another version: Language checks have not passed .*re-run them/u);
+    assert.match(previousVersionWarning(ready({ ...next, tagCommit: commit })), /^v0\.4\.0 names a{40} but is not released.*run Release by hand with the commit a{40}\./u);
+    assert.match(previousVersionWarning(ready({ ...next, tagCommit: commit, notes: false })), /v0\.4\.0 names a{40}, which cannot release 0\.4\.0/u);
+});
+
+test('a version released after a newer one is not the latest release', () => {
+    assert.ok(olderThan('0.4.1', 'v0.4.2'));
+    assert.ok(olderThan('0.4.9', 'v0.5.0'));
+    assert.ok(olderThan('0.9.0', 'v0.10.0'));
+    assert.ok(!olderThan('0.4.2', 'v0.4.2'));
+    assert.ok(!olderThan('0.4.2', 'v0.4.1'));
+    assert.ok(!olderThan('0.4.1', null));
+    assert.ok(!olderThan('0.4.1', 'archive/v0.1.0'));
+});
+
 test('a commit named by hand must be ready', () => {
     for (const facts of [{ notes: false }, { changelog: 'Unreleased' }, { pinned: false }, { commitVersion: '0.3.3' }])
         assert.throws(() => decide(ready({ requested: true, source: '', ...facts })), ReleaseError, JSON.stringify(facts));
@@ -122,7 +163,7 @@ test('an inconsistent release commit fails the run of its own push, a run by han
     };
     fails({ standard: '3.2' }, /edition 3\.2/u);
     fails({ changelog: '2026-12-09' }, /dated 2026-12-09, but its release commit .* is from 2026-12-10 \(UTC\)\. Date the section/u);
-    fails({ checksPassed: false }, /Language checks have not passed .* Re-run them/u);
+    fails({ checksPassed: false }, /Language checks have not passed for the push of a{40} to main \(yet\): once they pass, the run of that push releases it\. If they failed or were cancelled, re-run them for that commit, or run Release by hand with a later commit of main that carries 0\.4\.0/u);
     fails({ canTag: false }, /GitHub does not let the workflow token tag a{40}.*git push origin v0\.4\.0\), then re-run this run, or run Release by hand with the commit a{40}\./u);
     assert.throws(() => evaluate(ready({ tagCommit: 'b'.repeat(40) })), /names b{40}, not the release commit/u);
     assert.throws(() => decide(ready({ released: true, tagCommit: null })), /release exists, but the tag/u);
@@ -236,6 +277,7 @@ const args = process.argv.slice(2), path = args.find(a => a.startsWith('repos/')
 const missing = () => { process.stderr.write('gh: Not Found (HTTP 404)\\n'); process.exit(1); };
 let m;
 if ((m = /releases\\/tags\\/(.+)$/.exec(path))) state.releases.includes(m[1]) ? console.log(1) : missing();
+else if (/releases\\/latest$/.test(path)) state.releases.length ? console.log(state.latest ?? state.releases.at(-1)) : missing();
 else if ((m = /git\\/ref\\/tags\\/(.+)$/.exec(path))) state.tags[m[1]] ? console.log('commit ' + state.tags[m[1]]) : missing();
 else if (/actions\\/workflows\\/ci\\.yml\\/runs$/.test(path)) console.log(state.passed.includes(args.find(a => a.startsWith('head_sha=')).slice(9)) ? 1 : 0);
 else { process.stderr.write('unexpected gh ' + args.join(' ') + '\\n'); process.exit(2); }
@@ -339,8 +381,11 @@ test('the run of a release commit\'s own push releases its version after a merge
     let result = runScript(t, root, state, { SOURCE_SHA: release });
     assert.deepEqual([result.status, result.outputs.release, result.outputs.tag, result.outputs.sha, result.outputs['create-tag']],
         [0, 'true', 'v0.4.1', release, 'true'], result.stdout + result.stderr);
-    // The run of the next merge is about 0.4.2, which is not ready: it passes over nothing.
+    // The run of the next merge is about 0.4.2, which is not ready; while 0.4.1 is not released yet, it says so.
     result = runScript(t, root, state, { SOURCE_SHA: next });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2']);
+    assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 is not released::.*its release commit ${release} is ready`, 'u'));
+    result = runScript(t, root, { ...state, releases: ['v0.4.1'], tags: { 'v0.4.1': release } }, { SOURCE_SHA: next });
     assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2']);
     assert.doesNotMatch(result.stdout, /::warning/u);
     // A tag pushed by hand for 0.4.1 after main moved on is released by a re-run of the release commit's run, or by a
@@ -425,6 +470,95 @@ test('a tag on a commit that cannot release its version fails the run instead of
     assert.match(result.stdout, /0\.4\.1 is not ready: its changelog section is not dated/u);
 });
 
+test('the next version\'s push warns when the run of the release before never ran, and stays quiet otherwise', t => {
+    const { root, merge } = scratchRepository(t);
+    const start = merge('start', { 'src/start.ts': 'x' });
+    const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const next = merge('next', { 'package.json': '{"version":"0.4.2"}\n', 'CHANGELOG.md': '# Changelog\n\n## 0.4.2\n\n## 0.4.1 — 2026-12-10\n' });
+    const tooling = merge('tooling', { 'src/x.ts': 'x' });
+    assert.deepEqual(previousVersion(root, next), { plan: releasePlan('0.4.1'), base: release });
+    assert.deepEqual(previousVersion(root, tooling), { plan: releasePlan('0.4.1'), base: release });
+    assert.deepEqual(previousVersion(root, release), { plan: releasePlan('0.3.3'), base: start });
+    // The Language checks of the release commit were cancelled by later pushes: its run never came.
+    const state = { releases: ['v0.3.3'], tags: { 'v0.3.3': 'x' }, passed: [next, tooling] };
+    for (const source of [next, tooling]) {
+        const result = runScript(t, root, state, { SOURCE_SHA: source });
+        assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2'], result.stdout + result.stderr);
+        assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 is not released::v0\\.4\\.1 is not released, and main has moved on to another `
+            + `version: Language checks have not passed for the push of ${release} to main \\(yet\\)`, 'u'));
+    }
+    // Its checks passed but its run did not release it.
+    let result = runScript(t, root, { ...state, passed: [release, next] }, { SOURCE_SHA: next });
+    assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 is not released::.*its release commit ${release} is ready\\. .*`
+        + `run Release by hand with the commit ${release}\\.`, 'u'));
+    // Tagged by hand and not released.
+    result = runScript(t, root, { ...state, passed: [release, next], tags: { ...state.tags, 'v0.4.1': release } }, { SOURCE_SHA: next });
+    assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 is not released::v0\\.4\\.1 names ${release} but is not released`, 'u'));
+    // Released, or never ready: nothing to say.
+    result = runScript(t, root, { ...state, releases: ['v0.3.3', 'v0.4.1'], tags: { ...state.tags, 'v0.4.1': release } }, { SOURCE_SHA: next });
+    assert.deepEqual([result.status, result.outputs.release], [0, 'false']);
+    assert.doesNotMatch(result.stdout, /::warning/u);
+});
+
+test('a version abandoned for the next one is not reported', t => {
+    const { root, merge } = scratchRepository(t);
+    const unfinished = merge('unfinished', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1\n' });
+    const next = merge('next', { 'package.json': '{"version":"0.5.0"}\n', 'CHANGELOG.md': '# Changelog\n\n## 0.5.0\n' });
+    const result = runScript(t, root, { releases: [], tags: {}, passed: [unfinished, next] }, { SOURCE_SHA: next });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.5.0'], result.stdout + result.stderr);
+    assert.doesNotMatch(result.stdout, /::warning/u);
+});
+
+test('a tag that cannot release names the release commit that a merge on main already completed', t => {
+    const { root, merge } = scratchRepository(t);
+    const early = merge('early', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n' });
+    const notes = merge('notes', { 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const later = merge('later', { 'src/x.ts': 'x' });
+    const result = runScript(t, root, { releases: [], tags: { 'v0.4.1': early }, passed: [early, notes, later] }, { SOURCE_SHA: notes });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, new RegExp(`::error::v0\\.4\\.1 names ${early}, which cannot release 0\\.4\\.1: docs/RELEASE_0_4_1\\.md is missing\\. `
+        + `Delete the tag .*its release commit is now ${notes}\\), re-run the run of its push or run Release by hand with the commit ${notes}\\.`, 'u'));
+});
+
+test('a tag pushed by hand on a ready commit after the release commit is released from it, with a warning', t => {
+    const { root, merge } = scratchRepository(t);
+    const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const tooling = merge('tooling', { 'src/x.ts': 'x' });
+    const result = runScript(t, root, { releases: [], tags: { 'v0.4.1': tooling }, passed: [release, tooling] }, { SOURCE_SHA: tooling });
+    assert.deepEqual([result.status, result.outputs.release, result.outputs.sha, result.outputs['create-tag']], [0, 'true', tooling, 'false']);
+    assert.match(result.stdout, new RegExp(`::warning title=v0\\.4\\.1 names another commit::v0\\.4\\.1 names ${tooling}, not ${release}`, 'u'));
+});
+
+test('a malformed changelog date fails the run of the release commit\'s push only', t => {
+    const { root, merge } = scratchRepository(t);
+    const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 10 December 2026\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const tooling = merge('tooling', { 'src/x.ts': 'x' });
+    const state = { releases: [], tags: {}, passed: [release, tooling] };
+    let result = runScript(t, root, state, { SOURCE_SHA: release });
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /::error::The 0\.4\.1 changelog heading needs a date YYYY-MM-DD/u);
+    result = runScript(t, root, state, { SOURCE_SHA: tooling });
+    assert.deepEqual([result.status, result.outputs.release], [0, 'false'], result.stdout + result.stderr);
+    assert.match(result.stdout, /::warning title=v0\.4\.1 is not released::The 0\.4\.1 changelog heading needs a date/u);
+});
+
+test('a version released after a newer one is created as not the latest release', t => {
+    const { root, merge } = scratchRepository(t);
+    const release = merge('release', { 'package.json': '{"version":"0.4.1"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
+        'CHANGELOG.md': '# Changelog\n\n## 0.4.1 — 2026-12-10\n', 'docs/RELEASE_0_4_1.md': 'notes\n' });
+    const state = { releases: [], tags: {}, passed: [release] };
+    assert.equal(runScript(t, root, state, { SOURCE_SHA: release }).outputs.latest, 'true');
+    assert.equal(runScript(t, root, { ...state, releases: ['v0.4.0'] }, { SOURCE_SHA: release }).outputs.latest, 'true');
+    const result = runScript(t, root, { ...state, releases: ['v0.4.2'] }, { RELEASE_COMMIT: release });
+    assert.deepEqual([result.outputs.release, result.outputs.latest], ['true', 'false']);
+    assert.match(result.stdout, /swa\.ml 0\.4\.1, notes only, not as the latest release\./u);
+});
+
 test('the script fails the run of a release whose published bytes changed', t => {
     const { root, merge } = scratchRepository(t);
     const release = merge('release', { 'package.json': '{"version":"0.4.0"}\n', 'spec/standard.json': '{"version":"0.4"}\n',
@@ -481,6 +615,8 @@ test('the release runs only for a passed push to main or by hand on main, and ne
     assert.equal(workflow.match(/SOURCE_SHA: /gu).length, 1);
     assert.match(workflow, /- name: Decide\n\s+id: decide\n\s+env:\n(?:\s+\w+: .*\n)*?\s+SOURCE_SHA: \$\{\{ github\.event\.workflow_run\.head_sha \}\}\n/u);
     assert.match(workflow, /\n\s+RELEASE_COMMIT: \$\{\{ needs\.decide\.outputs\.sha \}\}\n\s+run: node scripts\/release-on-main\.mjs/u);
+    // A version released after a newer one is not marked the latest release.
+    assert.match(workflow, /RELEASE_LATEST: \$\{\{ steps\.release\.outputs\.latest \}\}\n\s+run: \|\n(?:.*\n){1,2}.*--latest="\$RELEASE_LATEST"/u);
     // Only the job that tags, releases and dispatches Pages may write, one run at a time.
     assert.equal(workflow.match(/contents: write/gu).length, 1);
     assert.match(workflow, /concurrency:\n\s+group: release-on-main\n\s+cancel-in-progress: false\n\s+permissions:\n\s+contents: write\n\s+actions: write/u);

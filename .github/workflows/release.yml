@@ -6,15 +6,17 @@ name: Release
 # version that changed the version, the edition, the date of its changelog section, its release notes or, for X.Y.0,
 # the edition's reference, PDF, manifest, checksum or pin) must carry the version, the edition, notes and a changelog
 # section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A version that is not ready releases
-# nothing, and another push never releases it (it warns instead). For an X.Y.0 release, Publication and compatibility
-# then runs on that exact commit. This tags the commit, creates the GitHub release with the notes and, for X.Y.0, the
-# edition's PDF, manifest, checksum and reference, checks what the release serves and deploys the site (a tag pushed
-# with the workflow token starts no other workflow, so Pages is dispatched). GitHub refuses the workflow token a tag on
-# a commit that changed a workflow file once it is no longer a branch head: such a commit is tagged by hand, and a
-# re-run of its run, or a run by hand with the commit, releases the tag (so does any run for a push of its version);
-# a tag whose commit cannot release its version fails those runs. The repository variable RELEASE_ON_MERGE=false stops
-# the release on merge; running this workflow by hand on main releases the version on main from its release commit,
-# or the version of the commit given from that commit (dry run: decide only).
+# nothing, another push of the same version never releases it (it warns instead), and the first pushes of the next
+# version warn while it looks passed over (ready or tagged, but not released). For an X.Y.0 release, Publication and
+# compatibility then runs on that exact commit. This tags the commit, creates the GitHub release with the notes and,
+# for X.Y.0, the edition's PDF, manifest, checksum and reference (not as the latest release when a newer one exists),
+# checks what the release serves and deploys the site (a tag pushed with the workflow token starts no other workflow,
+# so Pages is dispatched). GitHub refuses the workflow token a tag on a commit that changed a workflow file once it is
+# no longer a branch head: such a commit is tagged by hand, and a re-run of its run, or a run by hand with the commit,
+# releases the tag (so does any run for a push of its version); a tag whose commit cannot release its version fails
+# those runs. The repository variable RELEASE_ON_MERGE=false stops the release on merge; running this workflow by hand
+# on main releases the version on main from its release commit, or the version of the commit given from that commit
+# (dry run: decide only).
 on:
   workflow_run:
     workflows: [Language checks]
@@ -135,10 +137,11 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
           RELEASE_NOTES: ${{ steps.release.outputs.notes }}
           RELEASE_ASSETS: ${{ steps.release.outputs.assets }}
+          RELEASE_LATEST: ${{ steps.release.outputs.latest }}
         run: |
           mapfile -t assets < "$RELEASE_ASSETS"
           gh release create "$RELEASE_TAG" --repo "$REPOSITORY" --verify-tag --title "swa.ml $RELEASE_VERSION" \
-            --notes-file "$RELEASE_NOTES" "${assets[@]}"
+            --notes-file "$RELEASE_NOTES" --latest="$RELEASE_LATEST" "${assets[@]}"
       - name: Check that the release serves the committed files
         if: (steps.release.outputs.release == 'true' || steps.release.outputs.published == 'true') && steps.release.outputs.publication == 'true'
         env:

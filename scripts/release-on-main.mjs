@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Decides whether main releases its version, and prepares that release, for .github/workflows/release.yml.
+// Decides whether a push to main, or a run by hand, releases a version, and prepares that release, for
+// .github/workflows/release.yml.
 //
 // Owner rule (10 December 2026): merging a release creates its tag, as in the editor repository. A run for the push of
 // a commit to main is about the version in that commit's package.json, never about main's head: a merge that changes
@@ -23,7 +24,9 @@
 // a newer version meanwhile; another push of the same version never does (it reports what it sees as a warning), so a
 // release that went wrong fails one run, not every run after it. Then re-run that run, or run Release by hand with the
 // commit to release, which must be on main's first-parent history and ready; a commit given releases the version it
-// carries, also when main has a newer one.
+// carries, also when main has a newer one. A run whose release commit never came (its Language checks were cancelled
+// or failed) is reported by the runs of the next version's pushes: they warn while the version before is ready or
+// tagged but not released. A version released after a newer one is not made the latest release.
 //
 // A tag that exists without its release (pushed by hand, or by a run that stopped after tagging) is released from the
 // commit it names by every run about its version, until that works, and fails them while that commit cannot release it;
@@ -78,7 +81,7 @@ export function changelogDate(changelog, version) {
     return null;
 }
 
-/** The commands that tag commit by hand; the next run of Release then releases the tag. */
+/** The commands that tag commit by hand; a re-run of its run, or a run of Release by hand with the commit, then releases the tag. */
 export const tagByHand = (tag, version, commit) =>
     `git fetch origin && git tag -a ${tag} -m "swa.ml ${version}" ${commit} && git push origin ${tag}`;
 
@@ -90,9 +93,11 @@ const afterTagByHand = commit => `re-run this run, or run Release by hand with t
  * createTag} or {action: 'skip', reason}; throws a ReleaseError when the commit must not be released as it is.
  *
  * facts: plan (releasePlan); tagCommit (the commit vX.Y.Z names, or null); commit (the release commit, or null when
- * main has none); requested (the commit was named by hand); checksPassed; commitVersion; standard (spec/standard.json
- * version); notes (the release notes exist); changelog (changelogDate); commitDay (UTC day of the commit); pinned (the
- * edition is in publishedEditions; read for X.Y.0 only); canTag (the workflow token may create a ref on the commit).
+ * main has none); found (the release commit main has for the version, whatever the tag names; null for a commit named
+ * by hand); requested (the commit was named by hand); checksPassed; commitVersion; standard (spec/standard.json
+ * version); notes (the release notes exist); changelog (changelogDate, or 'invalid' with changelogError);
+ * commitDay (UTC day of the commit); pinned (the edition is in publishedEditions; read for X.Y.0 only); canTag (the
+ * workflow token may create a ref on the commit).
  */
 export function evaluate(facts) {
     const { plan } = facts;
@@ -101,9 +106,13 @@ export function evaluate(facts) {
     // tag pushed for it, fails the run instead of being passed over.
     const notReady = reason => {
         if (facts.requested) throw new ReleaseError(`${facts.commit ?? 'The requested commit'} cannot release ${version}: ${reason}`);
-        if (facts.tagCommit)
+        if (facts.tagCommit) {
+            const merged = facts.found && facts.found !== facts.tagCommit
+                ? `; if that merge is on main already (its release commit is now ${facts.found}), re-run the run of its push or run Release `
+                    + `by hand with the commit ${facts.found}` : '';
             throw new ReleaseError(`${tag} names ${facts.tagCommit}, which cannot release ${version}: ${reason}. Delete the tag `
-                + `(git push origin :refs/tags/${tag}) and let the merge that completes ${version} tag its release commit.`);
+                + `(git push origin :refs/tags/${tag}): the merge that completes ${version} tags its release commit${merged}.`);
+        }
         return { action: 'skip', reason: `${version} is not ready: ${reason}` };
     };
     if (!facts.commit) return notReady('main has no commit with it');
@@ -114,14 +123,16 @@ export function evaluate(facts) {
     if (facts.changelog === 'Unreleased') return notReady(`its changelog section is not dated`);
     if (plan.publication && !facts.pinned)
         return notReady(`the ${edition} PDF, manifest and checksum are not pinned in scripts/check-frozen-publications.mjs`);
+    if (facts.changelog === 'invalid') throw new ReleaseError(facts.changelogError);
     if (facts.standard !== edition)
         throw new ReleaseError(`spec/standard.json at ${facts.commit} names the edition ${facts.standard}, but release ${version} is edition ${edition}`);
     if (facts.changelog !== facts.commitDay)
         throw new ReleaseError(`The ${version} changelog section is dated ${facts.changelog}, but its release commit ${facts.commit} is from `
             + `${facts.commitDay} (UTC). Date the section for the release day in a pull request; its merge releases it.`);
     if (!facts.checksPassed)
-        throw new ReleaseError(`Language checks have not passed for the push of ${facts.commit} to main. Re-run them for that commit, `
-            + 'or run Release with a later commit of main whose checks passed.');
+        throw new ReleaseError(`Language checks have not passed for the push of ${facts.commit} to main (yet): once they pass, the run of `
+            + `that push releases it. If they failed or were cancelled, re-run them for that commit, or run Release by hand with a later `
+            + `commit of main that carries ${version} and whose checks passed.`);
     if (facts.tagCommit && facts.tagCommit !== facts.commit)
         throw new ReleaseError(`${tag} names ${facts.tagCommit}, not the release commit ${facts.commit}`);
     if (!facts.tagCommit && !facts.canTag)
@@ -156,7 +167,34 @@ export function decide(facts) {
     if (otherPush && verdict.action === 'release')
         return { action: 'skip', reason: `${tag} is not released`, warning: `${tag} is not released: its release commit ${facts.commit} is not `
             + `this push. The run of its own push releases it; if that run did not, run Release by hand with the commit ${facts.commit}.` };
+    // A tag pushed by hand is released from the commit it names, which may not be the release commit main has for it.
+    if (verdict.action === 'release' && facts.tagCommit && facts.found && facts.found !== facts.tagCommit)
+        return { ...verdict, warning: `${tag} names ${facts.tagCommit}, not ${facts.found}, the release commit main has for ${facts.plan.version}: `
+            + `it is released from ${facts.tagCommit}, whose release files are checked as those of any release commit.` };
     return verdict;
+}
+
+/**
+ * What a run for a push says about the version main carried before the version of the commit pushed (this run releases
+ * nothing of it; the runs of its own pushes do): a warning when that version looks passed over, or null. A version
+ * that is released, or not ready and not tagged (left for the next one), is not reported. facts are those of decide.
+ */
+export function previousVersionWarning(facts) {
+    const { tag } = facts.plan;
+    if (facts.released) return null;
+    let verdict;
+    try {
+        verdict = evaluate(facts);
+    } catch (error) {
+        if (!(error instanceof ReleaseError)) throw error;
+        return `${tag} is not released, and main has moved on to another version: ${error.message}`;
+    }
+    if (verdict.action !== 'release') return null;
+    return facts.tagCommit
+        ? `${tag} names ${facts.tagCommit} but is not released, and main has moved on to another version: re-run the run of the push of `
+            + `${facts.tagCommit}, or run Release by hand with the commit ${facts.tagCommit}.`
+        : `${tag} is not released, and main has moved on to another version: its release commit ${facts.commit} is ready. The run of its `
+            + `own push releases it; if that run did not, run Release by hand with the commit ${facts.commit}.`;
 }
 
 /** Code spans of one line kept as they are; fn rewrites the text between them. */
@@ -347,51 +385,31 @@ function summary(text) {
 
 const escapeCommand = text => text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
 
-async function main() {
-    const root = fileURLToPath(new URL('..', import.meta.url));
-    const repository = process.env.REPOSITORY ?? '';
-    if (!/^[\w.-]+\/[\w.-]+$/u.test(repository)) throw new ReleaseError('REPOSITORY must name owner/repository');
-    const head = gitOrNull(root, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}')?.trim();
-    if (!head) throw new ReleaseError('The checkout needs origin/main with its history (fetch-depth: 0)');
-    const source = process.env.SOURCE_SHA ?? '';
-    if (source && !/^[0-9a-f]{40}$/u.test(source)) throw new ReleaseError('SOURCE_SHA must be a full commit hash');
-    const requestedName = (process.env.RELEASE_COMMIT ?? '').trim();
-    if (requestedName && !/^[0-9a-f]{7,40}$/u.test(requestedName)) throw new ReleaseError('The commit to release must be a commit hash');
-    if (source && requestedName) throw new ReleaseError('Give SOURCE_SHA (a run for a push) or RELEASE_COMMIT (the commit to release), not both');
-    // A run for a push is about the commit pushed. Without it, the run would take the version of main's head instead,
-    // which a later merge may have changed, and pass over the release of the commit pushed.
-    if (!source && !requestedName && process.env.GITHUB_EVENT_NAME === 'workflow_run')
-        throw new ReleaseError('A run for a push to main needs SOURCE_SHA, the commit whose push passed Language checks');
-
-    const firstParent = commit => gitOrNull(root, 'cat-file', '-e', `${commit}^{commit}`) !== null && onFirstParentHistory(root, head, commit);
-    if (source && !firstParent(source))
-        throw new ReleaseError(`${source}, whose push passed Language checks, is not a commit of main's first-parent history`);
-    // A commit named by hand, or chosen by the decide job, releases its own version, even once main has a newer one.
-    const requested = Boolean(requestedName);
-    let commit = null;
-    if (requested) {
-        commit = gitOrNull(root, 'rev-parse', '--verify', '--quiet', `${requestedName}^{commit}`)?.trim() ?? null;
-        if (!commit || !firstParent(commit)) throw new ReleaseError(`${requestedName} is not a commit of main's first-parent history`);
-    }
-
-    // The version of this run: that of the commit named, of the commit pushed, or (a run by hand without a commit) of
-    // main's head.
-    const plan = releasePlan(jsonVersion(git(root, 'show', `${commit ?? (source || head)}:package.json`)));
-    if (plan.publication && releaseTag(plan.edition).tag !== plan.tag)
-        throw new ReleaseError(`scripts/release-tags.mjs tags the edition ${plan.edition} as ${releaseTag(plan.edition).tag}, not ${plan.tag}`);
+/**
+ * The facts about plan's version for decide: the release commit (the commit named by hand, the commit the version's
+ * tag names, or the one found back from base) and whether it is ready; for X.Y.0, the release commit's tree, whose
+ * frozen-publication check runs when the decision is to release.
+ */
+async function examine({ root, repository, head, firstParent }, plan, { named = null, base = head, source = '' }) {
     const released = apiOrNull(`repos/${repository}/releases/tags/${plan.tag}`, '--jq', '.id') !== null;
     const tagCommit = remoteTagCommit(repository, plan.tag);
     if (tagCommit && !firstParent(tagCommit))
         throw new ReleaseError(`${plan.tag} names ${tagCommit}, which is not a commit of main's first-parent history`);
-    if (!requested) commit = tagCommit ?? findReleaseCommit(root, source ? lastCommitOfVersion(root, head, source, plan.version) : head, plan);
-
+    // A released version needs only its tag; the release commit is looked for otherwise.
+    const found = named || released ? null : findReleaseCommit(root, base, plan);
+    const commit = named ?? tagCommit ?? found;
     const read = path => commit ? gitOrNull(root, 'show', `${commit}:${path}`) : null;
-    const facts = { plan, released, tagCommit, commit, requested, source };
+    const facts = { plan, released, tagCommit, commit, found, requested: Boolean(named), source };
     if (commit && !released) {
         facts.commitVersion = jsonVersion(read('package.json'));
         facts.standard = jsonVersion(read('spec/standard.json'));
         facts.notes = read(plan.notes) !== null;
-        facts.changelog = changelogDate(read('CHANGELOG.md') ?? '', plan.version);
+        try {
+            facts.changelog = changelogDate(read('CHANGELOG.md') ?? '', plan.version);
+        } catch (error) {
+            if (!(error instanceof ReleaseError)) throw error;
+            Object.assign(facts, { changelog: 'invalid', changelogError: error.message });
+        }
         facts.commitDay = new Date(Number(git(root, 'show', '-s', '--format=%ct', commit).trim()) * 1000).toISOString().slice(0, 10);
         facts.checksPassed = checksPassed(repository, commit);
         facts.canTag = workflowTokenCanTag(root, head, commit);
@@ -416,35 +434,129 @@ async function main() {
             }
         }
     }
+    const releaseTree = async () => {
+        if (!tree && plan.publication) await checkout();
+        return tree;
+    };
+    return { facts, commit, read, releaseTree };
+}
+
+/**
+ * The version main carried before the version of commit, and the last commit that carried it: the first parent of the
+ * last first-parent commit up to commit that changed the version in package.json. Null when there is none, or when
+ * that version is no release version X.Y.Z.
+ */
+export function previousVersion(root, commit) {
+    const version = of => jsonVersion(gitOrNull(root, 'show', `${of}:package.json`));
+    for (const changed of git(root, 'rev-list', '--first-parent', commit, '--', 'package.json').split('\n').filter(Boolean)) {
+        const parent = gitOrNull(root, 'rev-parse', '--verify', '--quiet', `${changed}^1`)?.trim();
+        if (!parent) return null;
+        const before = version(parent);
+        if (before === version(changed)) continue;
+        try {
+            return { plan: releasePlan(before), base: parent };
+        } catch {
+            return null;
+        }
+    }
+    return null;
+}
+
+/** Whether version X.Y.Z is lower than the version of tag vX.Y.Z (false when tag names no such version). */
+export function olderThan(version, tag) {
+    const parse = text => /^(\d+)\.(\d+)\.(\d+)$/u.exec(text ?? '')?.slice(1).map(Number) ?? null;
+    const a = parse(version), b = parse(/^v(.*)$/u.exec(tag ?? '')?.[1]);
+    if (!a || !b) return false;
+    for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+    return false;
+}
+
+function warn(title, text) {
+    console.log(`::warning title=${title}::${escapeCommand(text)}`);
+    summary(text);
+}
+
+async function main() {
+    const root = fileURLToPath(new URL('..', import.meta.url));
+    const repository = process.env.REPOSITORY ?? '';
+    if (!/^[\w.-]+\/[\w.-]+$/u.test(repository)) throw new ReleaseError('REPOSITORY must name owner/repository');
+    const head = gitOrNull(root, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}')?.trim();
+    if (!head) throw new ReleaseError('The checkout needs origin/main with its history (fetch-depth: 0)');
+    const source = process.env.SOURCE_SHA ?? '';
+    if (source && !/^[0-9a-f]{40}$/u.test(source)) throw new ReleaseError('SOURCE_SHA must be a full commit hash');
+    const requestedName = (process.env.RELEASE_COMMIT ?? '').trim();
+    if (requestedName && !/^[0-9a-f]{7,40}$/u.test(requestedName)) throw new ReleaseError('The commit to release must be a commit hash');
+    if (source && requestedName) throw new ReleaseError('Give SOURCE_SHA (a run for a push) or RELEASE_COMMIT (the commit to release), not both');
+    // A run for a push is about the commit pushed. Without it, the run would take the version of main's head instead,
+    // which a later merge may have changed, and pass over the release of the commit pushed.
+    if (!source && !requestedName && process.env.GITHUB_EVENT_NAME === 'workflow_run')
+        throw new ReleaseError('A run for a push to main needs SOURCE_SHA, the commit whose push passed Language checks');
+
+    const firstParent = commit => gitOrNull(root, 'cat-file', '-e', `${commit}^{commit}`) !== null && onFirstParentHistory(root, head, commit);
+    if (source && !firstParent(source))
+        throw new ReleaseError(`${source}, whose push passed Language checks, is not a commit of main's first-parent history`);
+    // A commit named by hand, or chosen by the decide job, releases its own version, even once main has a newer one.
+    let named = null;
+    if (requestedName) {
+        named = gitOrNull(root, 'rev-parse', '--verify', '--quiet', `${requestedName}^{commit}`)?.trim() ?? null;
+        if (!named || !firstParent(named)) throw new ReleaseError(`${requestedName} is not a commit of main's first-parent history`);
+    }
+    const context = { root, repository, head, firstParent };
+
+    // A run for a push also says when the version main carried before looks passed over: the run of its release commit
+    // may not have run (its Language checks were cancelled or failed) before a merge moved main to the next version.
+    if (source) {
+        const previous = previousVersion(root, source);
+        if (previous) {
+            let warning;
+            try {
+                warning = previousVersionWarning((await examine(context, previous.plan, { base: previous.base, source })).facts);
+            } catch (error) {
+                if (!(error instanceof ReleaseError)) throw error;
+                warning = `${previous.plan.tag} is not released, and main has moved on to another version: ${error.message}`;
+            }
+            if (warning) warn(`${previous.plan.tag} is not released`, warning);
+        }
+    }
+
+    // The version of this run: that of the commit named, of the commit pushed, or (a run by hand without a commit) of
+    // main's head.
+    const plan = releasePlan(jsonVersion(git(root, 'show', `${named ?? (source || head)}:package.json`)));
+    if (plan.publication && releaseTag(plan.edition).tag !== plan.tag)
+        throw new ReleaseError(`scripts/release-tags.mjs tags the edition ${plan.edition} as ${releaseTag(plan.edition).tag}, not ${plan.tag}`);
+    const base = source ? lastCommitOfVersion(root, head, source, plan.version) : head;
+    const { facts, commit, read, releaseTree } = await examine(context, plan, { named, base, source });
 
     const decision = decide(facts);
+    if (decision.warning) warn(decision.action === 'skip' ? `${plan.tag} is not released` : `${plan.tag} names another commit`, decision.warning);
     if (decision.action === 'skip') {
-        if (decision.warning) console.log(`::warning title=${plan.tag} is not released::${escapeCommand(decision.warning)}`);
         console.log(`Nothing to release: ${decision.reason}.`);
-        summary(`Nothing to release: ${decision.reason}.${decision.warning ? `\n\n${decision.warning}` : ''}`);
+        summary(`Nothing to release: ${decision.reason}.`);
         output({ release: 'false', published: 'false', tag: plan.tag, version: plan.version, sha: commit ?? '', publication: String(plan.publication) });
         return;
     }
 
     // The notes and files of the release, as the release commit has them.
-    if (plan.publication && !tree) await checkout();
     const directory = process.env.RUNNER_TEMP || mkdtempSync(join(tmpdir(), 'release-'));
     const notes = join(directory, `release-${plan.version}.md`);
     const body = releaseBody(read(plan.notes) ?? '', { repository, tag: plan.tag, notes: plan.notes, assets: plan.assets });
     writeFileSync(notes, body.endsWith('\n') ? body : `${body}\n`);
     const assets = join(directory, `release-${plan.version}-assets.txt`);
+    const tree = await releaseTree();
     const files = plan.assets.map(path => resolve(tree, ...path.split('/')));
     for (const file of files) if (!existsSync(file)) throw new ReleaseError(`The release file ${file} is missing`);
     writeFileSync(assets, files.map(file => `${file}\n`).join(''));
 
     const release = decision.action === 'release';
+    // A version released after a newer one (its run came late) does not become the latest release.
+    const latest = !release || !olderThan(plan.version, apiOrNull(`repos/${repository}/releases/latest`, '--jq', '.tag_name'));
     const what = !release ? `${plan.tag} is released from ${commit}`
         : decision.createTag ? `Release ${plan.tag} from ${commit}, tagging it` : `Release ${plan.tag}, which names ${commit}`;
     const contents = plan.publication ? `edition ${plan.edition}, with its PDF, manifest, checksum and reference` : 'notes only';
-    console.log(`${what}: swa.ml ${plan.version}, ${contents}.`);
-    summary(`### ${what}\n\nswa.ml ${plan.version}, ${contents}.\n\n<details><summary>Release notes</summary>\n\n${body}\n\n</details>`);
+    console.log(`${what}: swa.ml ${plan.version}, ${contents}${latest ? '' : ', not as the latest release'}.`);
+    summary(`### ${what}\n\nswa.ml ${plan.version}, ${contents}${latest ? '' : ', not as the latest release'}.\n\n<details><summary>Release notes</summary>\n\n${body}\n\n</details>`);
     output({ release: String(release), published: String(!release), tag: plan.tag, version: plan.version, sha: commit,
-        publication: String(plan.publication), 'create-tag': String(release && decision.createTag), notes, assets });
+        publication: String(plan.publication), 'create-tag': String(release && decision.createTag), latest: String(latest), notes, assets });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
