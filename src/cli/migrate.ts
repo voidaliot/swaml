@@ -4,7 +4,7 @@ import { join, relative, resolve } from 'node:path';
 import { migrateFile, validateMigrated, type FileMigration } from '../migrate/tools.js';
 import { withoutLanguageVersion } from './options.js';
 
-export const MIGRATE_USAGE = 'swaml migrate [--write] file.swaml|directory [more files or directories...]';
+export const MIGRATE_USAGE = 'swaml migrate [--write] [--allow-timer-ties] file.swaml|directory [more files or directories...]';
 /** Directories a directory walk never enters. */
 const SKIPPED = new Set(['node_modules', 'out', '.git']);
 
@@ -82,9 +82,10 @@ const RESTING = 'A file left as it is gets no exit;: a state in it with nothing 
  * file that cannot be read.
  */
 export async function migrateCommand(args: string[]): Promise<number> {
-    let paths: string[], write = false;
+    let paths: string[], write = false, allowTimerTies = false;
     try {
         paths = withoutLanguageVersion(args).filter(a => {
+            if (a === '--allow-timer-ties') return !(allowTimerTies = true);
             if (a === '--write')
                 return !(write = true);
             if (a.startsWith('-'))
@@ -127,8 +128,9 @@ export async function migrateCommand(args: string[]): Promise<number> {
         }
     }
     // Each file is migrated with the others of the run, where a region's operation may find what it calls (review E-3).
+    const options = { allowTimerTies, peers: new Map() };
     for (const file of files)
-        results.set(file, await migrateFile(sources.get(file)!, files.filter(f => f !== file).map(f => sources.get(f)!)));
+        results.set(file, await migrateFile(sources.get(file)!, files.filter(f => f !== file).map(f => sources.get(f)!), options));
     const shown = (file: string) => relative(process.cwd(), file) || file;
     let failed = false;
     const migrated = [...results].filter(([, r]) => r.text !== undefined).map(([f]) => f);
