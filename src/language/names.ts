@@ -81,11 +81,11 @@ export function formatName(name: string, edition: NameEdition | number = SWAML_L
 export function formatQualifiedName(name: string, edition: NameEdition | number = SWAML_LANGUAGE_VERSION): string { const e = editionOf(edition); return name.split('::').map(part => formatName(part, e)).join('::'); }
 /** A name in single quotes with escapes, whatever its spelling, for example 'Pump'. */
 export function quoteName(name: string): string { return `'${name.replace(/[\\']/g, c => '\\' + c)}'`; }
-/** Source spelling of an occurrence or member path; literal indexes stay unquoted. */
+/** Source spelling of an occurrence or member path; literal indexes and basic index names (PRT-S06) stay unquoted. */
 export function formatPath(path: string, edition: NameEdition | number = SWAML_LANGUAGE_VERSION): string {
     edition = editionOf(edition);
     const colon = path.lastIndexOf('::'), head = colon < 0 ? '' : formatQualifiedName(path.slice(0, colon), edition) + '::';
-    return head + path.slice(colon < 0 ? 0 : colon + 2).split('.').map(part => { const [, name, index] = /^(.*?)((?:\[\d+\])?)$/.exec(part)!; return formatName(name, edition) + index; }).join('.');
+    return head + path.slice(colon < 0 ? 0 : colon + 2).split('.').map(part => { const [, name, index] = /^(.*?)((?:\[(?:\d+|[_a-zA-Z]\w*)\])?)$/.exec(part)!; return formatName(name, edition) + index; }).join('.');
 }
 /** Name services bound to one edition, for hosts that pass them as callbacks: namesFor('2.2').formatName. */
 export function namesFor(edition: NameEdition) {

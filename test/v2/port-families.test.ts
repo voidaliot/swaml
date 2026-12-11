@@ -263,3 +263,53 @@ test('PRT-S06 PRT-S07 references and rename follow a port family through element
     const changes = Object.values(edit?.changes ?? {}).flat().concat((edit?.documentChanges ?? []).flatMap(c => 'edits' in c ? c.edits as never[] : []));
     assert.equal(changes.length, 2);
 });
+
+test('review S2 a port count beyond the reference limit is SW2013 and nothing expands it; a count that is not a safe integer is SW2004', async () => {
+    const at = (count: string) => `package T { port def Tick { provides event tick(n: int); } component def C { optional port p: Tick[${count}]; } component Demo: C; }`;
+    const started = Date.now();
+    assert.deepEqual(await errors(at('10000000')), [['SW2013', 'The count of port p exceeds the reference validation limit of 10000 ports (PRT-S01).']]);
+    assert.deepEqual(await errors(at('4294967296')), [['SW2013', 'The count of port p exceeds the reference validation limit of 10000 ports (PRT-S01).']]);
+    assert.deepEqual(await errors(at('99999999999999999999')), [['SW2004', 'The count of port p must be a positive safe integer (PRT-S01).']]);
+    assert.ok(Date.now() - started < 10_000, 'no count is expanded element by element');
+    assert.deepEqual(await errors(at('10000')), []);
+});
+
+test('review S3 sampling an element that is not forwarded is valid when another element of the family is forwarded', async () => {
+    const P = `port def Link { provides event frame(n: int); provides attribute level: int = 0; }
+  component def Chan { port up: Link; attribute id: int = 0; operation go() { id = id + 1; send up.frame(id); send up.level(id); } schedule { on every 1ms go(); } }
+  component def Sink { reversed port inp: Link; attribute v: int = 0; operation take(n: int) { v = n + inp.level; } schedule { on receive inp.frame(n) take(n); } }`;
+    const box = (read: string) => `package T { ${P}
+    component def Box { reversed port inp: Link[2]; component f: Sink; attribute v: int = 0; connect (inp[1], f.inp);
+      operation take(n: int) { var z: uint = 0; v = n + ${read}; } schedule { on receive inp[0].frame(n) take(n); } }
+    component def D { component c: Chan[2]; component b: Box; connect (c.up, b.inp); }
+    component Demo: D; }`;
+    const r = await valid(box('inp[0].level'));
+    const run = simulate([r.model], 'T::Demo', { untilNs: 2_000_000 });
+    assert.equal((run.stores['Demo.b'] as { v: number }).v, 4);
+    assert.deepEqual((await errors(box('inp[1].level')))[0], ['SW2005', 'inp.level cannot be sampled: inp[1] is a forwarded boundary.']);
+    // A name may read the forwarded element when it runs, so it is refused too.
+    assert.deepEqual((await errors(box('inp[z].level')))[0], ['SW2005', 'inp.level cannot be sampled: inp[1] is a forwarded boundary.']);
+});
+
+test('review S8 N2 an index on a single port is PRT-D01 in a sampled read and in an input, without further errors', async () => {
+    const single = (body: string, entry: string) => model(`component def Hub {
+    reversed port lower: Link;
+    attribute seen: int = 0;
+    operation take(k: uint, f: int) { ${body} send lower.ack(f); }
+    schedule { ${entry} }
+  }`, 'component chan: Chan; component hub: Hub; connect (chan.up, hub.lower);');
+    assert.deepEqual(await errors(single('seen = lower[0].level;', 'on receive lower.frame(f) take(0, f);')), [['SW2002', 'lower is a single port and takes no index (PRT-D01).']]);
+    assert.deepEqual(await errors(single('seen = f + lower.level;', 'on receive lower[k].frame(f) take(k, f);')), [['SW2002', 'lower is a single port and takes no index (PRT-D01).']]);
+});
+
+test('review N3 N4 an addition entry that differs only in the name of its bound index is the inherited entry; messages keep index names unquoted', async () => {
+    const source = `package A {
+  port def T { provides event tick(n: int); }
+  component def H { reversed port inp: T[2]; attribute got: int = 0; operation take(k: uint, n: int) { got = got + n; } schedule { on receive inp[k].tick(n) take(k, n); } }
+  component def S { component h: H; }
+  component def X specializes S { component h { schedule { on receive inp[j].tick(n) take(j, n); } } }
+}`;
+    const r = await parse(source);
+    const warnings = (r.doc.diagnostics ?? []).filter(d => d.code === 'SW2023').map(d => d.message);
+    assert.deepEqual(warnings, ['Entry on receive inp[j].tick take is already inherited from A::H; this one is ignored. Write redefines to replace it.']);
+});

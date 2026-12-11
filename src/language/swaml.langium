@@ -76,7 +76,7 @@ Fail: 'fail' reason=STRING ';';
 Assert: 'assert' condition=Expression ';';
 // 0.5 (EXP-G01): a case script expects a message between parts of its subject: the sender's occurrence, port and member,
 // optionally its values and the operation that sends it, the receiver, and optionally by when (EXP-S01 to EXP-S07).
-Expect: 'expect' sender=Path ('(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';
+Expect: 'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';
 StateAction: 'on' kind=('entry'|'exit') body=Block;
 Deployment: 'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';
 Placement: 'deploy' target=Path? 'on' node=Path ';';

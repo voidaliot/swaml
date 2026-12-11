@@ -142,7 +142,7 @@ type Yield = {
     /** The evaluated value of a computed receive timeout, recorded on its receiveWait observation (WP4-T01). */
     durationNs?: number;
 } | {
-    /** 0.5: an expect with within waits for a matching offer or its deadline (EXP-R03). */
+    /** 0.5: an expect waits for a matching offer until the end of the instant start + D, D 0 without within (EXP-R03). */
     kind: 'expect';
     timeout: number;
     matches: (sent: Sent) => boolean;
@@ -373,6 +373,11 @@ type Correlation = {
     /** Statement identity of the requesting call. */
     origin?: string;
 };
+/**
+ * 0.5 (EXP-R03): the phase of an expectation's settling event. Every other event of an instant has a lower phase
+ * (deadlines 0, timers 1, releases, deliveries and waits 2, continuations 4), so it runs when no work is left at its time.
+ */
+const END_OF_INSTANT = 9;
 type Event = {
     time: number;
     phase: number;
@@ -1149,9 +1154,13 @@ class Interpreter {
                 f.periodic.done++;
                 this.releaseSuccessors(f);
             }
-            // An expectation's deadline wins a tie with an offer at the same instant, as a receive timeout does (EXP-R03).
-            if (y.kind === 'receive' && y.timeout !== undefined || y.kind === 'expect')
+            if (y.kind === 'receive' && y.timeout !== undefined)
                 this.at(this.time + y.timeout!, 1, () => { if (f.token === token && f.suspended)
+                    this.resume(f, {}); }, () => f.token === token && !f.done, f.key);
+            // An expectation settles at the end of the instant start + D (EXP-R03, approver ruling): its event runs after
+            // every other event of that instant, so no order of equal-time work decides the verdict.
+            if (y.kind === 'expect')
+                this.at(this.time + y.timeout, END_OF_INSTANT, () => { if (f.token === token && f.suspended)
                     this.resume(f, {}); }, () => f.token === token && !f.done, f.key);
             if (y.kind === 'request')
                 this.request(f, y);
@@ -2650,9 +2659,11 @@ class Interpreter {
         const from = this.expectFloor(), start = this.time;
         const matches = (x: Sent) => x.ordinal > from && this.expectMatches(resolved, values, x);
         let met = this.sent.find(matches);
-        if (!met && deadline !== undefined) {
-            const reply = yield { kind: 'expect', timeout: deadline, matches, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
-            met = reply?.sent && reply.sent.time < start + deadline ? reply.sent : undefined;
+        // A plain expect settles at the end of its instant, as within 0; within D at the end of the instant start + D,
+        // inclusive (EXP-R03, approver ruling): the verdict never depends on the order of equal-time work.
+        if (!met) {
+            const reply = yield { kind: 'expect', timeout: deadline ?? 0, matches, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
+            met = reply?.sent && reply.sent.time <= start + (deadline ?? 0) ? reply.sent : undefined;
         }
         f.at = s;
         if (met) {
@@ -2662,7 +2673,7 @@ class Interpreter {
         }
         const near = this.nearest(resolved, values, from);
         this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'missed', ...(near ? { nearest: near.id } : {}) });
-        const none = deadline === undefined ? 'no such message had been sent (within waits for one)' : 'no such message was sent in time';
+        const none = deadline === undefined ? 'no such message was sent by the end of its instant (within waits longer)' : 'no such message was sent in time';
         throw new RuntimeFault('Expectation', `Expectation not met: ${s.$cstNode!.text.replace(/\s*;\s*$/, '')}: ${near ? this.nearMiss(resolved, values, near, from) : none}`);
     }
     /** 0.5: the offer ordinal after which an expectation is met (EXP-R02). */

@@ -342,7 +342,7 @@
       "normative": "docs/spec/04-systems-and-conformance.md",
       "summary": "In a case script, checks that one part of the subject sends a message to another, and fails the case when it is not sent.",
       "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
-      "example": "'expect' sender=Path ('(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
       "contextual": true,
       "productions": [
         "Expect",
@@ -396,7 +396,7 @@
       "normative": "docs/spec/04-systems-and-conformance.md",
       "summary": "In expect, names the operation of the sender that must send the message.",
       "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
-      "example": "'expect' sender=Path ('(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
       "contextual": true,
       "productions": [
         "Expect",
@@ -1052,7 +1052,7 @@
       "normative": "docs/spec/04-systems-and-conformance.md",
       "summary": "In expect, waits up to a duration for the message to be sent.",
       "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
-      "example": "'expect' sender=Path ('(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
       "contextual": true,
       "productions": [
         "Expect",

@@ -874,10 +874,18 @@ export function segment(text: string): { name: string; index?: string } {
 /** Whether an index text is a literal (PRT-S03); any other index text is a name (PRT-S06, PRT-S07). */
 export const isLiteralIndex = (index: string): boolean => /^\d+$/.test(index);
 /** The count of a port family (0.5, PRT-S01), or undefined for a single port. */
-export function portSize(p: a.PortUsage): number | undefined { return p.size; }
+export function portSize(p: a.PortUsage): number | undefined { return p.size === undefined ? undefined : validPortCount(p.size) ? p.size : 1; }
+/**
+ * The reference validation limit of the count of one port family (PRT-S01, SW2013), as for expanded occurrences. A count
+ * that is not a positive safe integer up to it is an error, and tools read such a family as one element, so nothing
+ * expands it (review S2).
+ */
+export const PORT_COUNT_LIMIT = 10000;
+export const validPortCount = (n: number): boolean => Number.isSafeInteger(n) && n >= 1 && n <= PORT_COUNT_LIMIT;
 /** The ports of one port usage in an occurrence (PRT-S02): its name for a single port, name[0] to name[n-1] for a family. */
 export function portElements(p: a.PortUsage): string[] {
-    return p.size === undefined ? [p.name] : Array.from({ length: p.size }, (_, i) => `${p.name}[${i}]`);
+    const size = portSize(p);
+    return size === undefined ? [p.name] : Array.from({ length: size }, (_, i) => `${p.name}[${i}]`);
 }
 /**
  * The connection end at path in c, one port: an owned port or a port of an immediate child, with the literal index a
@@ -1197,7 +1205,8 @@ export function sampledReadForm(e: a.ReferenceExpression, c: Structure): { port:
     // 0.5 (PRT-S06): an element of a port family is read as p[i].m, which parses as the path p, the index i and the field m.
     if (parts.length === 1 && e.index && e.selectors[0]?.field !== undefined) {
         const port = ownedPorts(c).get(parts[0]), member = port && portMembers(port).find(m => m.name === e.selectors[0].field);
-        if (!port || portSize(port) === undefined || !member || !optsIn(member) || localVisible(e, parts[0]))
+        // A single port read with an index is still this form, so the validator says it takes none (PRT-D01, review S8).
+        if (!port || !member || !optsIn(member) || localVisible(e, parts[0]))
             return undefined;
         return { port, member, steps: valueSteps(e).slice(2), element: e.index };
     }
@@ -1228,7 +1237,17 @@ export function forwardedPorts(c: Structure): Set<string> {
 export function sampledMembers(c: Structure): Set<string> {
     return new Set(sampledReads(c).map(r => r.port.name + '.' + r.member.name));
 }
-export type SampledRead = { node: a.ReferenceExpression; port: a.PortUsage; member: a.PortMember };
+export type SampledRead = { node: a.ReferenceExpression; port: a.PortUsage; member: a.PortMember; element?: a.Expression };
+/**
+ * The ports a sampled read may read (PRT-S02, PRT-S06): the port itself, the element a literal index names, or every
+ * element of the family for an index name, which the read evaluates when it runs.
+ */
+export function sampledElements(read: { port: a.PortUsage; element?: a.Expression }): string[] {
+    const e = read.element;
+    if (e && a.isLiteral(e) && e.number !== undefined && !e.$cstNode?.text.includes('.') && portSize(read.port) !== undefined)
+        return [`${read.port.name}[${e.number}]`];
+    return portElements(read.port);
+}
 /**
  * The sampled reads of required attributes in c (see sampledMembers), each with its port and member, in source order:
  * the bodies of its executables (nested operations included) and the arguments and release guards of its schedule
@@ -1246,7 +1265,7 @@ export function sampledReads(c: Structure): SampledRead[] {
             if (a.isReferenceExpression(n)) {
                 const form = sampledReadForm(n, c);
                 if (form && isSampledMember(form.port, form.member))
-                    result.push({ node: n, port: form.port, member: form.member });
+                    result.push({ node: n, port: form.port, member: form.member, ...(form.element ? { element: form.element } : {}) });
             }
     cache?.set(c, result);
     return result;
@@ -1922,6 +1941,8 @@ export type ExpectationProblem =
     | { kind: 'portIndex'; end: 'sender' | 'receiver'; port: a.PortUsage; index: string; size?: number; at: string }
     | { kind: 'missing'; end: 'sender' | 'receiver'; what: 'part' | 'port' | 'partOrPort' | 'member'; at: string; structure: Structure; name: string; port?: a.PortUsage }
     | { kind: 'direction'; port: a.PortUsage; member: a.PortMember; at: string }
+    | { kind: 'forwarded'; member: a.PortMember; at: string; leaf: string }
+    | { kind: 'partFamily'; end: 'sender' | 'receiver'; path: string; size: number }
     | { kind: 'shape'; end: 'sender' | 'receiver'; path: string }
     | { kind: 'route'; from: string; to: string; member: a.PortMember; port: a.PortUsage; reached: string[] }
     | { kind: 'operation'; at: string; structure: Structure; name: string };
@@ -1955,6 +1976,10 @@ function expectedPort(structure: Structure, at: string, rest: Step[], end: 'send
     if (!step || step.field === undefined)
         return { problem: { kind: 'shape', end, path: at } };
     const port = members(structure).filter(a.isPortUsage).find(x => x.name === step.field);
+    // A part family named without its index is no occurrence (WP1-S06, review S4): it is not missing either.
+    const family = !port ? members(structure).filter(a.isComponentUsage).find(x => x.name === step.field && partSize(x) !== undefined) : undefined;
+    if (family)
+        return { problem: { kind: 'partFamily', end, path: `${at}.${family.name}`, size: partSize(family)! } };
     if (!port) {
         // A sender path ends with port.member, so a name followed by two more is a part; a receiver's last name may be either.
         const what = rest.length > (end === 'sender' ? 2 : 1) && rest[1]?.field !== undefined ? 'part' : end === 'receiver' && rest.length === 1 ? 'partOrPort' : 'port';
@@ -2010,14 +2035,20 @@ export function expectation(n: a.Expect): { expectation?: Expectation; problems:
     // The routes of the member from the sender's port, as a run of the package makes them (chapter 2.3, PRT-S04).
     const p = owner(scenario, a.isPackage)!;
     const { links, leaf } = connectionRoutes(p), source = leaf(port.portPath);
+    // A forwarded boundary sends nothing itself: the run offers the message at the port it forwards (EXP-S02, review S1).
+    if (source !== port.portPath)
+        return { problems: [...problems, { kind: 'forwarded', member, at: port.portPath, leaf: source }] };
     const reached = links.filter(l => l.ends.includes(source)).map(l => l.ends.find(e => e !== source) ?? source).filter(target => {
         const element = target.split('.').at(-1)!, occurrence = target.slice(0, target.length - element.length - 1);
         const o = occurrences(subject).find(x => x.path === occurrence), tp = o && members(o.structure).filter(a.isPortUsage).find(x => x.name === segment(element).name);
         const m = tp && portMembers(tp).find(x => x.name === member.name && x.kind === member.kind);
         return !!m && direction(tp!, m) === (member.kind === 'operation' ? 'provides' : 'requires');
     });
+    // A receiver takes the message at one of its ports, or at a port inside it that one of its boundary ports forwards
+    // to (EXP-S03, review S7): the run offers it to the leaf port.
     const ownerOf = (target: string) => target.slice(0, target.lastIndexOf('.'));
-    const targets = reached.filter(t => receiverPort ? t === receiverPort.portPath : ownerOf(t) === to.occurrence);
+    const boundary = members(to.structure).filter(a.isPortUsage).flatMap(q => portElements(q).map(e => `${to.occurrence}.${e}`));
+    const targets = reached.filter(t => receiverPort ? t === receiverPort.portPath || leaf(receiverPort.portPath) === t : ownerOf(t) === to.occurrence || boundary.some(q => leaf(q) === t));
     if (!targets.length)
         problems.push({ kind: 'route', from: port.portPath, to: receiverPort?.portPath ?? to.occurrence, member, port: port.port, reached });
     return {

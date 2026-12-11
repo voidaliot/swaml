@@ -1,4 +1,4 @@
-import { CstUtils, DefaultLexer, DefaultLexerErrorMessageProvider, DefaultTokenBuilder, type LangiumCoreServices, type LeafCstNode, type LangiumDocument, type Lexer } from 'langium';
+import { AstUtils, CstUtils, DefaultLexer, DefaultLexerErrorMessageProvider, DefaultTokenBuilder, GrammarAST, type LangiumCoreServices, type LeafCstNode, type LangiumDocument, type Lexer } from 'langium';
 import type { Formatter } from 'langium/lsp';
 import type { TextEdit } from 'vscode-languageserver';
 import { isArrayLiteral, isAssociation, isParallel, isRecordLiteral, isUnaryExpression, type Association } from './generated/ast.js';
@@ -88,8 +88,17 @@ function associationLines(tokens: readonly LeafCstNode[]): string[] {
 }
 
 /** Tokens after which an opening parenthesis is spaced rather than attached as a call. */
-// wait, after, every, deadline and within (0.5, EXP-G01) precede the parentheses of a computed duration (WP4-M08).
-const SPACED_BEFORE_PARENTHESIS = ['if', 'else', 'while', 'until', 'for', 'connect', 'wait', 'after', 'every', 'deadline', 'within', 'or', '=', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%', 'and', 'return', 'not'];
+// wait, after, every and deadline precede the parentheses of a computed duration (WP4-M08).
+const SPACED_BEFORE_PARENTHESIS = ['if', 'else', 'while', 'until', 'for', 'connect', 'wait', 'after', 'every', 'deadline', 'or', '=', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%', 'and', 'return', 'not'];
+
+/**
+ * Whether a token is the word within of an expectation (0.5, EXP-G01), which precedes the parentheses of a computed
+ * deadline. within is a contextual word: a name within, such as an operation within(x), keeps its call spelling.
+ */
+function isExpectWithin(token: LeafCstNode | undefined): boolean {
+    const g = token?.grammarSource;
+    return !!g && GrammarAST.isKeyword(g) && g.value === 'within' && AstUtils.getContainerOfType(g, GrammarAST.isParserRule)?.name === 'Expect';
+}
 
 /** Whether the comment at index i stands between else and if, with only comments around it. */
 function betweenElseAndIf(tokens: readonly LeafCstNode[], i: number): boolean {
@@ -163,7 +172,7 @@ function canonical(tokens: LeafCstNode[], eol: string): string {
         }
         else if (text === '(') {
             // A parenthesized branch of a conditional is spaced after its condition: if (c) (a + b) else (a - b).
-            if (!glue && (SPACED_BEFORE_PARENTHESIS.includes(previous) || previous === ')' || p.line.trimStart().startsWith('connect ')))
+            if (!glue && (SPACED_BEFORE_PARENTHESIS.includes(previous) || isExpectWithin(tokens[i - 1]) || previous === ')' || p.line.trimStart().startsWith('connect ')))
                 p.space();
             p.append('(');
             parens++;

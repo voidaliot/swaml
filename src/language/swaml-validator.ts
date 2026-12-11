@@ -2,7 +2,7 @@ import { AstUtils, CstUtils, GrammarUtils, type AstNode, type ValidationAcceptor
 import type { Range } from 'vscode-languageserver';
 import type { LangiumServices } from 'langium/lsp';
 import * as a from './generated/ast.js';
-import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, endpoint, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
+import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, PORT_COUNT_LIMIT, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, endpoint, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
 import { MESSAGE_SPELLING, decodeQuotedName, formatName, formatPath, formatQualifiedName, nameProblem } from './names.js';
 import { staleWrite, STALE_READ_WORK_LIMIT, type StaleReadBudget, type Summary } from './stale-read.js';
 const EXPRESSION_TYPES = new Set(['ConditionalExpression', 'BinaryExpression', 'UnaryExpression', 'Literal', 'CallExpression', 'TryExpression', 'ReferenceExpression', 'RecordLiteral', 'ArrayLiteral']);
@@ -13,7 +13,7 @@ const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = 
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
 import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart, hasDefinition } from './semantic.js';
 import { localVisible as localVisibleName, connectionPairs, packageConnectionPairs, expandPackageEnd, portSize, portElements, elementKeys, memberPath, indexBinding, isLiteralIndex, segment, expectation, sendsExpected, type PairProblem, type ConnectionPair, type ExpectationProblem } from './semantic.js';
-import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
+import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, sampledElements, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
 import { coreText, deploymentPlan, durationText, entryLabel, pathText, predecessors, statementText, suspendSite, type DeploymentPlan, type EntryPlacement, type OsTask } from './placement.js';
@@ -245,6 +245,8 @@ export class SwamlValidator {
                 this.port(portMembers(m), m);
                 if (m.size !== undefined && (!Number.isSafeInteger(m.size) || m.size < 1))
                     this.report(m, 'SW2004', `The count of port ${formatName(m.name, MESSAGE_SPELLING)} must be a positive safe integer (PRT-S01).`, false, this.at(m, 'size'));
+                else if (m.size !== undefined && m.size > PORT_COUNT_LIMIT)
+                    this.report(m, 'SW2013', `The count of port ${formatName(m.name, MESSAGE_SPELLING)} exceeds the reference validation limit of ${PORT_COUNT_LIMIT} ports (PRT-S01).`, false, this.at(m, 'size'));
             }
             if (a.isComponentUsage(m))
                 this.structure(m, new Set([...stack, c]));
@@ -683,8 +685,10 @@ export class SwamlValidator {
         // 0.5 (PRT-S06): an element of a family is read by a literal or a visible integral name, p[i].m.
         if (!this.portIndex(e, 'path', form.port, form.element, env, false, 'SW2006'))
             return '?';
-        if (portElements(form.port).some(x => forwardedPorts(c).has(x))) {
-            this.report(e, 'SW2005', `${text} cannot be sampled: ${formatName(form.port.name, MESSAGE_SPELLING)} is a forwarded boundary.`);
+        // Each element is a port of its own (PRT-S02): only an element the read may read counts (review S3).
+        const forwarded = sampledElements(form).find(x => forwardedPorts(c).has(x));
+        if (forwarded) {
+            this.report(e, 'SW2005', `${text} cannot be sampled: ${formatPath(forwarded, MESSAGE_SPELLING)} is a forwarded boundary.`);
             return '?';
         }
         if (!op && !this.constantDivision) {
@@ -789,9 +793,10 @@ export class SwamlValidator {
                     this.report(port, 'SW2004', `Sampled attribute ${formatName(member.name, MESSAGE_SPELLING)} of ${definition} must keep type ${typeKey(read.member.type)}: ${who} samples ${text}.`);
                     reported.add(path);
                 }
-                const link = portElements(read.port).some(x => forwarded.has(x)) ? c.members.filter(a.isConnect).find(l => l.source === read.port.name || l.target === read.port.name) : undefined;
+                const element = sampledElements(read).find(x => forwarded.has(x));
+                const link = element ? c.members.filter(a.isConnect).find(l => [l.source, l.target].some(end => end === read.port.name || end === element)) : undefined;
                 if (link && !reported.has(path)) {
-                    this.report(link, 'SW2005', `${text} cannot be sampled: ${formatName(read.port.name, MESSAGE_SPELLING)} is a forwarded boundary; ${who} samples it.`);
+                    this.report(link, 'SW2005', `${text} cannot be sampled: ${formatPath(element!, MESSAGE_SPELLING)} is a forwarded boundary; ${who} samples it.`);
                     reported.add(path);
                 }
                 if (reported.has(path))
@@ -1500,7 +1505,8 @@ export class SwamlValidator {
             typeValues([]);
             return;
         }
-        if (s.args.length && s.args.length !== x.valueTypes.length)
+        // Parentheses state the values, also none: pay() of a member that carries one is an error, pay alone takes any (EXP-S05).
+        if (s.values && s.args.length !== x.valueTypes.length)
             this.report(s, 'SW2002', `${formatName(x.sender.member.name, MESSAGE_SPELLING)} carries ${x.valueTypes.length} value${x.valueTypes.length === 1 ? '' : 's'}${x.kind === 'request' ? ' in its request' : ''}; the expectation names ${s.args.length} (EXP-D08).`, false, this.at(s, 'sender'));
         typeValues(x.valueTypes);
         if (x.operation && !sendsExpected(x.operation, x.sender.structure, x.sender.port, x.sender.index, x.sender.member)) {
@@ -1530,6 +1536,12 @@ export class SwamlValidator {
             }
             case 'direction':
                 this.report(s, 'SW2030', `${path(problem.at)}.${name(problem.member.name)} is a ${direction(problem.port, problem.member)} ${problem.member.kind}: a part sends its provided events and attributes and the requests of its required operations (EXP-D04).`, false, at('sender'));
+                break;
+            case 'partFamily':
+                this.report(s, 'SW2002', `${path(problem.path)} is a part family of ${problem.size} and takes a literal index, as ${path(problem.path)}[0] (EXP-D02).`, false, at(problem.end));
+                break;
+            case 'forwarded':
+                this.report(s, 'SW2030', `${path(problem.at)} forwards ${name(problem.member.name)} from ${path(problem.leaf)}, which sends it: name that port, as ${path(problem.leaf)}.${name(problem.member.name)} (EXP-D04).`, false, at('sender'));
                 break;
             case 'route':
                 this.report(s, 'SW2030', `No route takes ${name(problem.member.name)} from ${path(problem.from)} to ${path(problem.to)}${problem.reached.length ? `; it reaches ${problem.reached.map(path).join(', ')}` : ''}: connect them (EXP-D05).`, false, { ...at('receiver'), data: { missing: 'route', from: problem.from, to: problem.to, member: problem.member.name } });
@@ -1578,10 +1590,13 @@ export class SwamlValidator {
      * message comes through, as a uint that cannot be assigned. A family without an index is SW2005 (PRT-D06).
      */
     private indexBound(n: AstNode, port: a.PortUsage, index: string | undefined, env: Env, result: Env): Env {
-        if (this.portIndex(n, 'endpoint', port, index, env, true, 'SW2005') && index !== undefined && !isLiteralIndex(index)) {
-            if (result.has(index) && !env.has(index))
+        const valid = this.portIndex(n, 'endpoint', port, index, env, true, 'SW2005');
+        if (index !== undefined && !isLiteralIndex(index)) {
+            if (valid && result.has(index) && !env.has(index))
                 this.report(n, 'SW2002', `${formatName(index, MESSAGE_SPELLING)} names both the index and a value of the message (PRT-D08).`, false, this.at(n, 'endpoint'));
-            result.set(index, { type: 'uint', mutable: false });
+            // Bound also after an index error, so its uses add no unknown-name errors (review N2).
+            if (valid || !env.has(index) && !result.has(index))
+                result.set(index, { type: 'uint', mutable: false });
         }
         return result;
     }
@@ -2035,8 +2050,9 @@ export class SwamlValidator {
                     return '';
                 // Tokens, with the first name of a reference to a binding written as its position (quoted names included).
                 return CstUtils.flattenCst(x.$cstNode).filter(l => !l.hidden).map(l => {
-                    const ref = l.astNode, name = l.text.startsWith("'") ? decodeQuotedName(l.text) : l.text, at = of.bindings.indexOf(name);
-                    return at >= 0 && a.isReferenceExpression(ref) && ref.$cstNode && CstUtils.flattenCst(ref.$cstNode).find(t => !t.hidden) === l && ref.path.split('.')[0] === name ? `#${at}` : name;
+                    // A bound port index (PRT-S07) is compared as the index, whatever its name (review N3).
+                    const ref = l.astNode, name = l.text.startsWith("'") ? decodeQuotedName(l.text) : l.text, at = of.bindings.indexOf(name), bound = indexBinding(of.endpoint) === name;
+                    return (at >= 0 || bound) && a.isReferenceExpression(ref) && ref.$cstNode && CstUtils.flattenCst(ref.$cstNode).find(t => !t.hidden) === l && ref.path.split('.')[0] === name ? (at >= 0 ? `#${at}` : '#index') : name;
                 }).join(' ');
             };
             const deadline = (x: a.ScheduleEntry) => x.deadline ? String(nanos(x.deadline)) : text(x.deadlineValue, x);

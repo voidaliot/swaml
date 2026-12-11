@@ -114,6 +114,9 @@ test('EXP-D08 values are typed as the payload: an attribute, the event parameter
     assert.deepEqual(await diagnostics('expect m.controller.bank.authorize(5, 1) to m.host;'), [['SW2002', 'authorize carries 1 value in its request; the expectation names 2 (EXP-D08).', 'm.controller.bank.authorize', undefined]]);
     assert.deepEqual(await diagnostics('expect m.controller.cash.pay(true) to m.dispenser;'), [['SW2002', 'Expected uint, received bool.', 'true', undefined]]);
     assert.deepEqual(await diagnostics('expect m.controller.wd.alive(true) to m.monitor;'), []);
+    // Empty parentheses state no values (review S5): pay() names none of the one pay carries; pay alone takes any.
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay() to m.dispenser;'), [['SW2002', 'pay carries 1 value; the expectation names 0 (EXP-D08).', 'm.controller.cash.pay', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay to m.dispenser;'), []);
 });
 
 test('EXP-M01 expectation() resolves the sender, the member, the receiver\'s reached ports and the from operation for tools', async () => {
@@ -147,12 +150,19 @@ test('EXP-R04 a missed expectation fails the case with reason Expectation, namin
     assert.equal(none.result.source, 'Shop::Script/0');
 });
 
-test('EXP-R03 a plain expect needs the message already sent; within waits until the deadline, which wins a tie', async () => {
+test('EXP-R03 a plain expect settles at the end of its instant; within D at the end of the instant start + D, inclusive', async () => {
+    // withdraw sends pay(10) in the same instant as the script's send: met whatever the order of that instant's work.
     const plain = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser;');
-    assert.equal(plain.result.message, 'Expectation not met: expect m.controller.cash.pay(10) to m.dispenser: no such message had been sent (within waits for one)');
-    // tick sends alive(false) at 10 ms: a deadline at exactly 10 ms is first, 11 ms meets it.
-    const tie = await play('expect m.controller.wd.alive(false) to m.monitor within 10ms;');
-    assert.deepEqual([tie.result.result, tie.result.timeNs, tie.expects[0].result], ['fail', 10_000_000, 'missed']);
+    assert.deepEqual([plain.result.result, plain.expects[0].result, plain.expects[0].offeredNs], ['pass', 'met', 0]);
+    // tick sends alive(false) at 10 ms: one instant later than the statement, so a plain expect at 9 ms misses it.
+    const later = await play('wait 9ms; expect m.controller.wd.alive(false) to m.monitor;');
+    assert.deepEqual([later.result.result, later.result.timeNs], ['fail', 9_000_000]);
+    assert.equal(later.result.message, 'Expectation not met: expect m.controller.wd.alive(false) to m.monitor: no such message was sent by the end of its instant (within waits longer)');
+    // A message at exactly start + D meets within D; within 9ms fails at the end of 9 ms.
+    const exact = await play('expect m.controller.wd.alive(false) to m.monitor within 10ms;');
+    assert.deepEqual([exact.result.result, exact.expects[0].result, exact.expects[0].offeredNs], ['pass', 'met', 10_000_000]);
+    const short = await play('expect m.controller.wd.alive(false) to m.monitor within 9ms;');
+    assert.deepEqual([short.result.result, short.result.timeNs, short.expects[0].result], ['fail', 9_000_000, 'missed']);
     const before = await play('expect m.controller.wd.alive(false) to m.monitor within 11ms;');
     assert.deepEqual([before.result.result, before.expects[0].offeredNs], ['pass', 10_000_000]);
     // A computed deadline is evaluated when the statement starts and recorded on its wait.
@@ -162,6 +172,18 @@ test('EXP-R03 a plain expect needs the message already sent; within waits until 
     // The timing view shows the script suspended while it waits, from the expectWait to the offer that met it.
     const script = projectOperationTiming(before.result.run!).intervals.filter(x => x.subject === before.result.case);
     assert.deepEqual(script.map(x => [x.phase, x.startNs, x.endNs]).filter(([phase]) => phase === 'expectWait'), [['expectWait', 0, 10_000_000]]);
+});
+
+test('EXP-R03 a plain expect right after the script\'s send has the same verdict unplaced and on a Task of priority 10', async () => {
+    const script = 'send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser;';
+    const placed = shop(script, `component def Ecu specializes Node { component t1: Task { redefines const attribute kind: TaskKind = TaskKind.extended; redefines const attribute priority: uint = 10; } }
+  component ecu: Ecu;
+  deployment D of m on ecu { deploy on t1; }`).replace('package Shop {', 'package Shop {\n  import Swaml::Platform;\n  import Swaml::Os;');
+    const r = await valid(placed);
+    const onTask = runCase([r.model], 'Shop::Script', { untilNs: 100_000_000 });
+    const unplaced = await play(script);
+    assert.ok(onTask.run!.trace.some(t => t.kind === 'release' && typeof t.task === 'string'), 'the controller runs on t1');
+    assert.deepEqual([onTask.result, unplaced.result.result], ['pass', 'pass']);
 });
 
 test('EXP-R02 expectations match in written order: each after the message the previous one matched, so one message never meets two', async () => {
@@ -182,6 +204,11 @@ test('EXP-T01 a run whose script has no expect statement records no expect obser
 test('EXP-G01 the formatter writes expect on one line, with within spaced before a computed deadline', async () => {
     const r = await valid(shop('var d: uint = 1ms;\n    expect   m.controller.wd.alive( true )from tick to m.monitor within(d * 2);'));
     assert.match(formatDocument(r.doc), /\n {4}expect m\.controller\.wd\.alive\(true\) from tick to m\.monitor within \(d \* 2\);\n/);
+    // A name within keeps its call spelling, as in 0.4 (review S6): only the word of an expectation is spaced.
+    const named = await valid('package P { component def C { attribute v: int = 0; operation within(x: int) returns int { return x; } operation go() { v = within(3); } schedule { on start go(); } } }');
+    const formatted = formatDocument(named.doc);
+    assert.match(formatted, /operation within\(x: int\) returns int/);
+    assert.match(formatted, /v = within\(3\);/);
 });
 
 test('EXP-G01 malformed expectations recover without exceptions', async () => {
@@ -235,4 +262,47 @@ test('EXP-S01 references follow the sender, the receiver and the from operation 
     const at = (name: string) => refs.filter(x => x.symbol.name === name).map(x => r.doc.textDocument.offsetAt(x.range.start)).filter(o => o > source.indexOf('expect m.'));
     for (const name of ['controller', 'cash', 'pay', 'withdraw', 'dispenser'])
         assert.ok(at(name).length >= 1, name);
+});
+
+const composite = (defs: string, script: string) => `package P {
+  port def Tick { provides event tick(n: int); }
+  port def Go { provides event go(); }
+  component def Src { port out: Tick; attribute n: int = 0; operation fire() { n = n + 1; send out.tick(n); } schedule { on every 1ms fire(); } }
+  component def Sink { reversed port inp: Tick; attribute got: int = 0; operation take(n: int) { got = got + n; } schedule { on receive inp.tick(n) take(n); } }
+  ${defs}
+  component def Act { port go: Go; }
+  component s: Sys; component act: Act;
+  use case C of s { ${script} }
+  connect (act.go, s.go);
+  associate act to C;
+}`;
+const SYS = 'component def Sys { reversed port go: Go; operation g() {} schedule { on receive go.go() g(); }';
+
+test('review S1 a forwarded boundary port is no sender: SW2030 names the port that sends; that port meets the expectation', async () => {
+    const defs = `component def Inner { port out: Tick; component src: Src; connect (src.out, out); }
+  ${SYS} component inner: Inner; component sink: Sink; connect (inner.out, sink.inp); }`;
+    const bad = await parse(composite(defs, 'expect s.inner.out.tick(1) to s.sink within 2ms;'));
+    assert.deepEqual(bad.errors.map(e => [e.code, e.message]), [['SW2030', "s.inner.'out' forwards tick from s.inner.src.'out', which sends it: name that port, as s.inner.src.'out'.tick (EXP-D04)."]]);
+    const r = await valid(composite(defs, 'expect s.inner.src.out.tick(1) from fire to s.sink within 2ms;'));
+    const result = runCase([r.model], 'P::C', { untilNs: 10_000_000 });
+    assert.equal(result.result, 'pass');
+});
+
+test('review S7 a composite receiver, or its boundary port, takes the message its boundary forwards inside', async () => {
+    const defs = `component def Inner { reversed port inp: Tick; component sink: Sink; connect (inp, sink.inp); }
+  ${SYS} component src: Src; component inner: Inner; connect (src.out, inner.inp); }`;
+    for (const receiver of ['s.inner', 's.inner.inp', 's.inner.sink']) {
+        const r = await valid(composite(defs, `expect s.src.out.tick(1) to ${receiver} within 2ms;`));
+        const result = runCase([r.model], 'P::C', { untilNs: 10_000_000 });
+        assert.equal(result.result, 'pass', receiver);
+        assert.deepEqual(result.run!.trace.filter(t => t.kind === 'expect').map(t => t.targetPort), ['s.inner.sink.inp']);
+    }
+});
+
+test('review S4 a part family named without its index in an expectation says it takes a literal index; nothing is missing', async () => {
+    const defs = `${SYS} component src: Src[2]; component a: Sink; connect (src.out, a.inp); }`;
+    const sender = await parse(composite(defs, 'expect s.src.out.tick(1) to s.a;'));
+    assert.deepEqual(sender.errors.map(e => [e.code, e.message, (e.data as { missing?: string } | undefined)?.missing]), [['SW2002', 's.src is a part family of 2 and takes a literal index, as s.src[0] (EXP-D02).', undefined]]);
+    const receiver = await parse(composite(`${SYS} component src: Src[2]; component a: Sink; connect (src.out, a.inp); }`, 'expect s.a.inp.tick(1) to s.src;'));
+    assert.ok(receiver.errors.every(e => !(e.data as { missing?: string } | undefined)?.missing));
 });
