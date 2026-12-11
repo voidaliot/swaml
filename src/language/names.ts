@@ -1,8 +1,10 @@
 /** Portable name spelling shared by the language core and hosts. No host I/O. */
 import { SWAML_LANGUAGE_VERSION, editionRank } from './edition.js';
 export const BASIC_NAME = /^[_a-zA-Z]\w*$/;
-/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01); 0.4 drops times (KWR-G01). */
-export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'to', 'us', 'use', 'view']);
+/** Grammar words that remain legal names outside their syntactic positions. From 3.0, view, state, in and out are contextual (WP2-S01); from 3.1, parallel (PAR-G01); 0.4 drops times (KWR-G01); 0.5 adds expect, from and within (EXP-G01). */
+export const CONTEXTUAL_KEYWORDS: ReadonlySet<string> = new Set(['associate', 'by', 'case', 'expect', 'from', 'in', 'kind', 'ms', 'name', 'ns', 'out', 'parallel', 'path', 'reversed', 's', 'state', 'test', 'to', 'us', 'use', 'view', 'within']);
+/** The grammar words new in 0.5, ordinary names before it and contextual from 0.5 (EXP-G01): a 0.4 name expect stays a basic name. */
+export const KEYWORDS_FROM_0_5: ReadonlySet<string> = new Set(['expect', 'from', 'within']);
 /** Reserved words need a quoted name, for example 'operation'. Checked against the grammar by the test suite. */
 export const RESERVED_WORDS: ReadonlySet<string> = new Set(['after', 'and', 'assert', 'attribute', 'bool', 'byte', 'component', 'concurrent', 'connect', 'const', 'datatype', 'deadline', 'def', 'deploy', 'deployment', 'else', 'entry', 'enum', 'event', 'every', 'exit', 'fail', 'false', 'for', 'if', 'import', 'include', 'int', 'not', 'of', 'on', 'operation', 'optional', 'or', 'package', 'port', 'provides', 'qos', 'real', 'receive', 'recursive', 'redefines', 'requirement', 'requires', 'return', 'returns', 'satisfy', 'schedule', 'send', 'specializes', 'start', 'string', 'true', 'try', 'uint', 'until', 'var', 'verify', 'wait', 'where', 'while']);
 /** The words that were reserved in 2.2 and are contextual from 3.0 (WP2-S01). */
@@ -29,7 +31,7 @@ export const CONTEXTUAL_RETIRED_IN_0_4: ReadonlySet<string> = new Set(['times'])
 /** The reserved words of a 3.0, 3.1 or 3.2 workspace. Checked against the kept 3.2 grammar by the test suite. */
 export const RESERVED_WORDS_3_2: ReadonlySet<string> = new Set([...RESERVED_WORDS, ...RETIRED_IN_0_4]);
 /** The contextual words of a 3.0, 3.1 or 3.2 workspace. */
-export const CONTEXTUAL_KEYWORDS_3_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS, ...CONTEXTUAL_RETIRED_IN_0_4]);
+export const CONTEXTUAL_KEYWORDS_3_2: ReadonlySet<string> = new Set([...CONTEXTUAL_KEYWORDS, ...CONTEXTUAL_RETIRED_IN_0_4].filter(word => !KEYWORDS_FROM_0_5.has(word)));
 /** The reserved words of a 2.2 (or earlier 2.x) workspace, which still quote view, state, in and out (WP2-M01). Checked against the kept 2.2 grammar by the test suite. */
 export const RESERVED_WORDS_2_2: ReadonlySet<string> = new Set([...RESERVED_WORDS_3_2, ...CONTEXTUAL_FROM_3_0, ...RETIRED_IN_3_0]);
 /** The contextual words of a 2.2 workspace. */

@@ -1,7 +1,7 @@
 import * as a from './generated/ast.js';
 import { formatName, formatPath, formatQualifiedName } from './names.js';
 import { deploymentPlan } from './placement.js';
-import { endpoint, isExecutable, members, owner, packageEndpoint } from './semantic.js';
+import { connectionPairs, endpoint, isExecutable, members, owner, packageConnectionPairs, packageEndpoint, pairIdentity } from './semantic.js';
 /**
  * The target binding of swa.ml 3.0 (WP8-M02, WP8-M03): the schema swaml-binding/1 of spec/binding.schema.json and
  * the resolution of its identities against a validated model. Portable: the host reads the file and the sources.
@@ -123,17 +123,23 @@ export function checkBinding(value: unknown, models: readonly a.Model[]): Bindin
     resolved.operations = plan.software.flatMap(o => members(o.structure).filter(isExecutable).map(op => `${formatPath(o.path)}.${formatName(op.name)}`));
     resolved.tasks = plan.tasks.map(t => formatPath(t.path));
     const forwarding: string[] = [];
+    // A connect of whole port family ends makes one route per joined pair, name[i] (PRT-S04, PRT-T01); a connect of
+    // single ports keeps its 0.4 identity, so a 0.4 binding resolves unchanged under swaml-binding/1.
     for (const o of plan.software)
         members(o.structure).filter(a.isConnect).forEach((l, i) => {
-            const id = `${formatPath(o.path)}.${l.name !== undefined ? formatName(l.name) : `@connect${i}`}`;
-            const left = endpoint(o.structure, l.source), right = endpoint(o.structure, l.target);
-            (left && right && left.child !== right.child ? forwarding : resolved.connections).push(id);
+            const base = `${formatPath(o.path)}.${l.name !== undefined ? formatName(l.name) : `@connect${i}`}`;
+            for (const pair of connectionPairs(o.structure, l).pairs) {
+                const left = endpoint(o.structure, pair.source), right = endpoint(o.structure, pair.target);
+                (left && right && left.child !== right.child ? forwarding : resolved.connections).push(pairIdentity(base, pair));
+            }
         });
     const pkg = owner(plan.root, a.isPackage);
     pkg?.connections.forEach((l, i) => {
-        const ends = [packageEndpoint(pkg, l.source), packageEndpoint(pkg, l.target)];
-        if (ends[0] && ends[1] && ends.some(e => e!.structure === plan.root))
-            resolved.connections.push(l.name !== undefined ? formatName(l.name) : `@package${i}`);
+        for (const pair of packageConnectionPairs(pkg, l).pairs) {
+            const ends = [packageEndpoint(pkg, pair.source), packageEndpoint(pkg, pair.target)];
+            if (ends[0] && ends[1] && ends.some(e => e!.structure === plan.root))
+                resolved.connections.push(pairIdentity(l.name !== undefined ? formatName(l.name) : `@package${i}`, pair));
+        }
     });
     const resolve = (key: 'costs' | 'budgets' | 'crossCoreLatencyNs', field: string, known: string[], what: string, hint?: (id: string) => string | undefined) => {
         const seen = new Map<string, number>(), set = new Set(known);

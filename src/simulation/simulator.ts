@@ -2,6 +2,7 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
+import { connectionPairs, packageConnectionPairs, pairIdentity, portElements, portSize, endpointMatches, concreteIndex, indexBinding, segment, isLiteralIndex, expectation, type Expectation } from '../language/semantic.js';
 import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
@@ -98,6 +99,22 @@ type Reply = {
     pending?: boolean;
     /** A periodic machine is released (SIF-R14): one look at its current state. */
     release?: boolean;
+    /** 0.5: the offer that met the expectation a script waits at (EXP-R03). */
+    sent?: Sent;
+};
+/** 0.5: a message the run offered, kept while a case script has expectations (EXP-R01). */
+type Sent = {
+    /** The ordinal of its offer observation: the order of sending (EXP-R02). */
+    ordinal: number;
+    time: number;
+    id: string;
+    source: string;
+    target: string;
+    member: string;
+    kind: Message['kind'];
+    args: Value[];
+    /** The operations that were running in the sending activation: its own and those it was calling. */
+    senders: string[];
 };
 type Yield = {
     kind: 'step';
@@ -123,6 +140,12 @@ type Yield = {
     /** A periodic machine waits for its next release (SIF-R14); nothing else ends this wait. */
     periodic?: boolean;
     /** The evaluated value of a computed receive timeout, recorded on its receiveWait observation (WP4-T01). */
+    durationNs?: number;
+} | {
+    /** 0.5: an expect with within waits for a matching offer or its deadline (EXP-R03). */
+    kind: 'expect';
+    timeout: number;
+    matches: (sent: Sent) => boolean;
     durationNs?: number;
 };
 /**
@@ -236,6 +259,8 @@ type Frame = {
     escape?: ReturnValue | JumpSignal;
     /** 3.1: the parts this frame forked so far, so that every part of the activation has its own id (PAR-T01). */
     forked?: number;
+    /** 0.5: the operations this frame is calling, innermost last, for expect ... from (EXP-R01). */
+    stack?: Executable[];
 };
 /**
  * 3.1: the parts of one parallel (PAR-R01 to PAR-R08). The parts are frames of the owner's activation; they share its
@@ -306,6 +331,15 @@ type Route = {
  * (WP6-R02, owner decision B of WP6).
  */
 type SampleCell = { value: Value; type: string; consumed: boolean; offer: number };
+/** Whether one of the source endpoints names the concrete endpoint, a literal element or every element of a family (PRT-S07). */
+function anyMatches(patterns: ReadonlySet<string>, concrete: string): boolean {
+    if (patterns.has(concrete))
+        return true;
+    for (const p of patterns)
+        if (endpointMatches(p, concrete))
+            return true;
+    return false;
+}
 /** The member policies of a connection as effective policies per member (WP6-R05); none for a 2.2 connection. */
 function routeMembers(l: a.Connect): { members?: Map<string, Policy> } {
     const complete = l.memberPolicies.filter(mp => mp.member !== undefined && mp.policy?.ref);
@@ -324,6 +358,8 @@ type Message = {
     correlation?: Correlation;
     kind: 'event' | 'attribute' | 'request' | 'reply';
     response?: Reply;
+    /** 0.5: the operations running in the sending activation, for expect ... from (EXP-R01). */
+    senders?: string[];
 
     /** The delivery ordinal: messages delivered earlier have smaller ones (SIF-R03 delivery order). */
     delivered?: number;
@@ -577,9 +613,11 @@ class Interpreter {
     pending = false;
     private ended = false;
     private components = new Map<string, Component>();
+    /** Port occurrences by path, each element of a port family on its own (PRT-S02): local is port or port[i]. */
     private ports = new Map<string, {
         c: Component;
         p: a.PortUsage;
+        local: string;
     }>();
     private aliases = new Map<string, string>();
     private routes: Route[] = [];
@@ -611,6 +649,11 @@ class Interpreter {
     private serial = 0;
     private order = 0;
     private offers = 0;
+    /** 0.5: offers are kept only for a case script with expect statements, so other runs do no more work (EXP-R01). */
+    private expects: boolean;
+    private sent: Sent[] = [];
+    /** 0.5: the offer ordinal of the message the previous expectation matched; 0 before the first (EXP-R02). */
+    private expectMark = 0;
     /** Delivery events so far: the delivery order of queued input (SIF-R03, SIF-R05). */
     private deliveries = 0;
     /** The persistent activation of each periodic machine, by operation occurrence (SIF-R14). */
@@ -622,6 +665,7 @@ class Interpreter {
         if (problem)
             throw new Error(problem);
         this.options = { untilNs: options.untilNs, maxSteps: options.maxSteps ?? 100000, maxPending: options.maxPending ?? 1024, maxConcurrent: options.maxConcurrent ?? 64, latencyNs: options.latencyNs ?? 0, faults: options.faults ?? [] };
+        this.expects = !!script && nodes(script).some(a.isExpect);
     }
     private id(prefix: string): string { return `${prefix}${++this.serial}`; }
     /** The trace subject of an activation: the operation, or the case whose script it runs. */
@@ -657,8 +701,8 @@ class Interpreter {
     /** Whether a waiting branch takes a message that reached port.member of component c. */
     private listens(f: Frame, b: a.ReceiveBranch, c: Component, endpoint: string, kind: Message['kind']): boolean {
         if (f.script)
-            return a.isReceiveBranch(b) && b.endpoint === `${c.path}.${endpoint}` && servesRequest(b) === (kind === 'request');
-        return f.c === c && b.endpoint === endpoint;
+            return a.isReceiveBranch(b) && endpointMatches(b.endpoint, `${c.path}.${endpoint}`) && servesRequest(b) === (kind === 'request');
+        return f.c === c && endpointMatches(b.endpoint, endpoint);
     }
     /** White-box access of a test waits until no other activation holds the occurrence's serial lock. */
     private *borrow(f: Frame, target: Component): Iterator {
@@ -687,7 +731,7 @@ class Interpreter {
         if (m.kind === 'reply')
             return m.correlation?.frame.key;
         const destination = this.ports.get(m.target);
-        const entry = destination && schedule(destination.c.structure).find(e => e.endpoint === `${destination.p.name}.${m.member}` && e.kind === 'receive');
+        const entry = destination && schedule(destination.c.structure).find(e => e.kind === 'receive' && !!e.endpoint && endpointMatches(e.endpoint, `${destination.local}.${m.member}`));
         return destination && entry ? this.keyOf(destination.c, entry) : undefined;
     }
     /** The first not completed activation that satisfies test, in release order. */
@@ -770,7 +814,8 @@ class Interpreter {
                 this.components.set(c.path, c);
                 this.deployments[c.path] = null;
                 for (const p of members(c.structure).filter(a.isPortUsage))
-                    this.ports.set(`${c.path}.${p.name}`, { c, p });
+                    for (const local of portElements(p))
+                        this.ports.set(`${c.path}.${local}`, { c, p, local });
             }
             for (const c of this.components.values()) {
                 const fake = { c, entry: {}, snapshot: new Map() } as Frame;
@@ -781,19 +826,22 @@ class Interpreter {
                 initializing = undefined;
                 this.initializeCells(c, fake);
                 this.log('initialize', c.path, { definition: identity(c.structure) });
-                for (const [connectorIndex,l] of members(c.structure).filter(a.isConnect).entries()) {
-                    const left = endpoint(c.structure, l.source)!, right = endpoint(c.structure, l.target)!;
-                    if (left.child !== right.child)
-                        this.aliases.set(`${c.path}.${left.child ? l.target : l.source}`, `${c.path}.${left.child ? l.source : l.target}`);
-                    else
-                        this.routes.push({ id: `${c.path}.${l.name ?? `@connect${connectorIndex}`}`, endpoints: [`${c.path}.${l.source}`, `${c.path}.${l.target}`], policy: effectiveQos(l), ...routeMembers(l) });
-                }
+                for (const [connectorIndex,l] of members(c.structure).filter(a.isConnect).entries())
+                    // A connection of whole family ends is one route or alias per joined pair (PRT-S04, PRT-S05).
+                    for (const pair of connectionPairs(c.structure, l).pairs) {
+                        const left = endpoint(c.structure, pair.source)!, right = endpoint(c.structure, pair.target)!;
+                        if (left.child !== right.child)
+                            this.aliases.set(`${c.path}.${left.child ? pair.target : pair.source}`, `${c.path}.${left.child ? pair.source : pair.target}`);
+                        else
+                            this.routes.push({ id: pairIdentity(`${c.path}.${l.name ?? `@connect${connectorIndex}`}`, pair), endpoints: [`${c.path}.${pair.source}`, `${c.path}.${pair.target}`], policy: effectiveQos(l), ...routeMembers(l) });
+                    }
             }
             // A package run adds the package connections between its top-level ports; a component run leaves them open.
             if (this.target.kind === 'package')
                 this.target.package.connections.forEach((l, i) => {
-                    if (packageEndpoint(this.target.package, l.source) && packageEndpoint(this.target.package, l.target))
-                        this.routes.push({ id: l.name ?? `@package${i}`, endpoints: [l.source, l.target], policy: effectiveQos(l), ...routeMembers(l) });
+                    for (const pair of packageConnectionPairs(this.target.package, l).pairs)
+                        if (packageEndpoint(this.target.package, pair.source) && packageEndpoint(this.target.package, pair.target))
+                            this.routes.push({ id: pairIdentity(l.name ?? `@package${i}`, pair), endpoints: [pair.source, pair.target], policy: effectiveQos(l), ...routeMembers(l) });
                 });
             for (const r of this.routes)
                 r.endpoints = r.endpoints.map(p => this.leaf(p)) as [
@@ -1082,7 +1130,7 @@ class Interpreter {
             if (y.kind === 'join')
                 return;
             // A computed wait or receive timeout records its evaluated value; literal ones add nothing (WP4-T01).
-            this.log(y.kind === 'request' ? 'requestWait' : y.kind === 'receive' ? 'receiveWait' : 'wait', this.label(f), { activation: f.id, source: this.source(f.at), ...(y.kind !== 'request' && y.durationNs !== undefined ? { durationNs: y.durationNs } : {}) });
+            this.log(y.kind === 'request' ? 'requestWait' : y.kind === 'receive' ? 'receiveWait' : y.kind === 'expect' ? 'expectWait' : 'wait', this.label(f), { activation: f.id, source: this.source(f.at), ...(y.kind !== 'request' && y.durationNs !== undefined ? { durationNs: y.durationNs } : {}) });
             if (y.kind === 'wait')
                 this.at(this.time + y.duration, 2, () => { if (f.token === token)
                     this.resume(f); }, () => f.token === token && !f.done, f.key);
@@ -1091,8 +1139,9 @@ class Interpreter {
                 f.periodic.done++;
                 this.releaseSuccessors(f);
             }
-            if (y.kind === 'receive' && y.timeout !== undefined)
-                this.at(this.time + y.timeout, 1, () => { if (f.token === token && f.suspended)
+            // An expectation's deadline wins a tie with an offer at the same instant, as a receive timeout does (EXP-R03).
+            if (y.kind === 'receive' && y.timeout !== undefined || y.kind === 'expect')
+                this.at(this.time + y.timeout!, 1, () => { if (f.token === token && f.suspended)
                     this.resume(f, {}); }, () => f.token === token && !f.done, f.key);
             if (y.kind === 'request')
                 this.request(f, y);
@@ -1168,8 +1217,10 @@ class Interpreter {
         if (f.periodic)
             return yield* this.periodicMachine(f);
         const env: Environment = new Map();
-        if (message)
+        if (message) {
             this.bindInputs(env, f.entry.bindings, message);
+            this.bindIndex(env, f.entry.endpoint, this.concreteOf(message));
+        }
         // WP7-R01: a release guard is evaluated at the first execution step, before the dispatch arguments, in their
         // scope: under the serial lock, or for a concurrent entry on its dispatch snapshot, with sample cells and now()
         // read live. A false guard evaluates no argument (WP7-R02), so a guard may protect its own arguments. A runtime
@@ -1202,6 +1253,7 @@ class Interpreter {
         // Statements of a called operation are not statements of the calling event line (SIF-T02).
         const lineWork = f.lineWork;
         f.lineWork = undefined;
+        (f.stack ??= []).push(op);
         try {
             if (identity(sig).startsWith('Swaml::Math::') && ['floor', 'round', 'trunc', 'length'].includes(sig.name))
                 return this.intrinsic(sig.name, args);
@@ -1217,6 +1269,7 @@ class Interpreter {
         }
         finally {
             f.lineWork = lineWork;
+            f.stack.pop();
         }
         // A failure keeps f.at on the failing statement; a successful callee hands execution back to the caller's statement.
         f.at = at;
@@ -1266,7 +1319,15 @@ class Interpreter {
                 const sampled = !f.script ? sampledReadForm(e, f.c.structure) : undefined;
                 if (sampled) {
                     // The first read of a cell in a segment copies the live cell; later reads in the segment see that copy.
-                    const key = `${f.c.path}.${sampled.port.name}|${sampled.member.name}`, cell = this.cells.get(key);
+                    // An element of a port family has a cell of its own; its index is read when the read runs (PRT-S06, PRT-R01).
+                    let element = sampled.port.name;
+                    if (sampled.element) {
+                        const index = Number((yield* this.evaluate(sampled.element, f, local)).data);
+                        if (!Number.isSafeInteger(index) || index < 0 || index >= (portSize(sampled.port) ?? 0))
+                            throw new RuntimeFault('Bounds');
+                        element = `${sampled.port.name}[${index}]`;
+                    }
+                    const key = `${f.c.path}.${element}|${sampled.member.name}`, cell = this.cells.get(key);
                     if (!cell)
                         throw new RuntimeFault('Type', `${e.path} has no sample cell`);
                     f.sampled ??= new Map();
@@ -1380,7 +1441,7 @@ class Interpreter {
             }
             if (!remote && op && isExecutable(op))
                 return yield* this.call(op, args, f, local, outs);
-            const reply = yield { kind: 'request', endpoint: e.target, args, site:e };
+            const reply = yield { kind: 'request', endpoint: this.concrete(f, e.target, local), args, site:e };
             if (reply?.failure)
                 throw new RuntimeFault(reply.failure);
             outs.forEach((n, i) => { if (n && reply?.out?.[i])
@@ -1513,6 +1574,7 @@ class Interpreter {
             if (reply?.input && reply.branch && a.isReceiveBranch(reply.branch)) {
                 const scope = new Map(local);
                 this.bindInputs(scope, reply.branch.bindings, reply.input);
+                this.bindIndex(scope, reply.branch.endpoint, reply.input.member);
                 if (servesRequest(reply.branch))
                     yield* this.answer(reply.branch, reply.input, f, scope);
                 else
@@ -1525,7 +1587,7 @@ class Interpreter {
             const args: Value[] = [];
             for (const e of s.args)
                 args.push(yield* this.evaluate(e, f, local));
-            this.emit(f, s.endpoint, args, s);
+            this.emit(f, this.concrete(f, s.endpoint, local), args, s);
         }
         else if (a.isAssert(s)) {
             const passed = !!(yield* this.evaluate(s.condition, f, local)).data;
@@ -1536,6 +1598,8 @@ class Interpreter {
         }
         else if (a.isFail(s))
             throw new RuntimeFault('Failure', s.reason);
+        else if (a.isExpect(s))
+            yield* this.expect(s, f, local);
         // A test is not a step (SIF-R12): an if written in a state's braces outside on entry and on exit takes no
         // scheduling step of its own; the statements it runs do. This keeps 2.2's interleaving, in which a guard was none.
         if (a.isIf(s) && this.inLookText(s))
@@ -1561,7 +1625,7 @@ class Interpreter {
     private flowOwner(c: Component, endpointName: string): Executable | undefined {
         const known = this.flowOwners.get(c.structure) ?? this.flowOwners.set(c.structure, new Map()).get(c.structure)!;
         if (!known.has(endpointName))
-            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => flowStates(op).length > 0 && this.owned(op).has(endpointName)));
+            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => flowStates(op).length > 0 && anyMatches(this.owned(op), endpointName)));
         return known.get(endpointName);
     }
     /**
@@ -1584,8 +1648,8 @@ class Interpreter {
                     this.log('discardAge', m.route.id, { source: m.origin, message: m.id });
                     continue;
                 }
-                const endpointName = `${destination.p.name}.${m.member}`;
-                if (owned.has(endpointName))
+                const endpointName = `${destination.local}.${m.member}`;
+                if (anyMatches(owned, endpointName))
                     heads.push({ queue, m, endpointName });
                 break;
             }
@@ -1627,7 +1691,7 @@ class Interpreter {
     private nextNamed(f: Frame, named: Set<string>): Message | undefined {
         for (let h = this.flowHeads(f)[0]; h; h = this.flowHeads(f)[0]) {
             const m = this.take(h.queue, h.m, h.endpointName, f.c);
-            if (named.has(h.endpointName))
+            if (anyMatches(named, h.endpointName))
                 return m;
             this.log('discardInput', h.endpointName, { source: m.origin, reason: 'inactiveOwner' });
         }
@@ -1745,11 +1809,12 @@ class Interpreter {
                             this.readsOf(item, f.c.structure).names.forEach(x => passed.add(x));
                         continue;
                     }
-                    if (item.endpoint !== undefined ? input?.member !== item.endpoint : !timers.has(item))
+                    if (item.endpoint !== undefined ? !input || !endpointMatches(item.endpoint, input.member) : !timers.has(item))
                         continue;
                     const lineScope = new Map(scope);
                     if (input && item.endpoint !== undefined) {
                         this.bindInputs(lineScope, item.bindings, input);
+                        this.bindIndex(lineScope, item.endpoint, input.member);
                         lineRan = true;
                     }
                     f.at = item;
@@ -2299,7 +2364,7 @@ class Interpreter {
         for (let again = true; again;) {
             again = false;
             for (const h of this.flowHeads(root)) {
-                const receivers = waiting.filter(x => this.namedAt(x.flow!.levels).has(h.endpointName));
+                const receivers = waiting.filter(x => anyMatches(this.namedAt(x.flow!.levels), h.endpointName));
                 if (receivers.length) {
                     const input = this.take(h.queue, h.m, h.endpointName, root.c);
                     this.shared.push({ root, input, waiting: new Set(receivers), receivers: new Set(receivers), ran: false, worked: false, key: this.label(root), leaf: receivers[0].flow!.levels.at(-1)!.state });
@@ -2446,9 +2511,9 @@ class Interpreter {
         const destination = this.ports.get(m.target), cell = `${m.target}|${m.member}`;
         if (!destination)
             return;
-        const endpointName = `${destination.p.name}.${m.member}`;
+        const endpointName = `${destination.local}.${m.member}`;
         for (const g of this.wakeable(destination.c))
-            if (this.readSet(g).cells.has(cell) && !this.namedAt(g.flow!.levels).has(endpointName))
+            if (this.readSet(g).cells.has(cell) && !anyMatches(this.namedAt(g.flow!.levels), endpointName))
                 this.wakeOrPend(g, { cause: 'sample', cell: `${m.target}.${m.member}` });
     }
     /** A script's on call branch answers a request at an actor port; return inside it is the reply. */
@@ -2470,6 +2535,34 @@ class Interpreter {
             this.respond(input.correlation, { value: widen(value, result), out: branch.bindings.map(n => copy(scope.get(n)!.value)) });
         return voidValue();
     }
+    /** Binds the index name of an input at a port family to the element a message came through (PRT-S07, PRT-R02). */
+    private bindIndex(env: Environment, pattern: string | undefined, concrete: string): void {
+        const name = indexBinding(pattern), index = concreteIndex(concrete);
+        if (name !== undefined && index !== undefined)
+            bind(env, name, 'uint', scalar('uint', index));
+    }
+    /** The endpoint a delivered message reached, port.member or port[i].member of its target occurrence. */
+    private concreteOf(m: Message): string {
+        const d = this.ports.get(m.target);
+        return d ? `${d.local}.${m.member}` : m.member;
+    }
+    /**
+     * The concrete endpoint of an emission or request (PRT-S06, PRT-R01): a name index of a port family is replaced by its
+     * value, read from the statement's scope when the statement runs. An index outside the count fails with Bounds.
+     */
+    private concrete(f: Frame, path: string, scope: Environment): string {
+        const parts = path.split('.'), at = parts.length - 2, seg = at >= 0 ? segment(parts[at]) : undefined;
+        if (!seg || seg.index === undefined || isLiteralIndex(seg.index))
+            return path;
+        const value = scope.get(seg.index)?.value;
+        if (!value)
+            throw new RuntimeFault('Type', `${seg.index} is not a value here`);
+        const { c, local } = this.portOf(f, path), port = members(c.structure).filter(a.isPortUsage).find(x => x.name === segment(local.split('.')[0]).name), index = Number(value.data);
+        if (!port || !Number.isSafeInteger(index) || index < 0 || index >= (portSize(port) ?? 0))
+            throw new RuntimeFault('Bounds');
+        parts[at] = `${seg.name}[${index}]`;
+        return parts.join('.');
+    }
     private bindInputs(env: Environment, bindings: string[], message: Message): void { bindings.forEach((n, i) => { if (message.args[i])
         bind(env, n, message.args[i].type, message.args[i]); }); }
     private emit(f: Frame, endpointName: string, args: Value[], site: a.Send): void {
@@ -2480,7 +2573,7 @@ class Interpreter {
         const [port, member] = local.split('.'), source = this.leaf(`${c.path}.${port}`);
         const origin = this.source(site);
         this.log(kind === 'event' ? 'publish' : 'send', `${source}.${member}`, { activation: f.id, source: origin, emitter:{declaration:identity(owner(site,executableOwner)!),uri:AstUtils.getDocument(site).uri.toString(),range:site.$cstNode!.range}, args: args.map(plain) });
-        for (const route of this.routes.filter(r => r.endpoints.includes(source))){const target=route.endpoints.find(p=>p!==source)!,destination=this.ports.get(target),memberTarget=destination&&portMembers(destination.p).find(m=>m.name===member&&m.kind===kind&&direction(destination.p,m)==='requires');if(!memberTarget)continue;this.offer({id:this.id('m'),route,source,target,member,args:copy(args),emitted:this.time,kind,origin});}
+        for (const route of this.routes.filter(r => r.endpoints.includes(source))){const target=route.endpoints.find(p=>p!==source)!,destination=this.ports.get(target),memberTarget=destination&&portMembers(destination.p).find(m=>m.name===member&&m.kind===kind&&direction(destination.p,m)==='requires');if(!memberTarget)continue;this.offer({id:this.id('m'),route,source,target,member,args:copy(args),emitted:this.time,kind,origin,...this.sendersOf(f)});}
     }
     private request(f: Frame, y: Extract<Yield, {
         kind: 'request';
@@ -2499,7 +2592,7 @@ class Interpreter {
             this.resume(f, { failure: 'timeout' });
         } }, () => correlation.state === 'pending', f.key);
         try {
-            this.offer({ id: this.id('m'), route, source, target: route.endpoints.find(p => p !== source)!, member, args: copy(y.args), emitted: this.time, correlation, kind: 'request', origin: correlation.origin });
+            this.offer({ id: this.id('m'), route, source, target: route.endpoints.find(p => p !== source)!, member, args: copy(y.args), emitted: this.time, correlation, kind: 'request', origin: correlation.origin, ...this.sendersOf(f) });
         }
         catch (e) {
             if (!(e instanceof RuntimeFault))
@@ -2507,6 +2600,80 @@ class Interpreter {
             correlation.state = 'failed';
             this.resume(f, { failure: e.code });
         }
+    }
+    /** 0.5: the operations running in f when it sends, kept on the message only for a script with expectations (EXP-R01). */
+    private sendersOf(f: Frame): { senders?: string[] } {
+        return this.expects ? { senders: [...new Set([f.op, ...f.stack ?? []].filter(x => !!x).map(x => x.name))] } : {};
+    }
+    /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it matches (EXP-R01, EXP-R03). */
+    private sentOffer(m: Message): void {
+        const sent: Sent = { ordinal: this.trace.length, time: this.time, id: m.id, source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
+        this.sent.push(sent);
+        for (const f of this.frames)
+            if (f.suspended && f.waiting?.kind === 'expect' && f.waiting.matches(sent))
+                this.resume(f, { sent });
+    }
+    /**
+     * 0.5: an expect statement of a case script (EXP-R01 to EXP-R04). The expected values and the deadline are evaluated
+     * when it starts; the first matching offer after the window start meets it, at once or, with within, when it is
+     * offered before the deadline. Otherwise the case fails with reason Expectation.
+     */
+    private *expect(s: a.Expect, f: Frame, local: Environment): Iterator {
+        const resolved = expectation(s).expectation;
+        if (!resolved)
+            throw new RuntimeFault('Type', `${s.$cstNode?.text ?? 'expect'} names no message of the subject`);
+        const values: Value[] = [];
+        for (let i = 0; i < s.args.length; i++)
+            values.push(widen(yield* this.evaluate(s.args[i], f, local), resolved.valueTypes[i]));
+        const deadline = s.deadlineValue ? durationValue(yield* this.evaluate(s.deadlineValue, f, local)) : s.deadline ? nanos(s.deadline) : undefined;
+        f.at = s;
+        const from = this.expectFloor(), start = this.time;
+        const matches = (x: Sent) => x.ordinal > from && this.expectMatches(resolved, values, x);
+        let met = this.sent.find(matches);
+        if (!met && deadline !== undefined) {
+            const reply = yield { kind: 'expect', timeout: deadline, matches, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
+            met = reply?.sent && reply.sent.time < start + deadline ? reply.sent : undefined;
+        }
+        f.at = s;
+        if (met) {
+            this.expectMark = met.ordinal;
+            this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'met', message: met.id, offeredNs: met.time, sourcePort: met.source, targetPort: met.target, member: met.member });
+            return voidValue();
+        }
+        const near = this.nearest(resolved, from);
+        this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'missed', ...(near ? { nearest: near.id } : {}) });
+        const none = deadline === undefined ? 'no such message had been sent (within waits for one)' : 'no such message was sent in time';
+        throw new RuntimeFault('Expectation', `Expectation not met: ${s.$cstNode!.text.replace(/\s*;\s*$/, '')}: ${near ? this.nearMiss(resolved, values, near, from) : none}`);
+    }
+    /** 0.5: the offer ordinal after which an expectation is met (EXP-R02). */
+    private expectFloor(): number { return this.expectMark; }
+    /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
+    private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
+        return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
+    }
+    private sameMessage(e: Expectation, x: Sent): boolean {
+        return x.source === e.sender.portPath && x.member === e.sender.member.name && x.kind === e.kind && e.targets.includes(x.target);
+    }
+    /** The values a message carries that an expectation compares: a request's in parameters, otherwise every value. */
+    private expectedArgs(e: Expectation, x: Sent): Value[] {
+        const m = e.sender.member;
+        return m.kind === 'operation' ? x.args.filter((_, i) => m.parameters[i]?.direction !== 'out') : x.args;
+    }
+    private sameValues(e: Expectation, values: Value[], x: Sent): boolean {
+        if (!values.length)
+            return true;
+        const args = this.expectedArgs(e, x);
+        return values.every((v, i) => !!args[i] && JSON.stringify(plain(v)) === JSON.stringify(plain(widen(args[i], e.valueTypes[i]))));
+    }
+    /** The message sent instead that a missed expectation names: the latest of its kind in the window, else before it. */
+    private nearest(e: Expectation, from: number): Sent | undefined {
+        const same = this.sent.filter(x => this.sameMessage(e, x));
+        return same.filter(x => x.ordinal > from).at(-1) ?? same.at(-1);
+    }
+    private nearMiss(e: Expectation, values: Value[], x: Sent, from: number): string {
+        const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
+        const why = x.ordinal <= from ? 'before the message the previous expectation matched' : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
+        return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {
         if (correlation.state !== 'pending') {
@@ -2537,11 +2704,13 @@ class Interpreter {
     private initializeCells(c: Component, f: Frame): void {
         const owned = inputEndpoints(c.structure);
         for (const path of [...sampledMembers(c.structure)].sort()) {
-            const [port, member] = path.split('.'), ep = memberEndpoint(c.structure, path);
+            const [, member] = path.split('.'), ep = memberEndpoint(c.structure, path);
             if (!ep?.member.initial || !ep.member.type)
                 continue;
             const type = typeKey(ep.member.type);
-            this.cells.set(`${c.path}.${port}|${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: owned.has(path), offer: 0 });
+            // Every element of a sampled family member has its cell (PRT-S02).
+            for (const element of portElements(ep.port))
+                this.cells.set(`${c.path}.${element}|${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: anyMatches(owned, `${element}.${member}`), offer: 0 });
         }
     }
     private offer(message: Message): void {
@@ -2597,6 +2766,8 @@ class Interpreter {
             if (policy.maxLatency !== undefined && latency > policy.maxLatency)
                 throw new ContractViolation('MaxLatency');
             this.log('offer', route.id, { source: m.origin, message: m.id, member: m.member, correlation: m.correlation?.id, sourcePort: m.source, targetPort: m.target });
+            if (this.expects && m.kind !== 'reply')
+                this.sentOffer(m);
             this.at(this.time + latency, 2, () => {
                 if (cell) {
                     // The delivery event updates the cell, whether or not an owner consumes the value, unless the value
@@ -2683,7 +2854,7 @@ class Interpreter {
                     remove();
                     continue;
                 }
-                const { c, p } = destination, endpointName = `${p.name}.${m.member}`, ep = memberEndpoint(c.structure, endpointName)!;
+                const { c } = destination, endpointName = `${destination.local}.${m.member}`, ep = memberEndpoint(c.structure, endpointName)!;
                 if (ep) {
                     const types = ep.member.kind === 'attribute' ? [typeKey(ep.member.type)] : ep.member.parameters.map(p => typeKey(p.type));
                     m.args = m.args.map((v, i) => m.kind === 'request' && ep.member.parameters[i]?.direction === 'out' ? this.zero(types[i]) : widen(v, types[i]));
@@ -2697,7 +2868,7 @@ class Interpreter {
                         message: Message;
                     }).message = m;
                 }
-                const entry = schedule(c.structure).find(e => e.endpoint === endpointName && e.kind === 'receive');
+                const entry = schedule(c.structure).find(e => e.kind === 'receive' && !!e.endpoint && endpointMatches(e.endpoint, endpointName));
                 if (entry) {
                     remove();
                     this.release(c, entry, m);

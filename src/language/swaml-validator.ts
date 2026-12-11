@@ -13,6 +13,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
 import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart, hasDefinition } from './semantic.js';
+import { localVisible as localVisibleName, connectionPairs, packageConnectionPairs, expandPackageEnd, portSize, portElements, elementKeys, memberPath, indexBinding, isLiteralIndex, segment, expectation, sendsExpected, type PairProblem, type ConnectionPair, type ExpectationProblem } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -164,8 +165,9 @@ export class SwamlValidator {
             return false;
         if (a.isAttribute(x) && a.isAttribute(y))
             return typeKey(x.type) === typeKey(y.type) && x.constant === y.constant;
+        // 0.5 (PRT-S09): a port redefinition keeps the count, since inherited behaviour names its elements.
         if (a.isPortUsage(x) && a.isPortUsage(y))
-            return x.optional === y.optional && !compatibility(x, y, true).length;
+            return x.optional === y.optional && portSize(x) === portSize(y) && !compatibility(x, y, true).length;
         if (a.isComponentUsage(x) && a.isComponentUsage(y))
             { const p = partDefinition(x), q = partDefinition(y); return partSize(x) === partSize(y) && (p === q || !!p && !!q && this.subtype(q, p)); }
         return true;
@@ -251,8 +253,11 @@ export class SwamlValidator {
                 this.value(m.value, typeKey(m.type), new Map(), c);
             if (isExecutable(m))
                 this.operation(m, c);
-            if (a.isPortUsage(m))
+            if (a.isPortUsage(m)) {
                 this.port(portMembers(m), m);
+                if (m.size !== undefined && (!Number.isSafeInteger(m.size) || m.size < 1))
+                    this.report(m, 'SW2004', `The count of port ${formatName(m.name, MESSAGE_SPELLING)} must be a positive safe integer (PRT-S01).`, false, this.at(m, 'size'));
+            }
             if (a.isComponentUsage(m))
                 this.structure(m, new Set([...stack, c]));
         }
@@ -263,32 +268,40 @@ export class SwamlValidator {
             this.report(c, 'SW2009', 'A Node owns only const attributes and child Nodes.');
         const pairs = new Set<string>(), counts = new Map<string, number>(), forwarded = new Set<string>();
         for (const link of eff.filter(a.isConnect)) {
-            const l = endpoint(c, link.source), r = endpoint(c, link.target);
-            if (!l || !r) {
-                this.report(link, 'SW2004', 'Endpoints must be owned ports or indexed ports of immediate children.');
+            // 0.5 (PRT-S04): a connection of whole family ends is one connection or forwarding per joined pair, each under
+            // every rule below; a finding of one pair of several names its ends (PRT-D05).
+            const { pairs: joined, problem } = connectionPairs(c, link);
+            if (problem) {
+                this.pairProblem(link, problem);
                 continue;
             }
-            const pair = [link.source, link.target].sort().join('|');
-            if (link.source === link.target || pairs.has(pair))
-                this.report(link, 'SW2004', 'Duplicate or self connector.');
-            pairs.add(pair);
-            const forward = l.child !== r.child, boundary = l.child ? r : l, child = l.child ? l : r;
-            for (const issue of compatibility(forward ? boundary.port : l.port, forward ? child.port : r.port, forward))
-                this.report(link, 'SW2004', `${forward ? 'Forwarding' : 'Connection'}: ${issue}.`);
-            this.memberPolicies(link, forward, [l.port, r.port]);
-            if (forward) {
-                if (link.policy)
-                    this.report(link, 'SW2004', 'Forwarding cannot have a policy.');
-                for (const path of [link.source, link.target]) {
-                    if (forwarded.has(path))
-                        this.report(link, 'SW2004', `Port ${path} is forwarded more than once.`);
-                    forwarded.add(path);
+            const several = joined.length > 1 || joined.some(x => x.index !== undefined), reported = new Set<string>();
+            const once = (message: string) => { if (!reported.has(message)) { reported.add(message); this.report(link, 'SW2004', message); } };
+            for (const x of joined) {
+                const l = endpoint(c, x.source)!, r = endpoint(c, x.target)!, at = several ? ` (${formatPath(x.source, MESSAGE_SPELLING)}, ${formatPath(x.target, MESSAGE_SPELLING)})` : '';
+                const pair = [x.source, x.target].sort().join('|');
+                if (x.source === x.target || pairs.has(pair))
+                    this.report(link, 'SW2004', `Duplicate or self connector${at}.`);
+                pairs.add(pair);
+                const forward = l.child !== r.child, boundary = l.child ? r : l, child = l.child ? l : r;
+                for (const issue of compatibility(forward ? boundary.port : l.port, forward ? child.port : r.port, forward))
+                    once(`${forward ? 'Forwarding' : 'Connection'}: ${issue}.`);
+                if (x === joined[0])
+                    this.memberPolicies(link, forward, [l.port, r.port]);
+                if (forward) {
+                    if (link.policy && x === joined[0])
+                        this.report(link, 'SW2004', 'Forwarding cannot have a policy.');
+                    for (const path of [x.source, x.target]) {
+                        if (forwarded.has(path))
+                            this.report(link, 'SW2004', `Port ${path} is forwarded more than once.`);
+                        forwarded.add(path);
+                    }
                 }
-            }
-            else {
-                for (const path of [link.source, link.target])
-                    counts.set(path, (counts.get(path) ?? 0) + 1);
-                // Per member route (WP6-S07, WP6-D07): without member policies every member has the connection's policy.
+                else {
+                    for (const path of [x.source, x.target])
+                        counts.set(path, (counts.get(path) ?? 0) + 1);
+                    // Per member route (WP6-S07, WP6-D07): without member policies every member has the connection's policy.
+                }
             }
         }
         for (const [path, count] of counts) {
@@ -301,6 +314,27 @@ export class SwamlValidator {
         this.ownership(c, forwarded, sampledInherited.paths);
         if (a.isPackage(c.$container) && a.isComponentUsage(c) && occurrenceCount(c) > OCCURRENCE_LIMIT)
             this.report(c, 'SW2013', 'Expanded root exceeds the reference validation limit of ' + OCCURRENCE_LIMIT + ' component occurrences.');
+    }
+    /**
+     * A connection whose ends cannot be joined (PRT-D01 to PRT-D04, SW2004): an end that names no port keeps the 0.4
+     * message, an index on a single port or outside a family's count is SW2002 at the end, two families without an index
+     * in one end and two family ends of different counts are SW2004.
+     */
+    private pairProblem(link: a.Connect, problem: PairProblem, packageName?: string): void {
+        const range = problem.kind === 'end' ? this.at(link, problem.end) : {};
+        if (problem.kind === 'counts') {
+            this.report(link, 'SW2004', `${this.connectionText(link)} joins ${problem.source} ports to ${problem.target}: whole family ends join element to element and need the same count; name the elements to connect (PRT-D04).`);
+            return;
+        }
+        const p = problem.problem, path = formatPath(link[problem.end], MESSAGE_SPELLING);
+        if (p.kind === 'unknown')
+            this.report(link, 'SW2004', packageName ? `Package connection end ${link[problem.end]} must name a port of a top-level component occurrence of package ${packageName}.` : 'Endpoints must be owned ports or indexed ports of immediate children.', false, packageName ? range : {});
+        else if (p.kind === 'single')
+            this.report(link, 'SW2002', `${formatName(p.port.name, MESSAGE_SPELLING)} is a single port and takes no index (PRT-D01).`, false, range);
+        else if (p.kind === 'range')
+            this.report(link, 'SW2002', isLiteralIndex(p.index) ? `Index ${p.index} is outside the count ${p.size} of port ${formatName(p.port.name, MESSAGE_SPELLING)} (PRT-D02).` : `${path}: a connection end names an element of port ${formatName(p.port.name, MESSAGE_SPELLING)} by a literal index (PRT-D02).`, false, range);
+        else
+            this.report(link, 'SW2004', `${path} names two families without an index: write the index of ${formatName(p.part, MESSAGE_SPELLING)} or of ${formatName(p.port, MESSAGE_SPELLING)} (PRT-D03).`, false, range);
     }
     private port(ms: a.PortMember[], n: AstNode): void {
         this.unique(ms, n);
@@ -649,7 +683,7 @@ export class SwamlValidator {
      * forwarded boundary (SW2005, WP6-D01) and an initializer (SW2006, WP6-D05). In the constant sublanguage (period
      * and deadline expressions) the constant check reports it (SW2007, WP6-D05).
      */
-    private sampledRead(e: a.ReferenceExpression, c: Structure, op: Executable | undefined): string | undefined {
+    private sampledRead(e: a.ReferenceExpression, c: Structure, op: Executable | undefined, env: Env): string | undefined {
         const form = sampledReadForm(e, c);
         if (!form)
             return undefined;
@@ -658,7 +692,10 @@ export class SwamlValidator {
             this.report(e, 'SW2006', `${text} is not a required attribute of an owned port.`);
             return '?';
         }
-        if (forwardedPorts(c).has(form.port.name)) {
+        // 0.5 (PRT-S06): an element of a family is read by a literal or a visible integral name, p[i].m.
+        if (!this.portIndex(e, 'path', form.port, form.element, env, false, 'SW2006'))
+            return '?';
+        if (portElements(form.port).some(x => forwardedPorts(c).has(x))) {
             this.report(e, 'SW2005', `${text} cannot be sampled: ${formatName(form.port.name, MESSAGE_SPELLING)} is a forwarded boundary.`);
             return '?';
         }
@@ -667,6 +704,50 @@ export class SwamlValidator {
             return '?';
         }
         return typeKey(form.member.type);
+    }
+    /**
+     * The index of a port in a behaviour endpoint (PRT-S06, PRT-S07, PRT-D01, PRT-D02, PRT-D06 to PRT-D08). A family needs
+     * one and a single port takes none; a literal is within the count. In an output position (send, request, sampled
+     * read) a name reads a visible integral local, parameter or binding; in an input position it binds a new name, which
+     * no visible name may already have. index is the index text, or for a sampled read its expression. Returns whether
+     * the index is valid; code is the position's code for a family without an index.
+     */
+    private portIndex(n: AstNode, property: string, port: a.PortUsage, index: string | a.Expression | undefined, env: Env, input: boolean, code: string): boolean {
+        const size = portSize(port), name = formatName(port.name, MESSAGE_SPELLING), range = this.at(n, property);
+        if (index === undefined) {
+            if (size !== undefined)
+                this.report(n, code, `${name} is a port family of ${size}: name its element, as ${name}[0] or by a name such as ${name}[i] (PRT-D06).`, false, range);
+            return size === undefined;
+        }
+        if (size === undefined) {
+            this.report(n, 'SW2002', `${name} is a single port and takes no index (PRT-D01).`, false, range);
+            return false;
+        }
+        const text = typeof index === 'string' ? index : a.isLiteral(index) && index.number !== undefined && !index.$cstNode?.text.includes('.') ? String(index.number) : a.isReferenceExpression(index) && !index.index && !index.selectors.length && !index.path.includes('.') && !index.path.includes('::') ? index.path : undefined;
+        if (text === undefined) {
+            this.report(n, 'SW2002', `The index of port ${name} is a literal or a name: write the value into a local first (PRT-D07).`, false, typeof index === 'string' ? range : {});
+            return false;
+        }
+        if (isLiteralIndex(text)) {
+            if (Number(text) >= size) {
+                this.report(n, 'SW2002', `Index ${text} is outside the count ${size} of port ${name} (PRT-D02).`, false, range);
+                return false;
+            }
+            return true;
+        }
+        if (input) {
+            if (env.has(text)) {
+                this.report(n, 'SW2001', `${formatName(text, MESSAGE_SPELLING)} in ${name}[${formatName(text, MESSAGE_SPELLING)}] binds the index of the element a message comes through, and ${formatName(text, MESSAGE_SPELLING)} is already visible here: name the index differently (PRT-D08).`, false, range);
+                return false;
+            }
+            return true;
+        }
+        const found = env.get(text);
+        if (!found || !localVisibleName(n, text) || !integral(found.type)) {
+            this.report(n, 'SW2002', `Index ${formatName(text, MESSAGE_SPELLING)} of port ${name} must name a visible integral local, parameter or binding (PRT-D07).`, false, range);
+            return false;
+        }
+        return true;
     }
     /** occurrence.port.member in a case script, of a member of a package occurrence's port that opts in to sampling (WP6-S09). */
     private scriptSample(e: a.ReferenceExpression): string | undefined {
@@ -720,7 +801,7 @@ export class SwamlValidator {
                     this.report(port, 'SW2004', `Sampled attribute ${formatName(member.name, MESSAGE_SPELLING)} of ${definition} must keep type ${typeKey(read.member.type)}: ${who} samples ${text}.`);
                     reported.add(path);
                 }
-                const link = forwarded.has(read.port.name) ? c.members.filter(a.isConnect).find(l => l.source === read.port.name || l.target === read.port.name) : undefined;
+                const link = portElements(read.port).some(x => forwarded.has(x)) ? c.members.filter(a.isConnect).find(l => l.source === read.port.name || l.target === read.port.name) : undefined;
                 if (link && !reported.has(path)) {
                     this.report(link, 'SW2005', `${text} cannot be sampled: ${formatName(read.port.name, MESSAGE_SPELLING)} is a forwarded boundary; ${who} samples it.`);
                     reported.add(path);
@@ -776,13 +857,15 @@ export class SwamlValidator {
                     // An enum literal has no fields or elements, so selectors after it are reported (WP1-D04).
                     return selected ? this.select(identity(en), steps.slice(1), env, c, op, e) : identity(en);
                 // WP6-S01: p.m on an owned port that opts in to sampling reads its sample cell; fields and selectors follow.
-                const sampled = !this.script && c ? this.sampledRead(e, c, op) : undefined;
+                const sampled = !this.script && c ? this.sampledRead(e, c, op, env) : undefined;
                 if (sampled === '?')
                     return '?';
                 if (sampled !== undefined) {
                     t = sampled as string;
-                    fields = path.slice(1);
-                    steps = valueSteps(e).slice(1);
+                    // An element of a port family, p[i].m, has its index and member as the first two steps (PRT-S06).
+                    const element = !!sampledReadForm(e, c!)?.element;
+                    fields = element ? [] : path.slice(1);
+                    steps = valueSteps(e).slice(element ? 2 : 1);
                 }
                 // WP6-S09, WP6-D08: a case script does not sample; it keeps on receive at actor ports.
                 const scriptSample = this.script && this.scriptSample(e);
@@ -883,13 +966,22 @@ export class SwamlValidator {
         }
         if (a.isCallExpression(e)) {
             // A call path with a literal component index belongs to a test (WP1-S06, WP1-S08).
-            if (e.target.includes('[')) {
+            // 0.5 (PRT-S06, PRT-S10): a request at an element of a port family indexes the port, not a part.
+            const portCall = e.target.includes('[') && (this.script ? caseTarget(this.script.scenario, e.target)?.kind === 'port' : !!c && !!memberEndpoint(c, e.target));
+            if (e.target.includes('[') && !portCall) {
                 const inspect = () => { for (const arg of e.args) this.infer(arg, env, c, op); return '?'; };
                 if (this.script?.scenario.kind !== 'test') {
                     this.report(e, 'SW2006', `${e.target}: an indexed call path is allowed only in a test.`, false, this.at(e, 'target'));
                     return inspect();
                 }
                 const [head, ...rest] = e.target.split('.'), p = owner(this.script.scenario, a.isPackage), occurrence = p && packageOccurrences(p).find(o => o.name === head);
+                // 0.5: a call path may hold a name as index for a port element (PRT-S06); a part's index stays a literal (WP1-D05).
+                const named = rest.findIndex(x => segment(x).index !== undefined && !isLiteralIndex(segment(x).index!));
+                if (named >= 0) {
+                    const at = segment(rest[named]);
+                    this.report(e, 'SW2010', `Component index in ${[head, ...rest.slice(0, named), at.name].join('.')}[${at.index}] must be a literal.`, false, this.at(e, 'target'));
+                    return inspect();
+                }
                 const walked = occurrence && walkParts(occurrence, head, pathSteps(rest));
                 if (walked?.problem) {
                     this.partProblem(e, 'target', walked.problem);
@@ -912,8 +1004,10 @@ export class SwamlValidator {
             if (!sig)
                 return '?';
             const scripted = this.script && e.target.includes('.') ? caseTarget(this.script.scenario, e.target) : undefined;
-            if (scripted?.kind === 'port')
-                this.scriptPort(e, 'target', e.target, ['operation'], 'requires', 'A call', 'SW2004');
+            if (scripted?.kind === 'port') {
+                if (this.scriptPort(e, 'target', e.target, ['operation'], 'requires', 'A call', 'SW2004'))
+                    this.portIndex(e, 'target', scripted.port, scripted.index, env, false, 'SW2006');
+            }
             else if (scripted?.kind === 'operation') {
                 const restriction = caseCallRestriction(this.script!.scenario, scripted.path, scripted.operation, scripted.structure);
                 if (restriction === 'scope')
@@ -927,6 +1021,8 @@ export class SwamlValidator {
                 const ep = c && memberEndpoint(c, e.target);
                 if (!ep || t.kind !== 'operation' || direction(ep.port, t) !== 'requires')
                     this.report(e, 'SW2004', 'Remote calls need an owned required operation member.');
+                else
+                    this.portIndex(e, 'target', ep.port, ep.index, env, false, 'SW2006');
             }
             const suspends = scripted?.kind === 'operation'
                 ? caseCallAccess(this.script!.scenario, scripted.path) === 'subject' && effects(scripted.operation, scripted.structure).suspends
@@ -1247,6 +1343,8 @@ export class SwamlValidator {
             }
             else if (a.isAssert(s))
                 this.value(s.condition, 'bool', env, c, op);
+            else if (a.isExpect(s))
+                this.expect(s, env, c, op);
             else if (a.isWait(s) && s.delay)
                 this.computedDuration(s.delay, env, c, op);
             else if (a.isSend(s)) {
@@ -1262,6 +1360,11 @@ export class SwamlValidator {
                     this.report(s, 'SW2004', `send emits an attribute value or an event, and ${formatPath(s.endpoint, MESSAGE_SPELLING)} is an operation: call a required operation as port.member(…), and serve a provided one with a schedule entry on receive (KWR-S03).`, false, this.at(s, 'endpoint'));
                 else if (!this.script && direction(ep.port, ep.member) !== 'provides')
                     this.report(s, 'SW2004', 'Emission needs a matching owned provided member.');
+                else if (!this.portIndex(s, 'endpoint', ep.port, 'index' in ep ? ep.index : undefined, env, false, 'SW2004')) {
+                    // PRT-D01, PRT-D02, PRT-D06, PRT-D07: reported at the endpoint; the values are still typed.
+                    for (const arg of s.args)
+                        this.infer(arg, env, c, op);
+                }
                 else if (ep.member.kind === 'attribute') {
                     if (s.args.length !== 1)
                         this.report(s, 'SW2002', 'send needs one value.');
@@ -1387,6 +1490,70 @@ export class SwamlValidator {
         return family ? `: ${walked.path}.${step.field} is a part family and takes a literal index` : `: ${walked.path} has no attribute or part ${step.field}`;
     }
     /** A component index of a test path (WP1-S06): literal (SW2010), inside the multiplicity (SW2002), and only on a part family. */
+    /**
+     * 0.5 (EXP-S01 to EXP-S07, EXP-D01 to EXP-D09): an expectation of a case script names a message its subject's parts
+     * exchange. What does not exist is SW2030 with data.missing naming it (part, port, member, route or operation) and
+     * where it would go, so an editor can offer to create it; a from operation that never sends the member warns
+     * (SW2031). Values are typed as the member's payload, the deadline as a wait's duration.
+     */
+    private expect(s: a.Expect, env: Env, c: Structure | undefined, op: Executable | undefined): void {
+        const typeValues = (types: string[]) => s.args.forEach((x, i) => types[i] !== undefined ? this.value(x, types[i], env, c, op) : this.infer(x, env, c, op));
+        if (s.deadlineValue)
+            this.computedDuration(s.deadlineValue, env, c, op);
+        if (!this.script) {
+            this.report(s, 'SW2030', 'expect states a message between parts of a case\'s subject: it is a statement of a use case or test script (EXP-D01).', false, this.keyword(s, 'expect'));
+            typeValues([]);
+            return;
+        }
+        const { expectation: x, problems } = expectation(s);
+        for (const problem of problems)
+            this.expectationProblem(s, problem);
+        if (!x) {
+            typeValues([]);
+            return;
+        }
+        if (s.args.length && s.args.length !== x.valueTypes.length)
+            this.report(s, 'SW2002', `${formatName(x.sender.member.name, MESSAGE_SPELLING)} carries ${x.valueTypes.length} value${x.valueTypes.length === 1 ? '' : 's'}${x.kind === 'request' ? ' in its request' : ''}; the expectation names ${s.args.length} (EXP-D08).`, false, this.at(s, 'sender'));
+        typeValues(x.valueTypes);
+        if (x.operation && !sendsExpected(x.operation, x.sender.structure, x.sender.port, x.sender.index, x.sender.member)) {
+            const what = `${formatName(x.sender.port.name, MESSAGE_SPELLING)}${x.sender.index !== undefined ? `[${x.sender.index}]` : ''}.${formatName(x.sender.member.name, MESSAGE_SPELLING)}`;
+            this.report(s, 'SW2031', `${formatName(x.operation.name, MESSAGE_SPELLING)} of ${formatPath(x.sender.occurrence, MESSAGE_SPELLING)} neither ${x.kind === 'request' ? 'requests' : 'sends'} ${what} nor calls an operation that does: the expectation is met only once it does (EXP-D07).`, true, { ...this.at(s, 'operation'), data: { missing: 'send', operation: identity(x.operation), occurrence: x.sender.occurrence, port: x.sender.port.name, ...(x.sender.index !== undefined ? { index: x.sender.index } : {}), member: x.sender.member.name } });
+        }
+    }
+    private expectationProblem(s: a.Expect, problem: ExpectationProblem): void {
+        const at = (property: string) => this.at(s, property), path = (x: string) => formatPath(x, MESSAGE_SPELLING), name = (x: string) => formatName(x, MESSAGE_SPELLING);
+        switch (problem.kind) {
+            case 'outside':
+                this.report(s, 'SW2010', `${path(problem.path)} is not ${name(problem.subject)} or an occurrence inside it: an expectation names a message between parts of the case's subject (EXP-D02).`, false, at(problem.end));
+                break;
+            case 'part':
+                this.partProblem(s, problem.end, problem.problem);
+                break;
+            case 'portIndex':
+                this.report(s, 'SW2002', problem.size === undefined ? `${name(problem.port.name)} is a single port and takes no index (PRT-D01).` : problem.index === '' ? `${name(problem.port.name)} is a port family of ${problem.size}: name its element by a literal index, as ${name(problem.port.name)}[0] (PRT-D06).` : `Index ${problem.index} is outside the count ${problem.size} of port ${name(problem.port.name)} (PRT-D02).`, false, at(problem.end));
+                break;
+            case 'missing': {
+                const data = { missing: problem.what === 'partOrPort' ? 'part' : problem.what, at: problem.at, name: problem.name, structure: identity(problem.structure), ...(problem.port ? { port: problem.port.name, portDefinition: problem.port.definition?.ref ? identity(problem.port.definition.ref) : undefined } : {}) };
+                const message = problem.what === 'member'
+                    ? `Port ${name(problem.port!.name)} of ${path(problem.at.slice(0, problem.at.lastIndexOf('.')))} has no member ${name(problem.name)}: add it to ${problem.port!.definition?.ref ? `port def ${name(problem.port!.definition.ref.name)}` : `port ${name(problem.port!.name)}`} (EXP-D03).`
+                    : `${path(problem.at)} has no ${problem.what === 'partOrPort' ? 'part or port' : problem.what} ${name(problem.name)} (EXP-D03).`;
+                this.report(s, 'SW2030', message, false, { ...at(problem.end), data });
+                break;
+            }
+            case 'direction':
+                this.report(s, 'SW2030', `${path(problem.at)}.${name(problem.member.name)} is a ${direction(problem.port, problem.member)} ${problem.member.kind}: a part sends its provided events and attributes and the requests of its required operations (EXP-D04).`, false, at('sender'));
+                break;
+            case 'route':
+                this.report(s, 'SW2030', `No route takes ${name(problem.member.name)} from ${path(problem.from)} to ${path(problem.to)}${problem.reached.length ? `; it reaches ${problem.reached.map(path).join(', ')}` : ''}: connect them (EXP-D05).`, false, { ...at('receiver'), data: { missing: 'route', from: problem.from, to: problem.to, member: problem.member.name } });
+                break;
+            case 'operation':
+                this.report(s, 'SW2030', `${path(problem.at)} has no operation ${name(problem.name)} (EXP-D06).`, false, { ...at('operation'), data: { missing: 'operation', at: problem.at, name: problem.name, structure: identity(problem.structure) } });
+                break;
+            case 'shape':
+                this.report(s, 'SW2030', problem.end === 'sender' ? `${path(problem.path)} names no message: write the sender, its port and the member, as occurrence.port.member (EXP-D09).` : `${path(problem.path)} names no occurrence or port of it (EXP-D09).`, false, at(problem.end));
+                break;
+        }
+    }
     private partProblem(n: AstNode, property: string, problem: PartProblem): void {
         // A literal of a call path is printed as written, so a huge index is not rounded (review F5).
         const written = typeof problem.index === 'number' ? [...(GrammarUtils.findNodeForProperty(n.$cstNode, property)?.text ?? '').matchAll(/\[\s*(\d+)\s*\]/gu)].map(m => m[1]).find(x => Number(x) === problem.index) : undefined;
@@ -1405,7 +1572,7 @@ export class SwamlValidator {
         const result = new Map(env);
         if (this.script && a.isReceiveBranch(n)) {
             const ep = this.scriptPort(n, 'endpoint', n.endpoint, operation ? ['operation'] : ['attribute', 'event'], operation ? 'provides' : 'requires', 'on receive', 'SW2005');
-            return ep ? this.bindings(n, ep.member, env, result, operation) : result;
+            return ep ? this.indexBound(n, ep.port, ep.index, env, this.bindings(n, ep.member, env, result, operation)) : result;
         }
         if (n.endpoint?.split('.').length === 3) {
             this.report(n, 'SW2005', 'occurrence.port.member endpoints belong to case scripts; an operation receives through its own port as port.member.', false, this.at(n, 'endpoint'));
@@ -1416,7 +1583,19 @@ export class SwamlValidator {
             this.report(n, 'SW2005', 'Input needs the matching owned member direction/kind.');
             return result;
         }
-        return this.bindings(n, ep.member, env, result, operation);
+        return this.indexBound(n, ep.port, ep.index, env, this.bindings(n, ep.member, env, result, operation));
+    }
+    /**
+     * An input at a port family (PRT-S07): a literal index takes one element, a name binds the index of the element the
+     * message comes through, as a uint that cannot be assigned. A family without an index is SW2005 (PRT-D06).
+     */
+    private indexBound(n: AstNode, port: a.PortUsage, index: string | undefined, env: Env, result: Env): Env {
+        if (this.portIndex(n, 'endpoint', port, index, env, true, 'SW2005') && index !== undefined && !isLiteralIndex(index)) {
+            if (result.has(index) && !env.has(index))
+                this.report(n, 'SW2002', `${formatName(index, MESSAGE_SPELLING)} names both the index and a value of the message (PRT-D08).`, false, this.at(n, 'endpoint'));
+            result.set(index, { type: 'uint', mutable: false });
+        }
+        return result;
     }
     private bindings(n: { bindings: string[] } & AstNode, member: a.PortMember, env: Env, result: Env, operation: boolean): Env {
         const ep = { member };
@@ -1922,7 +2101,9 @@ export class SwamlValidator {
         if (interfaceOnly(c))
             return;
         const owners = new Map<string, Set<AstNode>>(), emitted = new Set<string>();
-        const add = (path: string, n: AstNode) => { const set = owners.get(path) ?? new Set(); set.add(n); owners.set(path, set); };
+        // 0.5 (PRT-S08): owners and emissions count per element of a port family: a literal index names one element, a
+        // name every element. A single port's key is port.member, as in 0.4.
+        const add = (path: string, n: AstNode) => { for (const key of elementKeys(c, path)) { const set = owners.get(key) ?? new Set(); set.add(n); owners.set(key, set); } };
         for (const e of schedule(c))
             if (e.endpoint)
                 add(e.endpoint, e);
@@ -1932,7 +2113,7 @@ export class SwamlValidator {
                 continue;
             for (const n of nodes(b)) {
                 if (a.isSend(n))
-                    emitted.add(n.endpoint);
+                    elementKeys(c, n.endpoint).forEach(key => emitted.add(key));
                 if (a.isReceiveBranch(n))
                     add(n.endpoint, n);
                 if (a.isEventLine(n) && n.endpoint)
@@ -1940,20 +2121,22 @@ export class SwamlValidator {
             }
         }
         // WP6-S04, WP6-D03: sampling is not ownership; a sampled required attribute has zero or one consuming owner.
+        // A sampled member of a family is sampled on every element.
         const sampled = new Set([...sampledMembers(c), ...inheritedSampled]);
         for (const p of members(c).filter(a.isPortUsage))
-            for (const m of portMembers(p)) {
-                const path = `${p.name}.${m.name}`, input = direction(p, m) === (m.kind === 'operation' ? 'provides' : 'requires');
-                if (forwarded.has(p.name)) {
-                    if (owners.has(path) || emitted.has(path))
-                        this.report(p, 'SW2005', `Forwarded port ${p.name} cannot be locally handled/emitted.`);
-                    continue;
+            for (const element of portElements(p))
+                for (const m of portMembers(p)) {
+                    const path = `${element}.${m.name}`, input = direction(p, m) === (m.kind === 'operation' ? 'provides' : 'requires');
+                    if (forwarded.has(element)) {
+                        if (owners.has(path) || emitted.has(path))
+                            this.report(p, 'SW2005', `Forwarded port ${element} cannot be locally handled/emitted.`);
+                        continue;
+                    }
+                    if (input && (sampled.has(`${p.name}.${m.name}`) ? (owners.get(path)?.size ?? 0) > 1 : owners.get(path)?.size !== 1))
+                        this.report(p, 'SW2005', `${path} needs exactly one input owner.`);
+                    if (!input && m.kind !== 'operation' && !emitted.has(path))
+                        this.report(p, 'SW2005', `${path} needs an emitting operation.`);
                 }
-                if (input && (sampled.has(path) ? (owners.get(path)?.size ?? 0) > 1 : owners.get(path)?.size !== 1))
-                    this.report(p, 'SW2005', `${path} needs exactly one input owner.`);
-                if (!input && m.kind !== 'operation' && !emitted.has(path))
-                    this.report(p, 'SW2005', `${path} needs an emitting operation.`);
-            }
     }
     private deployment(d: a.Deployment): void {
         const root = d.root.ref, platform = d.platform.ref;
@@ -2195,9 +2378,10 @@ export class SwamlValidator {
     private packageConnections(p: a.Package): void {
         const pairs = new Set<string>(), duplicates = new Set<a.Connect>();
         for (const link of p.connections) {
-            const ends = [link.source, link.target].map(path => packageEndpoint(p, path));
-            if (!ends[0] || !ends[1]) {
-                for (const property of (['source', 'target'] as const).filter((_, i) => !ends[i])) {
+            const { pairs: joined, problem } = packageConnectionPairs(p, link);
+            if (problem?.kind === 'end' && problem.problem.kind === 'unknown') {
+                // Both unknown ends are reported, each with its 0.4 message.
+                for (const property of (['source', 'target'] as const).filter(x => { const e = expandPackageEnd(p, link[x]); return 'problem' in e && e.problem.kind === 'unknown'; })) {
                     const path = link[property], head = path.split(/[.[]/)[0], found = resolve(p, head, this.models);
                     this.report(link, 'SW2004', found && !p.elements.includes(found)
                         ? `Occurrences cannot be connected across packages: ${head} is not declared in package ${p.name}. Declare a top-level occurrence here.`
@@ -2205,15 +2389,27 @@ export class SwamlValidator {
                 }
                 continue;
             }
-            const pair = [link.source, link.target].sort().join('|');
-            if (link.source === link.target || pairs.has(pair)) {
-                this.report(link, 'SW2004', 'Duplicate or self connector.');
-                duplicates.add(link);
+            if (problem) {
+                this.pairProblem(link, problem, p.name);
+                continue;
             }
-            pairs.add(pair);
-            for (const issue of compatibility(ends[0].port, ends[1].port))
-                this.report(link, 'SW2004', `Connection: ${issue}.`);
-            this.memberPolicies(link, false, [ends[0].port, ends[1].port]);
+            const several = joined.length > 1 || joined.some(x => x.index !== undefined), reported = new Set<string>();
+            for (const x of joined) {
+                const ends = [packageEndpoint(p, x.source)!, packageEndpoint(p, x.target)!];
+                const pair = [x.source, x.target].sort().join('|');
+                if (x.source === x.target || pairs.has(pair)) {
+                    this.report(link, 'SW2004', `Duplicate or self connector${several ? ` (${formatPath(x.source, MESSAGE_SPELLING)}, ${formatPath(x.target, MESSAGE_SPELLING)})` : ''}.`);
+                    duplicates.add(link);
+                }
+                pairs.add(pair);
+                for (const issue of compatibility(ends[0].port, ends[1].port))
+                    if (!reported.has(issue)) {
+                        reported.add(issue);
+                        this.report(link, 'SW2004', `Connection: ${issue}.`);
+                    }
+                if (x === joined[0])
+                    this.memberPolicies(link, false, [ends[0].port, ends[1].port]);
+            }
         }
         // Closure is per package: each required port of every occurrence needs a peer, either inside
         // its component or, for a port of a top-level occurrence, through a package connection.
@@ -2230,8 +2426,9 @@ export class SwamlValidator {
                 counts.set(end, (counts.get(end) ?? 0) + 1);
         }
         for (const o of occ.filter(o => checked.has(o.path.split('.')[0])))
-            for (const port of members(o.structure).filter(a.isPortUsage)) {
-                const path = o.path + '.' + port.name, count = counts.get(leaf(path)) ?? 0;
+            // Closure and the peer rule hold for every element of a port family (PRT-S02).
+            for (const port of members(o.structure).filter(a.isPortUsage)) for (const element of portElements(port)) {
+                const path = o.path + '.' + element, count = counts.get(leaf(path)) ?? 0;
                 // A top-level port is closed by the package, so its finding belongs to that occurrence, where a
                 // package connection is missing or repeated; a nested port is closed inside its component.
                 const top = roots.find(r => r.name === o.path), node = top ?? port, range = top ? { ...this.at(top, 'name'), declaration: port } : {};
@@ -2264,7 +2461,7 @@ export class SwamlValidator {
         }
     }
     /** Resolves occurrence.port.member in a case script and checks the environment role, kind and direction. */
-    private scriptPort(n: AstNode, property: string, path: string, kinds: string[], expected: 'provides' | 'requires', what: string, code: string): { port: a.PortUsage; member: a.PortMember } | undefined {
+    private scriptPort(n: AstNode, property: string, path: string, kinds: string[], expected: 'provides' | 'requires', what: string, code: string): { port: a.PortUsage; member: a.PortMember; index?: string } | undefined {
         const s = this.script!.scenario, range = this.at(n, property), p = owner(s, a.isPackage)!;
         const t = path.split('.').length === 3 ? caseTarget(s, path) : undefined;
         if (!t || t.kind !== 'port') {
@@ -2284,7 +2481,7 @@ export class SwamlValidator {
             this.report(n, code, `${what} needs a ${expected} ${kinds.join(' or ')} of ${o.name}.${t.port.name}; ${t.member.name} is a ${direction(t.port, t.member)} ${t.member.kind}.`, false, range);
             return undefined;
         }
-        return { port: t.port, member: t.member };
+        return { port: t.port, member: t.member, ...(t.index !== undefined ? { index: t.index } : {}) };
     }
     /** Private state access: only a test, into its subject or explicitly associated software roots. */
     private whiteBox(n: AstNode, property: string, path: string, what: 'read' | 'call'): void {

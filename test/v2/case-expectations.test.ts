@@ -1,0 +1,182 @@
+// swa.ml 0.5 case expectations (chapters 3.7 and 6.7, ADR 0033, issue #88): expect names a message between parts of a
+// case's subject, checked against what the run offers (EXP-R01), never injected. Each missing piece is SW2030 with data
+// an editor creates it from (EXP-D03 to EXP-D06); a from operation that never sends is the warning SW2031 (EXP-D07).
+// Every runtime case states the offer an expectation matched, or the failure a wrong rule would not report.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { formatDocument } from '../../src/language/formatter.js';
+import { expectation } from '../../src/language/semantic.js';
+import * as a from '../../src/language/generated/ast.js';
+import { runCase } from '../../src/simulation/simulator.js';
+import { parse, valid } from './helpers.js';
+
+const shop = (script: string, extra = '') => `package Shop {
+  port def Panel { provides event request(n: uint); requires event done(n: uint); }
+  port def Cash { provides event pay(amount: uint); }
+  port def Beat { provides attribute alive: bool = false; }
+  port def Bank { requires operation authorize(amount: uint, out code: int); }
+  component def Customer { port panel: Panel; }
+  component def Controller {
+    reversed port panel: Panel; port cash: Cash; port wd: Beat; port bank: Bank;
+    attribute n: uint = 0;
+    operation tick() { n = n + 1; send wd.alive(n % 2 == 0); }
+    operation helper(v: uint) { send cash.pay(v); }
+    operation withdraw(v: uint) { var c: int = 0; bank.authorize(v, c); helper(v * 2); send panel.done(v); }
+    schedule { on every 10ms tick(); on receive panel.request(v) withdraw(v); }
+  }
+  component def Dispenser { reversed port cash: Cash; attribute total: uint = 0; operation pay(a: uint) { total = total + a; } schedule { on receive cash.pay(a) pay(a); } }
+  component def Monitor { reversed port wd: Beat; attribute seen: bool = false; operation look() { seen = wd.alive; } schedule { on every 5ms look(); } }
+  component def BankHost { reversed port bank: Bank; operation authorize(amount: uint, out code: int) { code = 1; } schedule { on receive bank.authorize(amount, code) authorize(amount, code); } }
+  component def Machine {
+    reversed port panel: Panel;
+    component controller: Controller; component dispenser: Dispenser; component monitor: Monitor; component host: BankHost;
+    connect (panel, controller.panel); connect (controller.cash, dispenser.cash); connect (controller.wd, monitor.wd); connect (controller.bank, host.bank);
+  }
+  ${extra}
+  component m: Machine; component customer: Customer; connect (customer.panel, m.panel);
+  use case Script of m {
+    ${script}
+  }
+  associate customer to Script;
+}`;
+const diagnostics = async (script: string, extra = '') => {
+    const r = await parse(shop(script, extra));
+    return (r.doc.diagnostics ?? []).map(d => [d.code, d.message, r.doc.textDocument.getText(d.range), (d.data as { missing?: string } | undefined)?.missing]);
+};
+const play = async (script: string, untilNs = 100_000_000) => {
+    const r = await valid(shop(script));
+    const result = runCase([r.model], 'Shop::Script', { untilNs });
+    const expects = (result.run?.trace ?? []).filter(t => t.kind === 'expect');
+    return { result, expects };
+};
+
+test('EXP-G01 expect parses with values, from and within; expect, from and within stay names', async () => {
+    const r = await valid(shop('send customer.panel.request(5); expect m.controller.cash.pay(10) from withdraw to m.dispenser within 1ms;'));
+    const s = (r.model.packages[0].elements.find(a.isScenario)!).statements[1] as a.Expect;
+    assert.ok(a.isExpect(s));
+    assert.equal(s.sender, 'm.controller.cash.pay');
+    assert.equal(s.operation, 'withdraw');
+    assert.equal(s.receiver, 'm.dispenser');
+    assert.deepEqual(s.deadline && [s.deadline.value, s.deadline.unit], [1, 'ms']);
+    await valid(`package Words {
+      component def C {
+        attribute expect: int = 0; attribute from: int = 1; attribute within: int = 2;
+        operation to(v: int) returns int { return v + from; }
+        operation run() { expect = to(within); }
+        schedule { on start run(); }
+      }
+      component def L { operation f(within: int) { var expect: int = within; expect = expect + 1; } schedule { on start f(1); } }
+      component c: C; component l: L;
+    }`);
+});
+
+test('EXP-S01 EXP-D01 expect stands only in a use case or test script', async () => {
+    const r = await parse('package P { port def B { provides event x(); } component def C { port b: B; operation f() { expect c.b.x() to c; send b.x(); } schedule { on start f(); } } component def E { reversed port b: B; operation g() { } schedule { on receive b.x() g(); } } component def S { component c: C; component e: E; connect (c.b, e.b); } component s: S; }');
+    assert.deepEqual(r.errors.map(e => [e.code, e.message]), [['SW2030', 'expect states a message between parts of a case\'s subject: it is a statement of a use case or test script (EXP-D01).']]);
+});
+
+test('EXP-S02 EXP-D02 EXP-D03 EXP-D09 the ends are the subject or occurrences inside it; each missing part, port or member is SW2030 with its data', async () => {
+    assert.deepEqual(await diagnostics('expect customer.panel.request(1) to m;'), [['SW2010', 'customer.panel.request is not m or an occurrence inside it: an expectation names a message between parts of the case\'s subject (EXP-D02).', 'customer.panel.request', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.ctrl.cash.pay(1) to m.dispenser;'), [['SW2030', 'm has no part ctrl (EXP-D03).', 'm.ctrl.cash.pay', 'part']]);
+    assert.deepEqual(await diagnostics('expect m.controller.coin.pay(1) to m.dispenser;'), [['SW2030', 'm.controller has no port coin (EXP-D03).', 'm.controller.coin.pay', 'port']]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.refund(1) to m.dispenser;'), [['SW2030', 'Port cash of m.controller has no member refund: add it to port def Cash (EXP-D03).', 'm.controller.cash.refund', 'member']]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) to m.vault;'), [['SW2030', 'm has no part or port vault (EXP-D03).', 'm.vault', 'part']]);
+    assert.deepEqual(await diagnostics('expect m.controller to m.dispenser;'), [['SW2030', 'm.controller names no message: write the sender, its port and the member, as occurrence.port.member (EXP-D09).', 'm.controller', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) to m.dispenser.cash.pay;'), [['SW2030', 'm.dispenser.cash.pay names no occurrence or port of it (EXP-D09).', 'm.dispenser.cash.pay', undefined]]);
+    const r = await parse(shop('expect m.controller.cash.refund(1) to m.dispenser;'));
+    assert.deepEqual(r.doc.diagnostics![0].data, { declaration: 'Shop::Script', occurrencePaths: [], missing: 'member', at: 'm.controller.cash', name: 'refund', structure: 'Shop::Machine.controller', port: 'cash', portDefinition: 'Shop::Cash' });
+});
+
+test('EXP-S03 EXP-D04 EXP-D05 EXP-D06 the member is one the sender sends, a route reaches the receiver and the operation exists', async () => {
+    assert.deepEqual(await diagnostics('expect m.dispenser.cash.pay(1) to m.controller;'), [['SW2030', 'm.dispenser.cash.pay is a requires event: a part sends its provided events and attributes and the requests of its required operations (EXP-D04).', 'm.dispenser.cash.pay', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) to m.monitor;'), [['SW2030', 'No route takes pay from m.controller.cash to m.monitor; it reaches m.dispenser.cash: connect them (EXP-D05).', 'm.monitor', 'route']]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) from refund to m.dispenser;'), [['SW2030', 'm.controller has no operation refund (EXP-D06).', 'refund', 'operation']]);
+    // The receiver may be one of its ports.
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) to m.dispenser.cash;'), []);
+});
+
+test('EXP-D07 a from operation that never sends the member, directly or through what it calls, is the warning SW2031', async () => {
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) from tick to m.dispenser;'), [['SW2031', 'tick of m.controller neither sends cash.pay nor calls an operation that does: the expectation is met only once it does (EXP-D07).', 'tick', 'send']]);
+    // withdraw sends pay through helper.
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1) from withdraw to m.dispenser;'), []);
+});
+
+test('EXP-D08 values are typed as the payload: an attribute, the event parameters or a request\'s in parameters', async () => {
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(1, 2) to m.dispenser;'), [['SW2002', 'pay carries 1 value; the expectation names 2 (EXP-D08).', 'm.controller.cash.pay', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.bank.authorize(5, 1) to m.host;'), [['SW2002', 'authorize carries 1 value in its request; the expectation names 2 (EXP-D08).', 'm.controller.bank.authorize', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.cash.pay(true) to m.dispenser;'), [['SW2002', 'Expected uint, received bool.', 'true', undefined]]);
+    assert.deepEqual(await diagnostics('expect m.controller.wd.alive(true) to m.monitor;'), []);
+});
+
+test('EXP-S04 expectation() resolves the sender, the member, the receiver\'s reached ports and the from operation for tools', async () => {
+    const r = await valid(shop('expect m.controller.cash.pay(10) from withdraw to m.dispenser within 1ms;'));
+    const s = r.model.packages[0].elements.find(a.isScenario)!.statements[0] as a.Expect, x = expectation(s).expectation!;
+    assert.deepEqual([x.sender.occurrence, x.sender.portPath, x.sender.member.name, x.kind, x.receiver.occurrence, x.targets, x.operation?.name, x.valueTypes], ['m.controller', 'm.controller.cash', 'pay', 'event', 'm.dispenser', ['m.dispenser.cash'], 'withdraw', ['uint']]);
+});
+
+test('EXP-R01 EXP-T01 an expectation is met by the offer of the message, with its values, sent while the from operation runs, also in what it calls', async () => {
+    const { result, expects } = await play('send customer.panel.request(5); expect m.controller.bank.authorize(5) from withdraw to m.host within 1ms; expect m.controller.cash.pay(10) from withdraw to m.dispenser.cash within 1ms;');
+    assert.equal(result.result, 'pass', result.message);
+    assert.deepEqual(expects.map(t => [t.result, t.sourcePort, t.targetPort, t.member, t.offeredNs]), [
+        ['met', 'm.controller.bank', 'm.host.bank', 'authorize', 0],
+        ['met', 'm.controller.cash', 'm.dispenser.cash', 'pay', 0]
+    ]);
+    const offers = result.run!.trace.filter(t => t.kind === 'offer');
+    assert.deepEqual(expects.map(t => offers.find(o => o.message === t.message)?.member), ['authorize', 'pay'], 'the expect observation names the matched offer');
+    // The expectation sends nothing: the dispenser received exactly one pay.
+    assert.equal(result.run!.stores['m.dispenser'].total, 10);
+    assert.equal(result.run!.trace.filter(t => t.kind === 'offer' && t.member === 'pay').length, 1);
+});
+
+test('EXP-R04 a missed expectation fails the case with reason Expectation, naming the nearest message sent instead', async () => {
+    const value = await play('send customer.panel.request(5); expect m.controller.cash.pay(11) from withdraw to m.dispenser within 1ms;');
+    assert.deepEqual([value.result.result, value.result.reason, value.result.message, value.result.timeNs], ['fail', 'Expectation', 'Expectation not met: expect m.controller.cash.pay(11) from withdraw to m.dispenser within 1ms: the nearest was m.controller.cash.pay(10) to m.dispenser.cash, sent at 0ns with other values', 1_000_000]);
+    assert.deepEqual(value.expects.map(t => [t.result, t.nearest !== undefined]), [['missed', true]]);
+    const operation = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) from tick to m.dispenser within 1ms;');
+    assert.equal(operation.result.message, 'Expectation not met: expect m.controller.cash.pay(10) from tick to m.dispenser within 1ms: the nearest was m.controller.cash.pay(10) to m.dispenser.cash, sent at 0ns from withdraw, helper');
+    const none = await play('expect m.controller.cash.pay(10) to m.dispenser within 1ms;');
+    assert.equal(none.result.message, 'Expectation not met: expect m.controller.cash.pay(10) to m.dispenser within 1ms: no such message was sent in time');
+    assert.equal(none.result.source, 'Shop::Script/0');
+});
+
+test('EXP-R03 a plain expect needs the message already sent; within waits until the deadline, which wins a tie', async () => {
+    const plain = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser;');
+    assert.equal(plain.result.message, 'Expectation not met: expect m.controller.cash.pay(10) to m.dispenser: no such message had been sent (within waits for one)');
+    // tick sends alive(false) at 10 ms: a deadline at exactly 10 ms is first, 11 ms meets it.
+    const tie = await play('expect m.controller.wd.alive(false) to m.monitor within 10ms;');
+    assert.deepEqual([tie.result.result, tie.result.timeNs, tie.expects[0].result], ['fail', 10_000_000, 'missed']);
+    const before = await play('expect m.controller.wd.alive(false) to m.monitor within 11ms;');
+    assert.deepEqual([before.result.result, before.expects[0].offeredNs], ['pass', 10_000_000]);
+    // A computed deadline is evaluated when the statement starts and recorded on its wait.
+    const computed = await play('var d: uint = 11; expect m.controller.wd.alive(false) to m.monitor within (d * 1ms);');
+    assert.equal(computed.result.result, 'pass');
+    assert.deepEqual(computed.result.run!.trace.filter(t => t.kind === 'expectWait').map(t => t.durationNs), [11_000_000]);
+});
+
+test('EXP-R02 expectations match in written order: each after the message the previous one matched, so one message never meets two', async () => {
+    // alive: false at 10 ms, true at 20 ms, false at 30 ms. The second expectation is met at 30 ms, not by the earlier 10 ms.
+    const order = await play('expect m.controller.wd.alive(true) to m.monitor within 25ms; expect m.controller.wd.alive(false) to m.monitor within 15ms;');
+    assert.deepEqual([order.result.result, ...order.expects.map(t => t.offeredNs)], ['pass', 20_000_000, 30_000_000]);
+    const twice = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser within 1ms; expect m.controller.cash.pay(10) to m.dispenser within 1ms;');
+    assert.deepEqual([twice.result.result, ...twice.expects.map(t => t.result)], ['fail', 'met', 'missed']);
+    assert.match(twice.result.message ?? '', /before the message the previous expectation matched$/);
+});
+
+test('EXP-T01 a run whose script has no expect statement records no expect observation and keeps no offers', async () => {
+    const { result } = await play('send customer.panel.request(5); wait 1ms;');
+    assert.equal(result.result, 'pass');
+    assert.ok(!result.run!.trace.some(t => t.kind === 'expect' || t.kind === 'expectWait'));
+});
+
+test('EXP-G01 the formatter writes expect on one line, with within spaced before a computed deadline', async () => {
+    const r = await valid(shop('var d: uint = 1ms;\n    expect   m.controller.wd.alive( true )from tick to m.monitor within(d * 2);'));
+    assert.match(formatDocument(r.doc), /\n {4}expect m\.controller\.wd\.alive\(true\) from tick to m\.monitor within \(d \* 2\);\n/);
+});
+
+test('EXP-G01 malformed expectations recover without exceptions', async () => {
+    for (const text of ['expect m.;', 'expect m.controller.cash.pay(1) to;', 'expect m.controller.cash.pay(1) within 1ms;', 'expect m.controller.cash.pay( to m.dispenser;', 'expect m.controller.cash.pay(1) from to m.dispenser;', 'expect to m;']) {
+        const r = await parse(shop(text));
+        assert.ok(r.errors.some(e => e.code === 'SW2000'), text);
+        assert.ok(!r.errors.some(e => /exception|cannot read|undefined/i.test(String(e.message))), text + ': ' + JSON.stringify(r.errors));
+    }
+});

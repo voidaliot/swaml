@@ -503,8 +503,11 @@ export function statementReads(item: AstNode, c: Structure): StatementReads {
                     continue;
                 }
                 const sampled = sampledReadForm(n, c);
+                // An element of a port family read by a literal is its own cell; read by a name, any element's (PRT-S06).
+                const literal = sampled?.element && a.isLiteral(sampled.element) ? sampled.element.number : undefined;
                 if (sampled)
-                    out.cells.add(`${sampled.port.name}|${sampled.member.name}`);
+                    for (const element of literal !== undefined ? [`${sampled.port.name}[${literal}]`] : portElements(sampled.port))
+                        out.cells.add(`${element}|${sampled.member.name}`);
             }
             else if (a.isCallExpression(n) && n.target && !n.target.includes('.')) {
                 const op = localOperation(n, n.target, c), b = op && isExecutable(op) ? body(op) : undefined;
@@ -857,15 +860,37 @@ export function entryDeadline(e: a.ScheduleEntry, occurrence?: Structure): numbe
  * its canonical text (expressionText). A release guard (WP7) is not part of it.
  */
 export function triggerIdentity(e: a.ScheduleEntry): string {
-    return e.endpoint ?? e.predecessor ?? (e.period ? String(nanos(e.period)) : e.periodValue ? expressionText(e.periodValue) : '');
+    // A bound index takes every element whatever its name (PRT-S07), so lower[k].frame and lower[j].frame are one trigger.
+    const bound = indexBinding(e.endpoint);
+    return (bound !== undefined ? e.endpoint!.replace(`[${bound}]`, '[]') : e.endpoint) ?? e.predecessor ?? (e.period ? String(nanos(e.period)) : e.periodValue ? expressionText(e.periodValue) : '');
 }
 export function portMembers(p: a.PortUsage): a.PortMember[] { return p.definition?.ref?.members ?? p.members; }
 export function direction(p: a.PortUsage, m: a.PortMember): 'provides' | 'requires' { return p.reversed ? m.direction === 'provides' ? 'requires' : 'provides' : m.direction; }
+/** One segment of a source path: its name and the text of its index, a literal or a name, if it has one (PRT-S03, PRT-S06). */
+export function segment(text: string): { name: string; index?: string } {
+    const m = /^(.*?)\[([^\]]*)\]$/.exec(text);
+    return m ? { name: m[1], index: m[2] } : { name: text };
+}
+/** Whether an index text is a literal (PRT-S03); any other index text is a name (PRT-S06, PRT-S07). */
+export const isLiteralIndex = (index: string): boolean => /^\d+$/.test(index);
+/** The count of a port family (0.5, PRT-S01), or undefined for a single port. */
+export function portSize(p: a.PortUsage): number | undefined { return p.size; }
+/** The ports of one port usage in an occurrence (PRT-S02): its name for a single port, name[0] to name[n-1] for a family. */
+export function portElements(p: a.PortUsage): string[] {
+    return p.size === undefined ? [p.name] : Array.from({ length: p.size }, (_, i) => `${p.name}[${i}]`);
+}
+/**
+ * The connection end at path in c, one port: an owned port or a port of an immediate child, with the literal index a
+ * part family member needs and the literal index a port family element needs (PRT-S03), such as channels[0].lower,
+ * lower[1] or hub.lower[0]. A family named without its index is no single end: connectionPairs expands it (PRT-S04).
+ */
 export function endpoint(c: Structure, path: string): {
     port: a.PortUsage;
     structure: Structure;
     child: boolean;
     path: string;
+    /** The element of a port family (PRT-S02), absent for a single port. */
+    index?: number;
 } | undefined {
     const parts = path.split('.');
     let structure = c;
@@ -879,19 +904,174 @@ export function endpoint(c: Structure, path: string): {
     }
     else if (parts.length !== 1)
         return undefined;
-    const port = members(structure).filter(a.isPortUsage).find(x => x.name === parts.at(-1));
-    return port && { port, structure, child: parts.length === 2, path };
+    const { name, index } = segment(parts.at(-1)!);
+    const port = members(structure).filter(a.isPortUsage).find(x => x.name === name);
+    if (!port)
+        return undefined;
+    const size = portSize(port);
+    if (index === undefined ? size !== undefined : size === undefined || !isLiteralIndex(index) || Number(index) >= size)
+        return undefined;
+    return { port, structure, child: parts.length === 2, path, ...(index !== undefined ? { index: Number(index) } : {}) };
+}
+/**
+ * Why a connection end names no port (PRT-D01 to PRT-D03): unknown (no owned port or port of an immediate child, or a
+ * part index problem, which keeps the 0.4 message), an index on a single port, an index outside a port family's count or
+ * not a literal, or two families without an index in one end.
+ */
+export type EndProblem = { kind: 'unknown' } | { kind: 'single'; port: a.PortUsage; index: string } | { kind: 'range'; port: a.PortUsage; index: string; size: number } | { kind: 'twoFamilies'; part: string; port: string };
+/** A connection end expanded to its ports (PRT-S04): one element path, or every element of the one family it names without an index. */
+export type ExpandedEnd = { ends: string[]; port: a.PortUsage; child: boolean; family?: { name: string; size: number; kind: 'part' | 'port' } } | { problem: EndProblem };
+function expandFrom(heads: { name: string; structure: Structure; prefix: string[]; family?: { name: string; size: number } } | undefined, child: boolean, portSegment: string): ExpandedEnd {
+    if (!heads)
+        return { problem: { kind: 'unknown' } };
+    const { name, index } = segment(portSegment);
+    const port = members(heads.structure).filter(a.isPortUsage).find(x => x.name === name);
+    if (!port)
+        return { problem: { kind: 'unknown' } };
+    const size = portSize(port);
+    let tails: string[];
+    if (index !== undefined) {
+        if (size === undefined)
+            return { problem: { kind: 'single', port, index } };
+        if (!isLiteralIndex(index) || Number(index) >= size)
+            return { problem: { kind: 'range', port, index, size } };
+        tails = [`${name}[${index}]`];
+    }
+    else
+        tails = portElements(port);
+    if (heads.family && size !== undefined && index === undefined)
+        return { problem: { kind: 'twoFamilies', part: heads.family.name, port: name } };
+    const ends = heads.prefix.flatMap(h => tails.map(t => h ? `${h}.${t}` : t));
+    const family = heads.family ? { ...heads.family, kind: 'part' as const } : size !== undefined && index === undefined ? { name, size, kind: 'port' as const } : undefined;
+    return { ends, port, child, ...(family ? { family } : {}) };
+}
+/** Expands one end of a connection of c (PRT-S03, PRT-S04). */
+export function expandEnd(c: Structure, path: string): ExpandedEnd {
+    const parts = path.split('.');
+    if (parts.length === 1)
+        return expandFrom({ name: '', structure: c, prefix: [''] }, false, parts[0]);
+    if (parts.length !== 2)
+        return { problem: { kind: 'unknown' } };
+    const match = /^(.+?)(?:\[(\d+)\])?$/.exec(parts[0]);
+    const child = match && members(c).filter(a.isComponentUsage).find(x => x.name === match[1]);
+    const size = child ? partSize(child) : undefined;
+    // A part index keeps the 0.4 rule and message: a family member needs a literal in range, a single part none.
+    if (!child || (match![2] !== undefined && (size === undefined || Number(match![2]) >= size)))
+        return { problem: { kind: 'unknown' } };
+    const family = size !== undefined && match![2] === undefined ? { name: child.name, size } : undefined;
+    const prefix = family ? Array.from({ length: size! }, (_, i) => `${match![1]}[${i}]`) : [parts[0]];
+    return expandFrom({ name: child.name, structure: child, prefix, ...(family ? { family } : {}) }, true, parts[1]);
+}
+/** Expands one end of a package connection, occurrence.port, occurrence.port[i] or a whole port family (PRT-S03, PRT-S04). */
+export function expandPackageEnd(p: a.Package, path: string): ExpandedEnd {
+    const parts = path.split('.');
+    const structure = parts.length === 2 ? packageOccurrences(p).find(x => x.name === parts[0]) : undefined;
+    return expandFrom(structure && { name: structure.name, structure, prefix: [parts[0]] }, true, parts[1] ?? '');
+}
+/** One port to port connection of a connect statement (PRT-S04), with the element index of its family end, if any (PRT-S05). */
+export type ConnectionPair = { source: string; target: string; index?: number };
+/** Why the ends of a connection cannot be joined: an end names no port, or two families have different counts (PRT-D04). */
+export type PairProblem = { kind: 'end'; end: 'source' | 'target'; problem: EndProblem } | { kind: 'counts'; source: number; target: number };
+/**
+ * The connections a connect statement makes (PRT-S04): one pair for two single ends, element i to element i for two
+ * whole family ends of the same count, every element to the single port for a whole end and a single port. Ends of
+ * different counts make none and are a problem; there is no every-to-every.
+ */
+export function pairEnds(source: ExpandedEnd, target: ExpandedEnd): { pairs: ConnectionPair[]; problem?: PairProblem } {
+    if ('problem' in source)
+        return { pairs: [], problem: { kind: 'end', end: 'source', problem: source.problem } };
+    if ('problem' in target)
+        return { pairs: [], problem: { kind: 'end', end: 'target', problem: target.problem } };
+    if (!source.family && !target.family)
+        return { pairs: [{ source: source.ends[0], target: target.ends[0] }] };
+    if (source.family && target.family) {
+        if (source.ends.length !== target.ends.length)
+            return { pairs: [], problem: { kind: 'counts', source: source.ends.length, target: target.ends.length } };
+        return { pairs: source.ends.map((s, i) => ({ source: s, target: target.ends[i], index: i })) };
+    }
+    return { pairs: source.family ? source.ends.map((s, i) => ({ source: s, target: target.ends[0], index: i })) : target.ends.map((t, i) => ({ source: source.ends[0], target: t, index: i })) };
+}
+/** The connections of a connect member of c (PRT-S04). */
+export function connectionPairs(c: Structure, link: a.Connect): { pairs: ConnectionPair[]; problem?: PairProblem } {
+    return pairEnds(expandEnd(c, link.source), expandEnd(c, link.target));
+}
+/** The connections of a package connection (PRT-S04). */
+export function packageConnectionPairs(p: a.Package, link: a.Connect): { pairs: ConnectionPair[]; problem?: PairProblem } {
+    return pairEnds(expandPackageEnd(p, link.source), expandPackageEnd(p, link.target));
+}
+/** The route identity of one pair of a connection: the connection's own, followed by [i] for a pair of a family end (PRT-S05). */
+export const pairIdentity = (base: string, pair: ConnectionPair): string => pair.index === undefined ? base : `${base}[${pair.index}]`;
+/**
+ * The port, the index text and the member of a member path, port.member or port[i].member (PRT-S06): the index is a
+ * literal, or a name that an input binds (PRT-S07) or an output reads.
+ */
+export function memberPath(path: string): { port: string; index?: string; member: string } | undefined {
+    const parts = path.split('.');
+    if (parts.length !== 2)
+        return undefined;
+    const { name, index } = segment(parts[0]);
+    return { port: name, ...(index !== undefined ? { index } : {}), member: parts[1] };
+}
+/** The name an input endpoint binds to the index of the element its message came through (PRT-S07), if it binds one. */
+export function indexBinding(path: string | undefined): string | undefined {
+    if (!path)
+        return undefined;
+    const port = path.split('.').at(-2);
+    const index = port === undefined ? undefined : segment(port).index;
+    return index !== undefined && !isLiteralIndex(index) ? index : undefined;
+}
+/**
+ * Whether the source endpoint pattern names the concrete endpoint concrete (PRT-S07): the same port and member, and for a
+ * port family the same literal index, or any index when the pattern binds a name. Concrete endpoints carry literal
+ * indexes only (lower[1].frame, or for a script customer.keys[0].press).
+ */
+export function endpointMatches(pattern: string, concrete: string): boolean {
+    if (pattern === concrete)
+        return true;
+    const p = pattern.split('.'), q = concrete.split('.');
+    if (p.length !== q.length)
+        return false;
+    return p.every((x, i) => {
+        if (x === q[i])
+            return true;
+        const s = segment(x), t = segment(q[i]);
+        return s.name === t.name && s.index !== undefined && !isLiteralIndex(s.index) && t.index !== undefined && isLiteralIndex(t.index);
+    });
+}
+/** The element index of a concrete endpoint's port (PRT-S07), such as 1 for lower[1].frame. */
+export function concreteIndex(concrete: string): number | undefined {
+    const index = segment(concrete.split('.').at(-2) ?? '').index;
+    return index !== undefined && isLiteralIndex(index) ? Number(index) : undefined;
 }
 export function memberEndpoint(c: Structure, path: string): {
     port: a.PortUsage;
     member: a.PortMember;
+    /** The index text written after the port (PRT-S06): a literal or a name. */
+    index?: string;
 } | undefined {
     const [p, m, extra] = path.split('.');
-    if (extra)
+    if (extra || m === undefined)
         return undefined;
-    const port = members(c).filter(a.isPortUsage).find(x => x.name === p);
+    const { name, index } = segment(p);
+    const port = members(c).filter(a.isPortUsage).find(x => x.name === name);
     const member = port && portMembers(port).find(x => x.name === m);
-    return port && member ? { port, member } : undefined;
+    return port && member ? { port, member, ...(index !== undefined ? { index } : {}) } : undefined;
+}
+/**
+ * The concrete element keys of a member path of c (PRT-S08): port.member for a single port; for a family, the element a
+ * literal names, or every element when a name stands for the index. A family without an index, or an index problem,
+ * gives every element too, so that a reported endpoint error does not also report its owner and emission rules.
+ */
+export function elementKeys(c: Structure, path: string): string[] {
+    const ep = memberEndpoint(c, path);
+    if (!ep)
+        return [path];
+    const size = portSize(ep.port);
+    if (size === undefined)
+        return [`${ep.port.name}.${ep.member.name}`];
+    if (ep.index !== undefined && isLiteralIndex(ep.index) && Number(ep.index) < size)
+        return [`${ep.port.name}[${ep.index}].${ep.member.name}`];
+    return portElements(ep.port).map(x => `${x}.${ep.member.name}`);
 }
 /**
  * 0.4 (KWR-S01): on receive p.m(…) answers a request when m is an operation and takes a message otherwise; 3.2 spelled
@@ -1010,9 +1190,18 @@ function ownedPorts(c: Structure): Map<string, a.PortUsage> {
  * the member. A visible local, parameter, loop variable or binding named p shadows the port (localVisible); an
  * attribute cannot share the port's name.
  */
-export function sampledReadForm(e: a.ReferenceExpression, c: Structure): { port: a.PortUsage; member: a.PortMember; steps: Step[] } | undefined {
+export function sampledReadForm(e: a.ReferenceExpression, c: Structure): { port: a.PortUsage; member: a.PortMember; steps: Step[]; element?: a.Expression } | undefined {
     const parts = e.path.split('.');
-    if (parts.length < 2 || parts[0].includes('::'))
+    if (parts[0].includes('::'))
+        return undefined;
+    // 0.5 (PRT-S06): an element of a port family is read as p[i].m, which parses as the path p, the index i and the field m.
+    if (parts.length === 1 && e.index && e.selectors[0]?.field !== undefined) {
+        const port = ownedPorts(c).get(parts[0]), member = port && portMembers(port).find(m => m.name === e.selectors[0].field);
+        if (!port || portSize(port) === undefined || !member || !optsIn(member) || localVisible(e, parts[0]))
+            return undefined;
+        return { port, member, steps: valueSteps(e).slice(2), element: e.index };
+    }
+    if (parts.length < 2)
         return undefined;
     const port = ownedPorts(c).get(parts[0]), member = port && portMembers(port).find(m => m.name === parts[1]);
     if (!port || !member || !optsIn(member) || localVisible(e, parts[0]))
@@ -1021,12 +1210,14 @@ export function sampledReadForm(e: a.ReferenceExpression, c: Structure): { port:
 }
 /** Owned ports of c that are forwarded boundaries (chapter 2.3); they are never sampled (WP6-S08). */
 export function forwardedPorts(c: Structure): Set<string> {
+    // Each element of a boundary family is forwarded on its own (PRT-S04), so the set holds element paths such as lower[0].
     const result = new Set<string>();
-    for (const link of members(c).filter(a.isConnect)) {
-        const l = endpoint(c, link.source), r = endpoint(c, link.target);
-        if (l && r && l.child !== r.child)
-            result.add(l.child ? link.target : link.source);
-    }
+    for (const link of members(c).filter(a.isConnect))
+        for (const pair of connectionPairs(c, link).pairs) {
+            const l = endpoint(c, pair.source), r = endpoint(c, pair.target);
+            if (l && r && l.child !== r.child)
+                result.add(l.child ? pair.target : pair.source);
+        }
     return result;
 }
 /**
@@ -1073,7 +1264,7 @@ export function localVisible(n: AstNode, name: string): boolean {
         if (isExecutable(p))
             return (signature(p)?.parameters ?? []).some(x => x.name === name);
         if (a.isScheduleEntry(p))
-            return p.bindings.includes(name);
+            return p.bindings.includes(name) || indexBinding(p.endpoint) === name;
         // A local declared in a state's braces is a local of the look (SIF-R10): seen by its later items and by the items of its
         // inner states, not by on entry or on exit, which run outside the look.
         // The parts of a parallel standing in a state's braces see the flow's scope, not the locals of the look (PAR-S06).
@@ -1086,7 +1277,7 @@ export function localVisible(n: AstNode, name: string): boolean {
         }
         else if (a.isFor(p) ? child !== p.initializer && p.initializer.name === name : a.isForEach(p) && child === p.body && p.variable.name === name)
             return true;
-        else if ((a.isReceiveBranch(p) && child === p.body || a.isEventLine(p) && child === p.body) && (p.bindings ?? []).includes(name))
+        else if ((a.isReceiveBranch(p) && child === p.body || a.isEventLine(p) && child === p.body) && ((p.bindings ?? []).includes(name) || indexBinding(p.endpoint) === name))
             return true;
     }
     return false;
@@ -1161,7 +1352,7 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
         if (a.isReferenceExpression(n) && attributes.has(n.path.split('.')[0]))
             result.reads = true;
         // A sampled read reads state (WP6-S01).
-        else if (a.isReferenceExpression(n) && c && n.path.includes('.') && sampledReadForm(n, c))
+        else if (a.isReferenceExpression(n) && c && (n.path.includes('.') || !!n.index) && sampledReadForm(n, c))
             result.reads = true;
         // A place assignment writes its root (WP1-S05); a place write also reads the root it updates.
         if (a.isAssign(n) && attributes.has(placeRoot(n.target))) {
@@ -1250,8 +1441,13 @@ export function packageEndpoint(p: a.Package, path: string): {
     const parts = path.split('.');
     if (parts.length !== 2)
         return undefined;
-    const structure = packageOccurrences(p).find(x => x.name === parts[0]), port = structure && members(structure).filter(a.isPortUsage).find(x => x.name === parts[1]);
-    return structure && port ? { port, structure, path } : undefined;
+    // A port family element is named by a literal index in range (PRT-S03); a family without one is no single end.
+    const { name, index } = segment(parts[1]);
+    const structure = packageOccurrences(p).find(x => x.name === parts[0]), port = structure && members(structure).filter(a.isPortUsage).find(x => x.name === name);
+    const size = port && portSize(port);
+    if (!structure || !port || (index === undefined ? size !== undefined : size === undefined || !isLiteralIndex(index) || Number(index) >= size))
+        return undefined;
+    return { port, structure, path };
 }
 /**
  * Effective occurrence routes of one root, or of a whole package: every top-level occurrence
@@ -1269,19 +1465,24 @@ export function connectionRoutes(scope: Structure | a.Package) {
     }[] = [];
     for (const o of occ)
         for (const link of members(o.structure).filter(a.isConnect)) {
-            const l = endpoint(o.structure, link.source), r = endpoint(o.structure, link.target);
-            if (!l || !r)
-                continue;
-            const paths = [o.path + '.' + link.source, o.path + '.' + link.target];
-            if (l.child !== r.child)
-                aliases.set(paths[l.child ? 1 : 0], paths[l.child ? 0 : 1]);
-            else
-                links.push({ node: link, id: o.path + '.' + (link.name ?? '@' + links.length), owner: o.path, ends: paths });
+            // A connection of whole family ends makes one route per pair (PRT-S04, PRT-S05).
+            const base = o.path + '.' + (link.name ?? '@' + links.length);
+            for (const pair of connectionPairs(o.structure, link).pairs) {
+                const l = endpoint(o.structure, pair.source), r = endpoint(o.structure, pair.target);
+                if (!l || !r)
+                    continue;
+                const paths = [o.path + '.' + pair.source, o.path + '.' + pair.target];
+                if (l.child !== r.child)
+                    aliases.set(paths[l.child ? 1 : 0], paths[l.child ? 0 : 1]);
+                else
+                    links.push({ node: link, id: pairIdentity(base, pair), owner: o.path, ends: paths });
+            }
         }
     if (a.isPackage(scope))
         scope.connections.forEach((link, i) => {
-            if (packageEndpoint(scope, link.source) && packageEndpoint(scope, link.target))
-                links.push({ node: link, id: link.name ?? '@package' + i, ends: [link.source, link.target] });
+            for (const pair of packageConnectionPairs(scope, link).pairs)
+                if (packageEndpoint(scope, pair.source) && packageEndpoint(scope, pair.target))
+                    links.push({ node: link, id: pairIdentity(link.name ?? '@package' + i, pair), ends: [pair.source, pair.target] });
         });
     const leaf = (path: string) => { const seen = new Set<string>(); while (aliases.has(path) && !seen.has(path)) {
         seen.add(path);
@@ -1527,6 +1728,8 @@ export type CaseTarget = {
     occurrence: a.ComponentUsage;
     port: a.PortUsage;
     member: a.PortMember;
+    /** The index text written after the port (PRT-S10): a literal or a name. */
+    index?: string;
 } | {
     kind: 'operation';
     /** The occurrence path of the owner, such as atm or atm.dispenser. */
@@ -1545,10 +1748,12 @@ export function caseTarget(s: a.Scenario, path: string): CaseTarget | undefined 
     const occurrence = p && packageOccurrences(p).find(o => o.name === head);
     if (!occurrence || !rest.length)
         return undefined;
-    const port = members(occurrence).filter(a.isPortUsage).find(x => x.name === rest[0]);
+    // An actor's port family names its element by a literal or a name (PRT-S10), as in customer.keys[0].press.
+    const { name: portName, index } = segment(rest[0]);
+    const port = members(occurrence).filter(a.isPortUsage).find(x => x.name === portName);
     if (port) {
         const member = rest.length === 2 ? portMembers(port).find(m => m.name === rest[1]) : undefined;
-        return member && { kind: 'port', occurrence, port, member };
+        return member && { kind: 'port', occurrence, port, member, ...(index !== undefined ? { index } : {}) };
     }
     // A call path of a test may index a part family with a literal, as in backend.twins[0].currentView (WP1-S06).
     const walked = walkParts(occurrence, head, pathSteps(rest));
@@ -1700,4 +1905,151 @@ export function attributeAccess(roots: readonly AstNode[], c: Structure | undefi
     for (const root of roots)
         walk(root, owner(root, isExecutable));
     return result;
+}
+// ---------------------------------------------------------------- expectations (0.5, ADR 0033)
+/** The message an expectation names (EXP-S02): kind 'request' for a required operation, whose request is the message. */
+export type ExpectedKind = 'event' | 'attribute' | 'request';
+/**
+ * Why an expect statement names no message of its subject (EXP-D01 to EXP-D07). end is the path the problem stands at.
+ * missing: a part, port, member, route or operation that does not exist (SW2030, which an editor offers to create);
+ * outside: an end that is not the subject or an occurrence inside it (SW2010); part: an index problem of a part
+ * (WP1-D05, WP1-D06); portIndex: an index problem of a port (PRT-D01, PRT-D02); direction: a member the sender's port
+ * does not send (SW2030); shape: a path that names no port member or occurrence at all.
+ */
+export type ExpectationProblem =
+    | { kind: 'outside'; end: 'sender' | 'receiver'; path: string; subject: string }
+    | { kind: 'part'; end: 'sender' | 'receiver'; problem: PartProblem }
+    | { kind: 'portIndex'; end: 'sender' | 'receiver'; port: a.PortUsage; index: string; size?: number; at: string }
+    | { kind: 'missing'; end: 'sender' | 'receiver'; what: 'part' | 'port' | 'partOrPort' | 'member'; at: string; structure: Structure; name: string; port?: a.PortUsage }
+    | { kind: 'direction'; port: a.PortUsage; member: a.PortMember; at: string }
+    | { kind: 'shape'; end: 'sender' | 'receiver'; path: string }
+    | { kind: 'route'; from: string; to: string; member: a.PortMember; port: a.PortUsage; reached: string[] }
+    | { kind: 'operation'; at: string; structure: Structure; name: string };
+/** An expect statement resolved against its subject (EXP-S02 to EXP-S05). Paths are occurrence paths of the run. */
+export type Expectation = {
+    statement: a.Expect;
+    scenario: a.Scenario;
+    subject: a.ComponentUsage;
+    sender: { occurrence: string; structure: Structure; port: a.PortUsage; index?: number; portPath: string; member: a.PortMember };
+    kind: ExpectedKind;
+    /** The receiver as written: an occurrence, or one of its ports. */
+    receiver: { occurrence: string; structure: Structure; port?: a.PortUsage; portPath?: string };
+    /** The ports of the receiver that a route of the member from the sender's port reaches, after forwarding (EXP-S03). */
+    targets: string[];
+    operation?: Executable;
+    /** The types of the expected values, in order: the attribute's type, the event's parameters or the request's in parameters. */
+    valueTypes: string[];
+};
+function expectedEnd(s: a.Scenario, subject: a.ComponentUsage, path: string, end: 'sender' | 'receiver'): { occurrence: string; structure: Structure; rest: Step[] } | { problem: ExpectationProblem } {
+    const [head, ...parts] = path.split('.');
+    if (head !== subject.name)
+        return { problem: { kind: 'outside', end, path, subject: subject.name } };
+    const steps = pathSteps(parts), walked = walkParts(subject, head, steps);
+    if (walked.problem)
+        return { problem: { kind: 'part', end, problem: walked.problem } };
+    return { occurrence: walked.path, structure: walked.structure, rest: steps.slice(walked.next) };
+}
+/** The port a step list names in structure, with its literal index (PRT-S03), or a problem. */
+function expectedPort(structure: Structure, at: string, rest: Step[], end: 'sender' | 'receiver'): { port: a.PortUsage; index?: number; portPath: string; next: number } | { problem: ExpectationProblem } {
+    const step = rest[0];
+    if (!step || step.field === undefined)
+        return { problem: { kind: 'shape', end, path: at } };
+    const port = members(structure).filter(a.isPortUsage).find(x => x.name === step.field);
+    if (!port) {
+        // A sender path ends with port.member, so a name followed by two more is a part; a receiver's last name may be either.
+        const what = rest.length > (end === 'sender' ? 2 : 1) && rest[1]?.field !== undefined ? 'part' : end === 'receiver' && rest.length === 1 ? 'partOrPort' : 'port';
+        return { problem: { kind: 'missing', end, what, at, structure, name: step.field } };
+    }
+    const size = portSize(port), indexed = rest[1]?.index !== undefined ? rest[1].index as number : undefined;
+    if (indexed !== undefined ? size === undefined || indexed >= size : size !== undefined)
+        return { problem: { kind: 'portIndex', end, port, index: indexed === undefined ? '' : String(indexed), size, at: `${at}.${port.name}` } };
+    const portPath = `${at}.${port.name}${indexed !== undefined ? `[${indexed}]` : ''}`;
+    return { port, ...(indexed !== undefined ? { index: indexed } : {}), portPath, next: indexed !== undefined ? 2 : 1 };
+}
+/**
+ * Resolves an expect statement (EXP-S02 to EXP-S05): its sender occurrence, port and member, its receiver and the ports
+ * of the receiver its routes reach, and its from operation. Problems are listed in source order of the statement; the
+ * validator reports them (EXP-D01 to EXP-D07). Routes are those of a run of the case's package (connectionRoutes).
+ */
+export function expectation(n: a.Expect): { expectation?: Expectation; problems: ExpectationProblem[] } {
+    const scenario = owner(n, a.isScenario), subject = scenario?.subject?.ref, problems: ExpectationProblem[] = [];
+    if (!scenario || !subject || !n.sender || !n.receiver)
+        return { problems };
+    const from = expectedEnd(scenario, subject, n.sender, 'sender');
+    if ('problem' in from)
+        return { problems: [from.problem] };
+    const port = expectedPort(from.structure, from.occurrence, from.rest, 'sender');
+    if ('problem' in port)
+        return { problems: [port.problem] };
+    const memberStep = from.rest[port.next];
+    if (!memberStep || memberStep.field === undefined || from.rest.length > port.next + 1)
+        return { problems: [{ kind: 'shape', end: 'sender', path: n.sender }] };
+    const member = portMembers(port.port).find(m => m.name === memberStep.field);
+    if (!member)
+        return { problems: [{ kind: 'missing', end: 'sender', what: 'member', at: port.portPath, structure: from.structure, name: memberStep.field, port: port.port }] };
+    const sends = member.kind === 'operation' ? direction(port.port, member) === 'requires' : direction(port.port, member) === 'provides';
+    if (!sends)
+        return { problems: [{ kind: 'direction', port: port.port, member, at: port.portPath }] };
+    const kind: ExpectedKind = member.kind === 'operation' ? 'request' : member.kind === 'event' ? 'event' : 'attribute';
+    const valueTypes = member.kind === 'attribute' ? [typeKey(member.type)] : member.parameters.filter(p => kind !== 'request' || p.direction !== 'out').map(p => typeKey(p.type));
+    const operation = n.operation !== undefined ? members(from.structure).filter(isExecutable).find(x => x.name === n.operation) : undefined;
+    if (n.operation !== undefined && !operation)
+        problems.push({ kind: 'operation', at: from.occurrence, structure: from.structure, name: n.operation });
+    const to = expectedEnd(scenario, subject, n.receiver, 'receiver');
+    if ('problem' in to)
+        return { problems: [...problems, to.problem] };
+    let receiverPort: { port: a.PortUsage; index?: number; portPath: string; next: number } | undefined;
+    if (to.rest.length) {
+        const r = expectedPort(to.structure, to.occurrence, to.rest, 'receiver');
+        if ('problem' in r)
+            return { problems: [...problems, r.problem] };
+        if (to.rest.length > r.next)
+            return { problems: [...problems, { kind: 'shape', end: 'receiver', path: n.receiver }] };
+        receiverPort = r;
+    }
+    // The routes of the member from the sender's port, as a run of the package makes them (chapter 2.3, PRT-S04).
+    const p = owner(scenario, a.isPackage)!;
+    const { links, leaf } = connectionRoutes(p), source = leaf(port.portPath);
+    const reached = links.filter(l => l.ends.includes(source)).map(l => l.ends.find(e => e !== source) ?? source).filter(target => {
+        const element = target.split('.').at(-1)!, occurrence = target.slice(0, target.length - element.length - 1);
+        const o = occurrences(subject).find(x => x.path === occurrence), tp = o && members(o.structure).filter(a.isPortUsage).find(x => x.name === segment(element).name);
+        const m = tp && portMembers(tp).find(x => x.name === member.name && x.kind === member.kind);
+        return !!m && direction(tp!, m) === (member.kind === 'operation' ? 'provides' : 'requires');
+    });
+    const ownerOf = (target: string) => target.slice(0, target.lastIndexOf('.'));
+    const targets = reached.filter(t => receiverPort ? t === receiverPort.portPath : ownerOf(t) === to.occurrence);
+    if (!targets.length)
+        problems.push({ kind: 'route', from: port.portPath, to: receiverPort?.portPath ?? to.occurrence, member, port: port.port, reached });
+    return {
+        expectation: { statement: n, scenario, subject, sender: { occurrence: from.occurrence, structure: from.structure, port: port.port, ...(port.index !== undefined ? { index: port.index } : {}), portPath: port.portPath, member }, kind, receiver: { occurrence: to.occurrence, structure: to.structure, ...(receiverPort ? { port: receiverPort.port, portPath: receiverPort.portPath } : {}) }, targets, ...(operation ? { operation } : {}), valueTypes },
+        problems
+    };
+}
+/**
+ * Whether op, or an operation it calls locally, sends member through the sender's port element (EXP-D07): a send of the
+ * event or attribute, or a request of the operation, at port, port[i] with the sender's index, or port[k] with a name.
+ */
+export function sendsExpected(op: Executable, structure: Structure, port: a.PortUsage, index: number | undefined, member: a.PortMember, seen = new Set<Executable>()): boolean {
+    if (seen.has(op))
+        return false;
+    seen.add(op);
+    const b = body(op);
+    if (!b)
+        return false;
+    const names = (path: string): boolean => {
+        const mp = memberPath(path);
+        return !!mp && mp.port === port.name && mp.member === member.name && (mp.index === undefined ? index === undefined : !isLiteralIndex(mp.index) || Number(mp.index) === index);
+    };
+    for (const x of nodes(b)) {
+        if (member.kind !== 'operation' && a.isSend(x) && names(x.endpoint))
+            return true;
+        if (a.isCallExpression(x) && x.target.includes('.') && member.kind === 'operation' && names(x.target))
+            return true;
+        if (a.isCallExpression(x) && !x.target.includes('.')) {
+            const called = localOperation(x, x.target, structure);
+            if (called && sendsExpected(called, structure, port, index, member, seen))
+                return true;
+        }
+    }
+    return false;
 }

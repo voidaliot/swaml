@@ -127,6 +127,11 @@
       "example": "on receive door.closed() exit;",
       "model": "package Example { port def Door { provides event closed(); } component def Light { reversed port door: Door; attribute lit: bool = false; operation control() { state waiting { $EXAMPLE } lit = true; } schedule { on start control(); } } }"
     },
+    "expect": {
+      "summary": "In a case script, checks that one part of the subject sends a message to another, and fails the case when it is not sent.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
+    },
     "fail": {
       "summary": "Stops the running operation or case with a failure message.",
       "example": "fail \"No value available\";",
@@ -141,6 +146,11 @@
       "summary": "Repeats a block with a counter, or once for each element of a copied fixed array.",
       "example": "for (value: int in values) {\n  sum = sum + value;\n}",
       "model": "package Example { component def Adder { attribute values: int[3] = [1, 2, 3]; attribute sum: int = 0; operation add() { $EXAMPLE } } }"
+    },
+    "from": {
+      "summary": "In expect, names the operation of the sender that must send the message.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
     },
     "if": {
       "summary": "Runs a block only when a condition is true, and also chooses between two values or guards a schedule entry.",
@@ -351,7 +361,7 @@
       "model": "package Example { component def Demo { attribute count: int = 0; } component demo: Demo; $EXAMPLE }"
     },
     "to": {
-      "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
+      "summary": "Leaves the current state for the named one, introduces the cases in associate and names the receiver in expect.",
       "example": "after 250ms to unlocked;",
       "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } exit; } } schedule { on start control(); } } }"
     },
@@ -417,6 +427,11 @@
       "summary": "Repeats a block as long as a condition is true, testing it before each round, and stops after at most the rounds of a limit written after a comma.",
       "example": "while (count < 3) {\n  count = count + 1;\n}",
       "model": "package Example { component def Counter { attribute count: int = 0; operation fill() { $EXAMPLE } } }"
+    },
+    "within": {
+      "summary": "In expect, waits up to a duration for the message to be sent.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
     }
   }
 }

@@ -88,8 +88,8 @@ function associationLines(tokens: readonly LeafCstNode[]): string[] {
 }
 
 /** Tokens after which an opening parenthesis is spaced rather than attached as a call. */
-// wait, after, every and deadline precede the parentheses of a computed duration (WP4-M08).
-const SPACED_BEFORE_PARENTHESIS = ['if', 'else', 'while', 'until', 'for', 'connect', 'wait', 'after', 'every', 'deadline', 'or', '=', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%', 'and', 'return', 'not'];
+// wait, after, every, deadline and within (0.5, EXP-G01) precede the parentheses of a computed duration (WP4-M08).
+const SPACED_BEFORE_PARENTHESIS = ['if', 'else', 'while', 'until', 'for', 'connect', 'wait', 'after', 'every', 'deadline', 'within', 'or', '=', '==', '!=', '<', '<=', '>', '>=', '+', '-', '*', '/', '%', 'and', 'return', 'not'];
 
 /** Whether the comment at index i stands between else and if, with only comments around it. */
 function betweenElseAndIf(tokens: readonly LeafCstNode[], i: number): boolean {

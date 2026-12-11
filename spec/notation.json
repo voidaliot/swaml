@@ -187,6 +187,7 @@
         "PortDef",
         "PortUsage",
         "PortMember",
+        "PortIndex",
         "MemberPath",
         "Send"
       ],
@@ -310,6 +311,7 @@
       ],
       "productions": [
         "CallExpression",
+        "CallPath",
         "ExpressionStatement",
         "Return"
       ],
@@ -630,9 +632,14 @@
         "Flow"
       ],
       "productions": [
-        "EndpointPath"
+        "EndpointPath",
+        "Expect"
       ],
-      "keywords": [],
+      "keywords": [
+        "expect",
+        "from",
+        "within"
+      ],
       "drawing": "docs/notation/0.4/scripts.svg",
       "scene": "docs/notation/0.4/scripts.scene.json",
       "raster": "docs/notation/0.4/scripts.png",
@@ -1206,6 +1213,13 @@
         "rationale": "Owned semantic projection preserves this production."
       },
       {
+        "production": "Expect",
+        "concepts": [
+          "scripts"
+        ],
+        "rationale": "Owned semantic projection preserves this production."
+      },
+      {
         "production": "StateAction",
         "concepts": [
           "states"
@@ -1346,6 +1360,13 @@
         "rationale": "Text spelling is retained in source captions."
       },
       {
+        "production": "PortIndex",
+        "concepts": [
+          "ports"
+        ],
+        "rationale": "Owned semantic projection preserves this production."
+      },
+      {
         "production": "MemberPath",
         "concepts": [
           "ports"
@@ -1356,6 +1377,13 @@
         "production": "EndpointPath",
         "concepts": [
           "scripts"
+        ],
+        "rationale": "Owned semantic projection preserves this production."
+      },
+      {
+        "production": "CallPath",
+        "concepts": [
+          "calls"
         ],
         "rationale": "Owned semantic projection preserves this production."
       },
@@ -1740,6 +1768,13 @@
         "rationale": "Shown in the source caption/compartment for states as steps of the flow."
       },
       {
+        "term": "expect",
+        "concepts": [
+          "scripts"
+        ],
+        "rationale": "Shown in the source caption/compartment for executable case scripts."
+      },
+      {
         "term": "fail",
         "concepts": [
           "try"
@@ -1759,6 +1794,13 @@
           "loops"
         ],
         "rationale": "Shown in the source caption/compartment for loops and copied iteration."
+      },
+      {
+        "term": "from",
+        "concepts": [
+          "scripts"
+        ],
+        "rationale": "Shown in the source caption/compartment for executable case scripts."
       },
       {
         "term": "if",
@@ -2130,6 +2172,13 @@
           "loops"
         ],
         "rationale": "Shown in the source caption/compartment for loops and copied iteration."
+      },
+      {
+        "term": "within",
+        "concepts": [
+          "scripts"
+        ],
+        "rationale": "Shown in the source caption/compartment for executable case scripts."
       }
     ]
   }
