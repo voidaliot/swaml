@@ -313,3 +313,16 @@ test('review N3 N4 an addition entry that differs only in the name of its bound 
     const warnings = (r.doc.diagnostics ?? []).filter(d => d.code === 'SW2023').map(d => d.message);
     assert.deepEqual(warnings, ['Entry on receive inp[j].tick take is already inherited from A::H; this one is ignored. Write redefines to replace it.']);
 });
+
+test('review SF1 a root whose part counts times port counts exceed 100000 port family elements is SW2013 and not expanded', async () => {
+    const flood = `package T {
+  port def L { provides event e(x: int); }
+  component def A { port p: L[10000]; attribute v: int = 0; operation go() { var i: uint = 0; send p[i].e(1); } schedule { on every 1ms go(); } }
+  component def D { component a: A[20]; }
+  component Demo: D;
+}`;
+    const started = Date.now();
+    assert.deepEqual(await errors(flood), [['SW2013', 'Expanded root exceeds the reference validation limit of 100000 port family elements (PRT-S01).']]);
+    assert.ok(Date.now() - started < 10_000);
+    assert.deepEqual(await errors(flood.replace('A[20]', 'A[10]').replace('port p: L[10000];', 'optional port p: L[10000];')), []);
+});

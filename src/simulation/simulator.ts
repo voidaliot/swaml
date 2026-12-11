@@ -104,8 +104,7 @@ type Reply = {
 };
 /** 0.5: a message the run offered, kept while a case script has expectations (EXP-R01). */
 type Sent = {
-    /** The ordinal of its offer observation: the order of sending (EXP-R02). */
-    ordinal: number;
+    /** The instant of its offer: the window of an expectation is compared by instant (EXP-R02). */
     time: number;
     id: string;
     source: string;
@@ -668,17 +667,20 @@ class Interpreter {
     /** 0.5: offers are kept only for a case script with expect statements, so other runs do no more work (EXP-R01). */
     private expects: boolean;
     private sent: Sent[] = [];
-    /** 0.5: the offer ordinal of the message the previous expectation matched; 0 before the first (EXP-R02). */
-    private expectMark = 0;
     /**
-     * 0.5 (EXP-R02, approver ruling): the last observation ordinal before the script's most recent send, call, wait or
-     * receive started; 0 before the first. A later expectation is met only by a message offered after it.
+     * 0.5 (EXP-R02, approver rulings): the window of an expectation is compared by instant, never by the order of
+     * equal-time work. matchTime is the instant of the message the previous expectation matched, actionTime the instant
+     * the script's most recent send, call, wait or receive started, and handlerTimes the start of each receive handler
+     * the script is in; all 0 before the first. matched holds the messages an expectation has met, never met again.
      */
-    private actionMark = 0;
+    private matchTime = 0;
+    private actionTime = 0;
+    private handlerTimes: number[] = [];
+    private matched = new Set<string>();
     /** Marks the start of a send, call, wait or receive of the case script (EXP-R02). */
     private scriptAction(f: Frame): void {
         if (f.script && this.expects)
-            this.actionMark = this.trace.length;
+            this.actionTime = this.time;
     }
     /** Delivery events so far: the delivery order of queued input (SIF-R03, SIF-R05). */
     private deliveries = 0;
@@ -1649,10 +1651,20 @@ class Interpreter {
                 const scope = new Map(local);
                 this.bindInputs(scope, reply.branch.bindings, reply.input);
                 this.bindIndex(scope, reply.branch.endpoint, reply.input.member);
-                if (servesRequest(reply.branch))
-                    yield* this.answer(reply.branch, reply.input, f, scope);
-                else
-                    yield* this.block(reply.branch.body, f, scope);
+                // Inside a receive handler of the script, an expectation's window starts no earlier than the handler (EXP-R02).
+                const handler = !!f.script && this.expects;
+                if (handler)
+                    this.handlerTimes.push(this.time);
+                try {
+                    if (servesRequest(reply.branch))
+                        yield* this.answer(reply.branch, reply.input, f, scope);
+                    else
+                        yield* this.block(reply.branch.body, f, scope);
+                }
+                finally {
+                    if (handler)
+                        this.handlerTimes.pop();
+                }
             }
             else if (s.timeoutBody)
                 yield* this.block(s.timeoutBody, f, local);
@@ -2670,7 +2682,7 @@ class Interpreter {
     }
     /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it matches (EXP-R01, EXP-R03). */
     private sentOffer(m: Message): void {
-        const sent: Sent = { ordinal: this.trace.length, time: this.time, id: m.id, source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
+        const sent: Sent = { time: this.time, id: m.id, source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
         this.sent.push(sent);
         for (const f of this.frames)
             if (f.suspended && f.waiting?.kind === 'expect' && f.waiting.matches(sent))
@@ -2686,24 +2698,26 @@ class Interpreter {
         if (!resolved)
             throw new RuntimeFault('Type', `${s.$cstNode?.text ?? 'expect'} names no message of the subject`);
         // A call in the statement's own values or deadline is part of the expectation, not an action before it (EXP-R02).
-        const mark = this.actionMark, values: Value[] = [];
+        const mark = this.actionTime, values: Value[] = [];
         for (let i = 0; i < s.args.length; i++)
             values.push(widen(yield* this.evaluate(s.args[i], f, local), resolved.valueTypes[i]));
         const deadline = s.deadlineValue ? durationValue(yield* this.evaluate(s.deadlineValue, f, local)) : s.deadline ? nanos(s.deadline) : undefined;
-        this.actionMark = mark;
+        this.actionTime = mark;
         f.at = s;
         const from = this.expectFloor(), start = this.time;
-        const matches = (x: Sent) => x.ordinal > from && this.expectMatches(resolved, values, x);
+        const matches = (x: Sent) => this.inWindow(x, from) && this.expectMatches(resolved, values, x);
         let met = this.sent.find(matches);
-        // A plain expect settles at the end of its instant, as within 0; within D at the end of the instant start + D,
-        // inclusive (EXP-R03, approver ruling): the verdict never depends on the order of equal-time work.
+        // A plain expect settles at the end of its instant, with a deadline of zero; within D at the end of the instant
+        // start + D, inclusive (EXP-R03, approver ruling). With the window compared by instant (EXP-R02), the verdict
+        // never depends on the order of equal-time work.
         if (!met) {
             const reply = yield { kind: 'expect', timeout: deadline ?? 0, matches, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
             met = reply?.sent && reply.sent.time <= start + (deadline ?? 0) ? reply.sent : undefined;
         }
         f.at = s;
         if (met) {
-            this.expectMark = met.ordinal;
+            this.matchTime = met.time;
+            this.matched.add(met.id);
             this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'met', message: met.id, offeredNs: met.time, sourcePort: met.source, targetPort: met.target, member: met.member });
             return voidValue();
         }
@@ -2712,8 +2726,10 @@ class Interpreter {
         const none = deadline === undefined ? 'no such message was sent by the end of its instant (within waits longer)' : 'no such message was sent in time';
         throw new RuntimeFault('Expectation', `Expectation not met: ${s.$cstNode!.text.replace(/\s*;\s*$/, '')}: ${near ? this.nearMiss(resolved, values, near, from) : none}`);
     }
-    /** 0.5: the offer ordinal after which an expectation is met (EXP-R02). */
-    private expectFloor(): number { return Math.max(this.expectMark, this.actionMark); }
+    /** 0.5: the first instant whose messages may meet an expectation (EXP-R02). */
+    private expectFloor(): number { return Math.max(this.matchTime, this.actionTime, this.handlerTimes.at(-1) ?? 0); }
+    /** 0.5: whether a message is in an expectation's window: sent in its first instant or later, and not met before (EXP-R02). */
+    private inWindow(x: Sent, from: number): boolean { return x.time >= from && !this.matched.has(x.id); }
     /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
     private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
         return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
@@ -2738,13 +2754,15 @@ class Interpreter {
      * window with other values, any other.
      */
     private nearest(e: Expectation, values: Value[], from: number): Sent | undefined {
-        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.ordinal > from;
+        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => this.inWindow(x, from);
         const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
         return same.filter(x => inWindow(x) && this.sameValues(e, values, x)).at(-1) ?? same.filter(x => !inWindow(x) && full(x)).at(-1) ?? same.filter(inWindow).at(-1) ?? same.at(-1);
     }
     private nearMiss(e: Expectation, values: Value[], x: Sent, from: number): string {
         const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
-        const why = x.ordinal <= from ? (this.actionMark >= this.expectMark ? 'before the script\'s last send, call, wait or receive started' : 'before the message the previous expectation matched') : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
+        const handler = this.handlerTimes.at(-1) ?? 0;
+        const early = handler >= this.actionTime && handler >= this.matchTime && handler > 0 ? 'in an instant before the receive handler started' : this.matchTime > this.actionTime ? 'in an instant before the message the previous expectation matched' : 'in an instant before the script\'s last send, call, wait or receive started';
+        const why = this.matched.has(x.id) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
         return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {

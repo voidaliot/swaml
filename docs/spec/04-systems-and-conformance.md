@@ -125,7 +125,7 @@ Flow covers statements, nested operation calls, loops, receive and function-owne
 | SW2010 | Requirement/case/view references, case subjects, associate, satisfy and verify links, the environment role and white-box access of case scripts |
 | SW2011 | Conservative stale-read warning |
 | SW2012 | Not issued from 0.4, which removes interrupt regions (KWR-G01); up to 3.2 the inactive interrupt-input discard warning |
-| SW2013 | Complete typed policies (from 0.4 without the idempotency obligation of `atLeastOnce`, KWR-S04) and representable positive durations; the reference resource limits: expression nesting in the validator, the work of the stale-read analysis, expanded component occurrences per top-level occurrence, the count of a port family (0.5, PRT-S01) and the parser's bracket nesting and stack (WP2-D05) |
+| SW2013 | Complete typed policies (from 0.4 without the idempotency obligation of `atLeastOnce`, KWR-S04) and representable positive durations; the reference resource limits: expression nesting in the validator, the work of the stale-read analysis, expanded component occurrences per top-level occurrence, the count of a port family and the port family elements per top-level occurrence (0.5, PRT-S01) and the parser's bracket nesting and stack (WP2-D05) |
 | SW2014 | Canonical formatting differs, only in explicit formatting-check mode |
 | SW2015 | Retired in 2.1 together with the 2.0 case spellings; not reported |
 | SW2016 | Warning (3.0): a computed duration without a time unit, which counts nanoseconds |

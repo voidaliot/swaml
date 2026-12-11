@@ -1407,12 +1407,41 @@ function effectsOf(op: Executable, c: Structure | undefined, seen: Set<Executabl
     }
 }
 export const OCCURRENCE_LIMIT = 10000;
-export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number { const def = a.isComponentUsage(c) ? partDefinition(c) ?? c : c; if (seen.has(def))
-    return 0; let count = 1; for (const child of members(c).filter(a.isComponentUsage)) {
-    count += (partSize(child) ?? 1) * occurrenceCount(child, new Set([...seen, def]));
-    if (count > OCCURRENCE_LIMIT || !Number.isSafeInteger(count))
-        return OCCURRENCE_LIMIT + 1;
-} return count; }
+/**
+ * 0.5 (PRT-S01, SW2013): the reference validation limit of the port family elements of one expanded root, the counts of
+ * its families times the occurrences that have them. Above it the root is not expanded, as above OCCURRENCE_LIMIT, so
+ * no check runs once per element of an unbounded product of part and port counts (review SF1).
+ */
+export const PORT_ELEMENT_LIMIT = 100000;
+/** The component occurrences and the port family elements of an expansion, each capped one above its limit. */
+function expansion(c: Structure, seen: Set<Structure>): { occurrences: number; elements: number } {
+    const def = a.isComponentUsage(c) ? partDefinition(c) ?? c : c;
+    if (seen.has(def))
+        return { occurrences: 0, elements: 0 };
+    let occurrences = 1, elements = 0;
+    for (const port of members(c).filter(a.isPortUsage))
+        elements += portSize(port) ?? 0;
+    for (const child of members(c).filter(a.isComponentUsage)) {
+        const n = partSize(child) ?? 1, e = expansion(child, new Set([...seen, def]));
+        occurrences += n * e.occurrences;
+        elements += n * e.elements;
+        if (occurrences > OCCURRENCE_LIMIT || !Number.isSafeInteger(occurrences))
+            return { occurrences: OCCURRENCE_LIMIT + 1, elements: Math.min(elements, PORT_ELEMENT_LIMIT + 1) };
+        if (elements > PORT_ELEMENT_LIMIT || !Number.isSafeInteger(elements))
+            elements = PORT_ELEMENT_LIMIT + 1;
+    }
+    return { occurrences, elements: Math.min(elements, PORT_ELEMENT_LIMIT + 1) };
+}
+/**
+ * The component occurrences of an expanded root, or OCCURRENCE_LIMIT + 1 when it is too large to expand: above that many
+ * occurrences, or above PORT_ELEMENT_LIMIT port family elements (0.5), so every tool that checks it skips the root.
+ */
+export function occurrenceCount(c: Structure, seen = new Set<Structure>()): number {
+    const e = expansion(c, seen);
+    return e.elements > PORT_ELEMENT_LIMIT ? OCCURRENCE_LIMIT + 1 : e.occurrences;
+}
+/** The port family elements of an expanded root (0.5), capped at PORT_ELEMENT_LIMIT + 1. */
+export function portElementCount(c: Structure): number { return expansion(c, new Set()).elements; }
 export type Occurrence = {
     path: string;
     structure: Structure;

@@ -189,13 +189,20 @@ test('EXP-R03 a plain expect right after the script\'s send has the same verdict
 
 });
 
-test('EXP-R02 expectations match in written order: each after the message the previous one matched, so one message never meets two', async () => {
+test('EXP-R02 an expectation is met in the instant of the previous match or later; one message never meets two', async () => {
     // alive: false at 10 ms, true at 20 ms, false at 30 ms. The second expectation is met at 30 ms, not by the earlier 10 ms.
     const order = await play('expect m.controller.wd.alive(true) to m.monitor within 25ms; expect m.controller.wd.alive(false) to m.monitor within 15ms;');
     assert.deepEqual([order.result.result, ...order.expects.map(t => t.offeredNs)], ['pass', 20_000_000, 30_000_000]);
     const twice = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser within 1ms; expect m.controller.cash.pay(10) to m.dispenser within 1ms;');
     assert.deepEqual([twice.result.result, ...twice.expects.map(t => t.result)], ['fail', 'met', 'missed']);
-    assert.match(twice.result.message ?? '', /before the message the previous expectation matched$/);
+    assert.match(twice.result.message ?? '', /sent at 0ns and met an earlier expectation$/);
+    // Within one instant the written order is not checked (approver ruling): withdraw requests authorize before it sends
+    // pay, and expectations written in the other order both pass.
+    const swapped = await play('send customer.panel.request(5); expect m.controller.cash.pay(10) to m.dispenser within 1ms; expect m.controller.bank.authorize(5) to m.host;');
+    assert.deepEqual([swapped.result.result, ...swapped.expects.map(t => t.offeredNs)], ['pass', 0, 0]);
+    // A message of an earlier instant than the previous match is out of the window.
+    const earlier = await play('expect m.controller.wd.alive(true) to m.monitor within 25ms; expect m.controller.wd.alive(false) to m.monitor;');
+    assert.match(earlier.result.message ?? '', /sent at 10000000ns in an instant before the message the previous expectation matched$/);
 });
 
 test('EXP-T01 a run whose script has no expect statement records no expect observation and keeps no offers', async () => {
@@ -228,7 +235,7 @@ test('EXP-R02 a stale periodic message sent before the script\'s last action is 
     // alive(false) at 10 ms is before the send at 12 ms; the next alive(false) is at 30 ms.
     const stale = await play('wait 12ms; send customer.panel.request(5); expect m.controller.wd.alive(false) to m.monitor within 15ms;');
     assert.deepEqual([stale.result.result, stale.result.reason, stale.expects[0].result], ['fail', 'Expectation', 'missed']);
-    assert.match(stale.result.message ?? '', /the nearest was m\.controller\.wd\.alive\(false\) to m\.monitor\.wd, sent at 10000000ns before the script's last send, call, wait or receive started$/);
+    assert.match(stale.result.message ?? '', /the nearest was m\.controller\.wd\.alive\(false\) to m\.monitor\.wd, sent at 10000000ns in an instant before the script's last send, call, wait or receive started$/);
     const later = await play('wait 12ms; send customer.panel.request(5); expect m.controller.wd.alive(false) to m.monitor within 20ms;');
     assert.deepEqual([later.result.result, later.expects[0].offeredNs], ['pass', 30_000_000]);
     // A wait is an action too: what is sent during the wait counts, what was sent before it does not.
@@ -253,9 +260,12 @@ test('EXP-R02 a call followed by expect ... from the called operation is met by 
     const { result, expects } = await play('m.kickOff(5); expect m.kickOut.go(5) from kickOff to m;');
     assert.equal(result.result, 'pass', result.message);
     assert.deepEqual(expects.map(t => [t.result, t.sourcePort, t.targetPort, t.member]), [['met', 'm.kickOut', 'm.kickIn', 'go']]);
-    // A second call starts after it: the first call's message no longer meets an expectation.
+    // A second call in the same instant keeps the first call's message in the window (compared by instant); a call in a
+    // later instant does not.
     const second = await play('m.kickOff(5); m.kickOff(6); expect m.kickOut.go(5) from kickOff to m;');
-    assert.equal(second.result.message, 'Expectation not met: expect m.kickOut.go(5) from kickOff to m: the nearest was m.kickOut.go(5) to m.kickIn, sent at 0ns before the script\'s last send, call, wait or receive started');
+    assert.equal(second.result.result, 'pass', second.result.message);
+    const later = await play('m.kickOff(5); wait 1ms; m.kickOff(6); expect m.kickOut.go(5) from kickOff to m;');
+    assert.equal(later.result.message, 'Expectation not met: expect m.kickOut.go(5) from kickOff to m: the nearest was m.kickOut.go(5) to m.kickIn, sent at 0ns in an instant before the script\'s last send, call, wait or receive started');
 });
 
 test('EXP-S01 references follow the sender, the receiver and the from operation of an expectation', async () => {
@@ -308,4 +318,52 @@ test('review S4 a part family named without its index in an expectation says it 
     assert.deepEqual(sender.errors.map(e => [e.code, e.message, (e.data as { missing?: string } | undefined)?.missing]), [['SW2002', 's.src is a part family of 2 and takes a literal index, as s.src[0] (EXP-D02).', undefined]]);
     const receiver = await parse(composite(`${SYS} component src: Src[2]; component a: Sink; connect (src.out, a.inp); }`, 'expect s.a.inp.tick(1) to s.src;'));
     assert.ok(receiver.errors.every(e => !(e.data as { missing?: string } | undefined)?.missing));
+});
+
+test('EXP-R02 (approver ruling X3) the window starts by instant: the reviewer\'s Sensor case has one verdict unplaced, with one more step and on a Task', async () => {
+    const sensor = (tick: string, placed: boolean) => `package X {${placed ? '\n  import Swaml::Platform;\n  import Swaml::Os;' : ''}
+  port def V { provides event v(n: int); }
+  port def Cmd { provides event go(); }
+  component def Sensor { port out: V; attribute n: int = 0; operation tick() { ${tick} } schedule { on every 10ms tick(); } }
+  component def K { reversed port inp: V; attribute got: int = 0; operation take(n: int) { got = n; } schedule { on receive inp.v(n) take(n); } }
+  component def Sys { reversed port cmd: Cmd; attribute gone: bool = false; operation went() { gone = true; } schedule { on receive cmd.go() went(); }
+    component s: Sensor; component k: K; connect (s.out, k.inp); }
+  component def Tester { port cmd: Cmd; }
+  component sys: Sys; component tester: Tester;
+  connect (tester.cmd, sys.cmd);
+  ${placed ? 'component def Ecu specializes Node { component t1: Task { redefines const attribute kind: TaskKind = TaskKind.extended; redefines const attribute priority: uint = 10; } }\n  component ecu: Ecu;\n  deployment D of sys on ecu { deploy on t1; }' : ''}
+  use case Probe of sys { wait 10ms; send tester.cmd.go(); expect sys.s.out.v(1) to sys.k; }
+  associate tester to Probe;
+}`;
+    const verdicts: string[] = [];
+    for (const [tick, placed] of [['n = n + 1; send out.v(n);', false], ['n = n + 1; n = n + 0; send out.v(n);', false], ['n = n + 1; send out.v(n);', true]] as const) {
+        const r = await valid(sensor(tick, placed));
+        const result = runCase([r.model], 'X::Probe', { untilNs: 50_000_000 });
+        verdicts.push(`${result.result} ${result.message ?? ''}`.trim());
+    }
+    assert.deepEqual(verdicts, ['pass', 'pass', 'pass']);
+});
+
+test('EXP-R02 (approver ruling) inside a receive handler of the script the window starts no earlier than the handler', async () => {
+    const bell = (script: string) => `package H {
+  port def Tick { provides event tick(n: int); }
+  port def Note { provides event note(); }
+  component def Src { port out: Tick; port bell: Note; attribute n: int = 0;
+    operation fire() { n = n + 1; send out.tick(n); if (n == 3) { send bell.note(); } }
+    schedule { on every 1ms fire(); } }
+  component def Sink { reversed port inp: Tick; attribute got: int = 0; operation take(n: int) { got = n; } schedule { on receive inp.tick(n) take(n); } }
+  component def Sys { port bell: Note; component src: Src; component sink: Sink; connect (src.out, sink.inp); connect (src.bell, bell); }
+  component def Act { reversed port bell: Note; }
+  component s: Sys; component act: Act;
+  connect (s.bell, act.bell);
+  use case C of s { ${script} }
+  associate act to C;
+}`;
+    const run = async (script: string) => { const r = await valid(bell(script)); return runCase([r.model], 'H::C', { untilNs: 20_000_000 }); };
+    // note is sent at 3 ms: tick(2) at 2 ms is stale inside the handler, tick(3) of its instant counts.
+    const inside = await run('on receive act.bell.note() { expect s.src.out.tick(2) to s.sink; }');
+    assert.equal(inside.message, 'Expectation not met: expect s.src.out.tick(2) to s.sink: the nearest was s.src.out.tick(2) to s.sink.inp, sent at 2000000ns in an instant before the receive handler started');
+    assert.equal((await run('on receive act.bell.note() { expect s.src.out.tick(3) to s.sink; }')).result, 'pass');
+    // After the handler the window starts at the receive statement, so what was sent while it waited counts.
+    assert.equal((await run('on receive act.bell.note() { } expect s.src.out.tick(2) to s.sink;')).result, 'pass');
 });
