@@ -985,7 +985,10 @@ class Interpreter {
                 this.fuel();
                 event.run();
                 this.pump();
-                if (this.caseFrame?.done) {
+                // A case whose script has an expect statement ends the instant in which its script completes or fails
+                // before the run stops, so its observations name the canonical assignment over every message of that
+                // instant (EXP-R05, EXP-T01, approver ruling X5). Other cases stop at once, as in 0.4.
+                if (this.caseFrame?.done && !(this.expects && this.events.peek()?.time === this.time)) {
                     this.ended = true;
                     break;
                 }
@@ -2877,7 +2880,9 @@ class Interpreter {
         // start + D, inclusive (EXP-R03, approver ruling). With the window compared by instant (EXP-R02) and the messages
         // of an instant assigned, not taken in turn (X4), the verdict never depends on the order of equal-time work.
         if (!met) {
-            const reply = yield { kind: 'expect', timeout: deadline ?? 0, meet: (x: Sent) => x.time <= end ? this.meetOffer(matches, x) : undefined, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
+            // While it waits, its matching messages of the instant of the group are kept as they are offered (review round 4).
+            const waiting = { time: this.time, candidates: this.group?.time === this.time ? this.sentAt(this.time).filter(matches) : [] };
+            const reply = yield { kind: 'expect', timeout: deadline ?? 0, meet: (x: Sent) => x.time <= end ? this.meetOffer(matches, x, waiting) : undefined, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
             met = reply?.sent;
         }
         f.at = s;
@@ -2929,14 +2934,28 @@ class Interpreter {
         }
         return undefined;
     }
-    /** An offer while an expectation waits: it may meet it, or free a message for it in the instant of the group. */
-    private meetOffer(matches: (x: Sent) => boolean, x: Sent): Sent | undefined {
-        if (this.group?.time === x.time) {
-            if (!matches(x) && !this.group.members.some(m => m.matches(x)))
-                return undefined;
-            return this.joinInstant(x.time, matches, this.sentAt(x.time).filter(matches));
+    /**
+     * An offer while an expectation waits: it may meet it, or free a message for it in the instant of the group. waiting
+     * holds the expectation's matching messages of the current instant, kept as they are offered.
+     */
+    private meetOffer(matches: (x: Sent) => boolean, x: Sent, waiting: { time: number; candidates: Sent[] }): Sent | undefined {
+        if (waiting.time !== x.time) {
+            waiting.time = x.time;
+            waiting.candidates = [];
         }
-        return matches(x) ? this.joinInstant(x.time, matches, [x]) : undefined;
+        const own = matches(x);
+        if (own)
+            waiting.candidates.push(x);
+        if (this.group?.time === x.time) {
+            if (!own && !this.group.members.some(m => m.matches(x)))
+                return undefined;
+            const met = this.joinInstant(x.time, matches, waiting.candidates);
+            // A member keeps its own list of candidates, to which later offers of the instant are added (sentOffer).
+            if (met)
+                this.group.members.at(-1)!.candidates = [...waiting.candidates];
+            return met;
+        }
+        return own ? this.joinInstant(x.time, matches, [x]) : undefined;
     }
     /**
      * An expectation is met by a message of the instant time when it and the expectations met before it in that instant
@@ -2980,9 +2999,12 @@ class Interpreter {
         }
         return false;
     }
-    /** The canonical order of the messages of one instant: target port, values, sending operations, sending statement. */
+    /**
+     * The canonical order of the messages of one instant: sending port, member, target port, values, sending operations,
+     * sending statement. Messages with one key match the same expectations, so which of them is named does not matter.
+     */
     private static messageKey(x: Sent): string {
-        return [x.target, JSON.stringify(x.args.map(plain)), x.senders.join(','), x.origin ?? ''].join('\u0000');
+        return [x.source, x.member, x.target, JSON.stringify(x.args.map(plain)), x.senders.join(','), x.origin ?? ''].join('\u0000');
     }
     /**
      * When an instant's group is complete, its observations name the canonical assignment (EXP-T01, approver ruling X4):
@@ -2999,23 +3021,35 @@ class Interpreter {
             const ids = new Set(member.candidates.map(x => x.id));
             member.candidates = keyed.filter(x => ids.has(x.id));
         }
+        // Which members take each message, for the reachability pass below.
+        const takers = new Map<string, number[]>();
+        g.members.forEach((member, i) => {
+            for (const x of member.candidates)
+                (takers.get(x.id) ?? takers.set(x.id, []).get(x.id)!).push(i);
+        });
         for (let i = 0; i < g.members.length; i++) {
+            // The members after i that can give up their message: one with a candidate that is free, or that i gives up, or
+            // that another such member gives up (one pass back from the free messages, review round 4).
+            const movable = new Set<number>(), queue = [g.assigned[i].id, ...keyed.filter(x => !g.owner.has(x.id)).map(x => x.id)];
+            for (let q = 0; q < queue.length && movable.size < g.members.length - i - 1; q++)
+                for (const j of takers.get(queue[q]) ?? [])
+                    if (j > i && !movable.has(j)) {
+                        movable.add(j);
+                        queue.push(g.assigned[j].id);
+                    }
             for (const x of g.members[i].candidates) {
                 const j = g.owner.get(x.id);
                 if (j === i)
                     break;
-                if (j !== undefined && j < i)
+                if (j !== undefined && !movable.has(j))
                     continue;
-                const previous = g.assigned[i];
-                g.owner.delete(previous.id);
+                // i takes x; the member that held x moves along an alternating path to a free message, which exists.
+                g.owner.delete(g.assigned[i].id);
                 g.owner.set(x.id, i);
                 g.assigned[i] = x;
-                // The member that held x finds another message among those after i, or i keeps what it had.
-                if (j === undefined || this.augment(g, j, new Set([x.id]), i + 1))
-                    break;
-                g.owner.set(x.id, j);
-                g.owner.set(previous.id, i);
-                g.assigned[i] = previous;
+                if (j !== undefined && !this.augment(g, j, new Set([x.id]), i + 1))
+                    throw new Error('expectation assignment: a movable member found no message');
+                break;
             }
         }
         g.members.forEach((member, i) => {
@@ -3053,9 +3087,13 @@ class Interpreter {
      * window with other values, any other.
      */
     private nearest(e: Expectation, values: Value[], from: number): Sent | undefined {
+        // The instant has ended, so the assignment it names is the canonical one (EXP-T01).
+        this.finishGroup();
         const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.time >= from && !this.assignedInGroup(x);
         const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
-        return same.filter(x => inWindow(x) && this.sameValues(e, values, x)).at(-1) ?? same.filter(x => !inWindow(x) && full(x)).at(-1) ?? same.filter(inWindow).at(-1) ?? same.at(-1);
+        // Of several, the one of the latest instant, and of that instant the first in key order, never the last offered.
+        const latest = (xs: Sent[]) => xs.length ? xs.filter(x => x.time === xs.at(-1)!.time).reduce((p, q) => Interpreter.messageKey(q) < Interpreter.messageKey(p) ? q : p) : undefined;
+        return latest(same.filter(x => inWindow(x) && this.sameValues(e, values, x))) ?? latest(same.filter(x => !inWindow(x) && full(x))) ?? latest(same.filter(inWindow)) ?? latest(same);
     }
     private nearMiss(e: Expectation, values: Value[], x: Sent, from: number): string {
         const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;

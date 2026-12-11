@@ -416,7 +416,8 @@ test('EXP-R02 (approver ruling X4) expect a; expect a(1); passes with a(1) and a
     // The first is met once a message exists for it; a third that finds no message left fails by itself.
     for (const source of orders('wait 10ms; expect s.x.o.a to s.sink; expect s.x.o.a(1) to s.sink; expect s.x.o.a to s.sink;')) {
         const [verdict, first, second, third] = await assigned(source);
-        assert.match(verdict, /^fail Expectation not met: expect s\.x\.o\.a to s\.sink: the nearest was s\.x\.o\.a\(\d\) to s\.sink\.i, sent at 10000000ns and met an earlier expectation$/u);
+        // The nearest message of one instant is the first in key order, never the last offered (review round 4).
+        assert.equal(verdict, 'fail Expectation not met: expect s.x.o.a to s.sink: the nearest was s.x.o.a(1) to s.sink.i, sent at 10000000ns and met an earlier expectation');
         assert.deepEqual([first, second, third.split(' ')[0]], ['met P::X.op2/0 s.sink.i 10000000', 'met P::X.op1/0 s.sink.i 10000000', 'missed']);
     }
 });
@@ -494,4 +495,20 @@ test('EXP-D05 (review round 3) a subject beyond the reference limits is SW2013 o
     const started = performance.now();
     assert.equal(expectation(n).expectation?.targets.length, 2000);
     assert.ok(performance.now() - started < 2000, `${Math.round(performance.now() - started)} ms`);
+});
+test('EXP-R05 EXP-T01 (approver ruling X5) a case with expect ends the instant its script completes in; a case without expect stops at once, as in 0.4', async () => {
+    // The script ends at 10 ms; op1's a(1) and op2's a(2) both belong to that instant, so the content is a(1) in every order.
+    for (const source of orders('wait 10ms; expect s.x.o.a to s.sink;'))
+        assert.deepEqual(await assigned(source), ['pass', 'met P::X.op1/0 s.sink.i 10000000']);
+    // A failure later in the final instant fails the case in both orders.
+    const failing = (script: string, decl?: string) => pair(script, decl).replace('operation op2() { send o.a(2); }', 'operation op2() { send o.a(2); fail "boom"; }');
+    for (const decl of ['component t1: Trig; component t2: Trig;', 'component t2: Trig; component t1: Trig;'])
+        assert.equal((await assigned(failing('wait 10ms; expect s.x.o.a(1) to s.sink;', decl)))[0], 'fail s.x.op2 failed: Failure (boom).', decl);
+    // Without expect the run stops when the script completes: the case's completion is the last observation.
+    for (const decl of ['component t1: Trig; component t2: Trig;', 'component t2: Trig; component t1: Trig;']) {
+        const r = await valid(failing('wait 10ms;', decl));
+        const result = runCase([r.model], 'P::C', { untilNs: 30_000_000 });
+        assert.equal(result.result, 'pass');
+        assert.deepEqual([result.run!.trace.at(-1)!.kind, result.run!.trace.at(-1)!.subject], ['complete', 'P::C']);
+    }
 });
