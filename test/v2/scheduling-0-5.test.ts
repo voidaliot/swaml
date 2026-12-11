@@ -12,6 +12,22 @@ import { fileURLToPath } from 'node:url';
 import { runTests, simulate } from '../../src/simulation/simulator.js';
 import { parse, valid } from './helpers.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
+test('SCH-R01 dispatches each simultaneous release once and resumes every waiting flow', async () => {
+    const { model } = await valid(`package P {
+        component def Worker {
+            attribute n: int = 0;
+            operation work() { n = n + 1; wait 100us; n = n + 1; }
+            schedule { on every 1ms work(); }
+        }
+        component root { component workers: Worker[64]; }
+    }`);
+    const run = simulate([model], 'P', { untilNs: 5_500_000, maxPending: 256 });
+    assert.equal(run.status, 'horizon');
+    assert.equal(run.trace.filter(t => t.kind === 'dispatch').length, 64 * 5);
+    for (let i = 0; i < 64; i++)
+        assert.equal(run.stores[`root.workers[${i}]`].n, 10);
+});
+
 const main = fileURLToPath(new URL('../../src/cli/main.js', import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Observation = { kind: string; [field: string]: any };

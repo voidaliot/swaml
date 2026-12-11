@@ -687,6 +687,10 @@ class Interpreter {
     private cells = new Map<string, SampleCell>();
     /** Activations that have not completed, in release order; completed ones never act again. */
     private frames = new Set<Frame>();
+    // A dispatch event already exists for each queued frame. Keep an exact subset of live frames
+    // so a batch of independent releases does not rescan all its queued siblings after every step.
+    private readonly queued = new Set<Frame>();
+    private hasStateWaits = false;
     /** Released activations not yet dispatched; an activation completes only after its dispatch. */
     private unstarted = 0;
     private events = new EventQueue();
@@ -1234,6 +1238,7 @@ class Interpreter {
     }
     private pump(): void {
         this.consume();
+        if (this.queued.size === this.frames.size) return;
         // WP8-R01: dispatches and ready continuations follow the ordering keys; without Tasks, the release order.
         // WP8-R02: an activation on a Task holds its Core from dispatch or resumption to its next wait or end, so no other
         // activation of that Core is dispatched or continued in between, unless it preempts the holder (SCH-R02, 0.5): its
@@ -1241,10 +1246,9 @@ class Interpreter {
         // lock the holder holds: the lock test comes first, and the activations of one occurrence share one lock.
         for (const f of this.tasked ? this.ordered : this.frames) {
             // The parts of a parallel run in their owner's activation: its lock and its Core are theirs (PAR-R03).
+            if (f.done || f.suspended || this.queued.has(f)) continue;
             const root = this.rootOf(f);
-            if (f.done || f.suspended || (f as Frame & {
-                queued?: boolean;
-            }).queued || (!f.entry.concurrent || !f.started) && f.c.lock && f.c.lock !== root)
+            if ((!f.entry.concurrent || !f.started) && f.c.lock && f.c.lock !== root)
                 continue;
             // SCH-R04 (0.5): on a Task, one flow of an activation runs at a time, until it waits or ends.
             const flow = f.key && this.flowHolder.get(root);
@@ -1293,14 +1297,12 @@ class Interpreter {
                 }
                 f.c.lock = root;
             }
-            (f as Frame & {
-                queued: boolean;
-            }).queued = true;
+            this.queued.add(f);
             // A flow whose Core a preemptor took before its turn came waits for the Core again (SCH-R02).
-            this.at(this.time, 4, () => { (f as Frame & {
-                queued: boolean;
-            }).queued = false; if (!f.key || this.running.get(f.key.core) === this.rootOf(f))
-                this.drive(f); }, undefined, f.key);
+            this.at(this.time, 4, () => {
+                if (!this.queued.delete(f)) return; // A cancelled part has left the live set.
+                if (!f.key || this.running.get(f.key.core) === this.rootOf(f)) this.drive(f);
+            }, undefined, f.key);
         }
     }
     /** Dispatched, not completed concurrent activations of c. */
@@ -1374,6 +1376,7 @@ class Interpreter {
                 return;
             // A read after a suspension sees the newer value (WP6-R03).
             f.sampled = undefined;
+            if (y.kind === 'receive' && y.flow) this.hasStateWaits = true;
             f.waiting = y;
             f.suspended = true;
             this.unlock(f);
@@ -1423,6 +1426,7 @@ class Interpreter {
         if (f.part)
             return this.endPart(f, failure, message);
         f.done = true;
+        this.queued.delete(f);
         if (this.frames.delete(f) && !f.started)
             this.unstarted--;
         if (this.tasked) {
@@ -2454,6 +2458,7 @@ class Interpreter {
         p.done = true;
         p.suspended = false;
         p.token++;
+        this.queued.delete(p);
         this.frames.delete(p);
         if (this.tasked) {
             const i = this.ordered.indexOf(p);
@@ -3339,16 +3344,12 @@ class Interpreter {
             }, undefined, this.deliveryKey(m));
         }
     }
-    private consume(): void {
-        // SIF-R05, SIF-R06: a waiting state takes the first-delivered message of a member it names, which makes a look; input
-        // of an owned member it does not name is dropped until then. A pending wake with no named message makes a look with
-        // nothing present (SIF-R07). A busy machine leaves its input queued.
+    private consumeStateWaits(): void {
         const trees = new Set<Frame>();
         for (const f of this.frames) {
             const w = f.waiting;
             if (f.done || f.script || w?.kind !== 'receive' || !w.flow || w.periodic || !f.suspended)
                 continue;
-            // An activation with parts: its flows take their input together (PAR-R07).
             const root = this.rootOf(f);
             if (root !== f || root.groups?.some(x => !x.done)) {
                 if (!trees.has(root)) {
@@ -3363,6 +3364,13 @@ class Interpreter {
             else if (f.wakePending)
                 this.resume(f, { wake: true, pending: true });
         }
+    }
+    private consume(): void {
+        // SIF-R05, SIF-R06: a waiting state takes the first-delivered message of a member it names, which makes a look; input
+        // of an owned member it does not name is dropped until then. A pending wake with no named message makes a look with
+        // nothing present (SIF-R07). A busy machine leaves its input queued.
+        // Until the first state wait, only regular queue delivery below can resume a flow.
+        if (this.hasStateWaits) this.consumeStateWaits();
         for (const queue of this.queues.values()) {
             while (queue.length) {
                 const m = queue[0];
