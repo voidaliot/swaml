@@ -6,5 +6,5 @@
  * parser (parser3_2), and validateMigrated validates migrated texts as one workspace.
  */
 export { migrateSource, type MachineReport, type MigrationResult, type Parse, type Identity } from './machines.js';
-export { migrateTo0_4, parser3_2, parse0_4, type Edition04Migration } from './edition-0-4.js';
+export { migrateTo0_4, parser3_2, parse0_4, type MigrationOptions, type Edition04Migration } from './edition-0-4.js';
 export { lineEdits, migrateFile, migrateReleaseGuards, migrationTools, validateMigrated, type FileMigration, type MigrationEdit, type MigrationRefusal, type MigrationTools } from './tools.js';

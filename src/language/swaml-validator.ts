@@ -955,7 +955,7 @@ export class SwamlValidator {
             return t === 'real' ? 'real' : 'int';
         }
         // A value in braces compared with a typed value has its type (KWR-S02): the typed side is typed first.
-        const braces = (x: a.Expression): boolean => a.isRecordLiteral(x) || a.isConditionalExpression(x) && (braces(x.then) || braces(x.otherwise)) || a.isTryExpression(x) && !!x.fallback && braces(x.fallback);
+        const braces = (x: a.Expression): boolean => a.isRecordLiteral(x) || a.isArrayLiteral(x) && x.values.some(braces) || a.isConditionalExpression(x) && (braces(x.then) || braces(x.otherwise)) || a.isTryExpression(x) && !!x.fallback && braces(x.fallback);
         let l: string, r: string;
         if (['==', '!='].includes(e.operator) && braces(e.left) && !braces(e.right)) {
             r = this.infer(e.right, env, c, op);

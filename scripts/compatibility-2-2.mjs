@@ -87,7 +87,7 @@ export async function migrator() {
         if (!cache.has(source)) {
             const parsed = parse32(source);
             const migration = source.includes('\r') || parsed.lexerErrors.length || parsed.parserErrors.length
-                ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source);
+                ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source, [], { allowTimerTies: true });
             cache.set(source, { ...migration, source, regions: [...migration.regions, ...migration.refused] });
         }
         return cache.get(source);

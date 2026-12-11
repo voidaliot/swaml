@@ -283,11 +283,27 @@ else if ((m = /git\\/ref\\/tags\\/(.+)$/.exec(path))) state.tags[m[1]] ? console
 else if (/actions\\/workflows\\/ci\\.yml\\/runs$/.test(path)) console.log(state.passed.includes(args.find(a => a.startsWith('head_sha=')).slice(9)) ? 1 : 0);
 else { process.stderr.write('unexpected gh ' + args.join(' ') + '\\n'); process.exit(2); }
 `);
-    if (process.platform === 'win32') writeFileSync(join(bin, 'gh.cmd'), `@"${process.execPath}" "%~dp0gh.cjs" %*\r\n`);
+    // execFileSync without a shell cannot launch .cmd on Windows. Inject the same mock
+    // into the test child only, so an installed gh.exe never receives fixture requests.
+    const preload = join(bin, 'mock-gh.cjs');
+    if (process.platform === 'win32') writeFileSync(preload, `const child = require('node:child_process');
+const execute = child.execFileSync;
+child.execFileSync = (command, args, options) => {
+    if (command !== 'gh') return execute(command, args, options);
+    const script = require.resolve('./gh.cjs');
+    try { return execute(process.execPath, [script, ...args], options); }
+    catch (error) {
+        // Preserve the command a failed gh invocation would report on the runner.
+        error.message = error.message.replace(process.execPath + ' ' + script, 'gh');
+        throw error;
+    }
+};
+require('node:module').syncBuiltinESMExports();
+`);
     else { writeFileSync(join(bin, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, 'gh.cjs')}" "$@"\n`); chmodSync(join(bin, 'gh'), 0o755); }
     const outputFile = join(temp, 'output');
     writeFileSync(outputFile, '');
-    const result = spawnSync(process.execPath, [join(root, 'scripts', 'release-on-main.mjs')], { encoding: 'utf8',
+    const result = spawnSync(process.execPath, [...process.platform === 'win32' ? ['--require', preload] : [], join(root, 'scripts', 'release-on-main.mjs')], { encoding: 'utf8',
         env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, REPOSITORY: 'owner/repo', RUNNER_TEMP: temp,
             GITHUB_OUTPUT: outputFile, GITHUB_STEP_SUMMARY: '', SOURCE_SHA: '', RELEASE_COMMIT: '',
             GITHUB_EVENT_NAME: env.SOURCE_SHA ? 'workflow_run' : 'workflow_dispatch', ...env } });
