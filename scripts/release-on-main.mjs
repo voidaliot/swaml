@@ -515,9 +515,12 @@ async function main() {
             if (warning) warn(`${previous.plan.tag} is not released`, warning);
         } catch (error) {
             const what = previous ? previous.plan.tag : 'the version before';
-            warn(`${what} is not checked`, error instanceof ReleaseError
-                ? `${what} is not released, and main has moved on to another version: ${error.message}`
-                : `Could not check whether ${what} is released: ${String(error.message ?? error).split('\n')[0]}`);
+            if (error instanceof ReleaseError) warn(`${what} is not released`, `${what} is not released, and main has moved on to another version: ${error.message}`);
+            else {
+                // execFileSync puts the command's stderr (gh's reason, such as HTTP 502) on the lines after the first.
+                const cause = String(error?.message ?? '').trim().replaceAll(/\s*\n\s*/gu, ': ');
+                warn(`${what} is not checked`, `Could not check whether ${what} is released: ${cause || String(error)}`);
+            }
         }
     }
 

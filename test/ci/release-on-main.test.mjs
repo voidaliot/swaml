@@ -499,7 +499,7 @@ test('the next version\'s push warns when the run of the release before never ra
     // Looking at the version before never fails this run, nor keeps it from releasing.
     result = runScript(t, root, { ...state, fail: ['releases/tags/v0.4.1'] }, { SOURCE_SHA: next });
     assert.deepEqual([result.status, result.outputs.release, result.outputs.tag], [0, 'false', 'v0.4.2'], result.stdout + result.stderr);
-    assert.match(result.stdout, /::warning title=v0\.4\.1 is not checked::Could not check whether v0\.4\.1 is released: Command failed: gh api/u);
+    assert.match(result.stdout, /::warning title=v0\.4\.1 is not checked::Could not check whether v0\.4\.1 is released: Command failed: gh api .*HTTP 502/u);
     // Released, or never ready: nothing to say, also when its tag is off main's first-parent history.
     for (const tagged of [release, run('rev-parse', 'release')]) {
         result = runScript(t, root, { ...state, releases: ['v0.3.3', 'v0.4.1'], tags: { ...state.tags, 'v0.4.1': tagged } }, { SOURCE_SHA: next });
