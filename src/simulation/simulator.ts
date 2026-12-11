@@ -2,6 +2,7 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
+import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderPlaceKind } from './order.js';
 import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
@@ -86,6 +87,14 @@ export interface SimulationResult {
         parts?: Record<string, string>;
     }>;
     deployments: Record<string, string | null>;
+    /**
+     * SCH-R03 (0.5, ADR 0031): pairs of accesses at one instant to one place whose order no happens-before relation fixes
+     * (src/simulation/order.ts), at most ORDER_DEPENDENCE_BOUND; absent when there is none. A result, never a verdict:
+     * it changes no outcome, status or exit code, and its absence proves nothing.
+     */
+    orderDependences?: OrderDependence[];
+    /** The order dependences found beyond the bound. */
+    orderDependencesOmitted?: number;
 }
 type Reply = {
     value?: Value;
@@ -236,6 +245,12 @@ type Frame = {
     escape?: ReturnValue | JumpSignal;
     /** 3.1: the parts this frame forked so far, so that every part of the activation has its own id (PAR-T01). */
     forked?: number;
+    /** SCH-R03: what the flow was last made ready after: its release, resumption or fork (empty: ready by time). */
+    readiness?: Map<string, number>;
+    /** SCH-R03: the readiness of the flow with which an activation took its Core last. */
+    segmentReadiness?: Map<string, number>;
+    /** SCH-R03: the release order of activations (parts take their owner's), for the scan order of WP8-R01. */
+    seq?: number;
 };
 /**
  * 3.1: the parts of one parallel (PAR-R01 to PAR-R08). The parts are frames of the owner's activation; they share its
@@ -327,6 +342,8 @@ type Message = {
 
     /** The delivery ordinal: messages delivered earlier have smaller ones (SIF-R03 delivery order). */
     delivered?: number;
+    /** SCH-R03: the sender's happens-before context at the send. */
+    cause?: OrderCause;
 };
 type Correlation = {
     id: string;
@@ -566,7 +583,8 @@ function caseResult(models: a.Model[], s: a.Scenario, options: SimulationOptions
         return { ...base, result: 'pass', timeNs: run.timeNs, run };
     // The run ended before the script completed, without a failed check.
     const waiting = f?.at ? statementIdentity(f.at) : undefined, reason = run.status === 'limit' ? 'limit' : interpreter.pending ? 'horizon' : 'stalled';
-    const message = { limit: 'The step limit came before the script completed.', horizon: `The horizon of ${run.options.untilNs} ns came before the script completed.`, stalled: 'The script waits for input, but no further event can occur in the run.' }[reason];
+    const held = reason === 'limit' ? interpreter.heldPart() : undefined;
+    const message = { limit: `The step limit came before the script completed.${held ? ` ${held}` : ''}`, horizon: `The horizon of ${run.options.untilNs} ns came before the script completed.`, stalled: 'The script waits for input, but no further event can occur in the run.' }[reason];
     return { ...base, result: 'inconclusive', reason, message, ...(waiting ? { source: waiting } : {}), timeNs: run.timeNs, run };
 }
 /** The executable that owns a statement: an operation, or a case script. */
@@ -617,6 +635,14 @@ class Interpreter {
     private flowHolder = new Map<Frame, Frame>();
     /** WP8-R01: entries already numbered on each Task by the deployments applied so far (platform identity|Task path). */
     private taskEntries = new Map<string, number>();
+    /** SCH-R03 (0.5): happens-before within each instant and the order dependences found (src/simulation/order.ts). */
+    private happens = new OrderTracker();
+    /** SCH-R03: the flow whose step runs now (drive), or the delivery whose sample-cell update runs now. */
+    private current?: { flow: string; frame?: Frame };
+    /** SCH-R03: the last segment that held each occurrence's lock at this instant, for the lock order of its activations. */
+    private lastLock = new Map<Component, { time: number; root: Frame; readiness?: Map<string, number>; clock: Map<string, number> }>();
+    /** SCH-R03: releases so far, the release order of activations. */
+    private releases = 0;
     private time = 0;
     private steps = 0;
     private serial = 0;
@@ -678,6 +704,13 @@ class Interpreter {
         return voidValue();
     }
     private source(n?: AstNode): string | undefined { return n && statementIdentity(n); }
+    /** SCH-R03: who a frame's access is by: its flow, its activation and its Core on a Task. */
+    private who(f: Frame): OrderFlow { return { flow: f.id, root: this.rootOf(f).id, core: f.key?.core }; }
+    /** SCH-R03: records an access of the frame whose step runs now; accesses outside a step (initialization) are not watched. */
+    private accessed(f: Frame, place: string, kind: OrderPlaceKind, access: 'read' | 'write' | 'send', site?: AstNode): void {
+        if (this.current?.frame === f)
+            this.happens.access(place, kind, this.who(f), { activation: f.id, access, source: this.source(site ?? f.at) });
+    }
     private log(kind: string, subject: string, details: Record<string, unknown> = {}): void { this.trace.push({ timeNs: this.time, ordinal: this.trace.length + 1, kind, subject, ...details }); }
     private fuel = (): void => { if (++this.steps > this.options.maxSteps)
         throw new ContractViolation('StepLimit', this.stepLimitMessage()); };
@@ -686,7 +719,31 @@ class Interpreter {
     /** A run that loops without time passing ends at the step limit; the report says at which instant and who was stepping. */
     private stepLimitMessage(): string {
         const who = [...this.stepping.frames].map(f => { const m = this.machines[this.label(f)]; return m?.state ? `${this.label(f)} (state ${m.state})` : this.label(f); });
-        return `StepLimit: the run reached maxSteps = ${this.options.maxSteps} at ${this.time}ns; activations that ran at this instant: ${[...new Set(who)].join(', ') || 'none'}.`;
+        const held = this.heldPart();
+        return `StepLimit: the run reached maxSteps = ${this.options.maxSteps} at ${this.time}ns; activations that ran at this instant: ${[...new Set(who)].join(', ') || 'none'}.${held ? ` ${held}` : ''}`;
+    }
+    /**
+     * SCH-R04 (0.5, approver ruling on the review's S4 finding): the part of a parallel on a Task that holds its Core in a
+     * loop, as one sentence naming the part and the loop, or undefined. A run that ends at the step limit names it, since
+     * no other part of that parallel runs until the loop ends (SCH-D01, SW2026).
+     */
+    heldPart(): string | undefined {
+        const isLoop = (n: AstNode): n is a.While | a.Until | a.For | a.ForEach => a.isWhile(n) || a.isUntil(n) || a.isFor(n) || a.isForEach(n);
+        const line = (n: AstNode) => (n.$cstNode?.range.start.line ?? 0) + 1;
+        for (const [root, f] of this.flowHolder) {
+            if (f.done || f.suspended || !f.part || !f.key || this.running.get(f.key.core) !== root || !f.at)
+                continue;
+            const block = f.part.group.node.blocks[f.part.index];
+            let loop: AstNode | undefined = f.at;
+            while (loop && !isLoop(loop))
+                loop = loop.$container;
+            // The innermost loop of the part that the part runs now.
+            if (!loop || !AstUtils.streamAst(block).some(n => n === loop))
+                continue;
+            const head = (loop.$cstNode?.text ?? '').replace(/\s+/gu, ' ').replace(/\s*\{.*$/u, '').trim();
+            return `Part ${f.part.index + 1} of the parallel at line ${line(f.part.group.node)} in ${this.label(root)} held the Core of Task ${f.key.task} in the loop ${head} at line ${line(loop)}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`;
+        }
+        return undefined;
     }
     private at(time: number, phase: number, run: () => void, live: () => boolean = () => true, key?: RunKey): void { if (!Number.isSafeInteger(time))
         throw new ContractViolation('ClockRange'); this.events.push(key ? { time, phase, order: this.order++, run, live, key } : { time, phase, order: this.order++, run, live }); }
@@ -731,7 +788,8 @@ class Interpreter {
         names.add(name);
         dirty.set(f.c, names);
     }
-    private assign(f: Frame, local: Environment, name: string, value: Value, site?: AstNode): void { const c = this.cell(f, local, name); c.value = widen(value, c.type); this.noteWrite(f, local, name); this.log('write', `${f.c.path}.${name}`, { activation: f.id, source: this.source(site ?? f.at), scope: local.has(name) ? 'local' : 'attribute', value: plain(c.value) }); }
+    private assign(f: Frame, local: Environment, name: string, value: Value, site?: AstNode): void { const c = this.cell(f, local, name); c.value = widen(value, c.type); this.noteWrite(f, local, name); if (!local.has(name))
+        this.accessed(f, `${f.c.path}.${name}`, 'attribute', 'write', site); this.log('write', `${f.c.path}.${name}`, { activation: f.id, source: this.source(site ?? f.at), scope: local.has(name) ? 'local' : 'attribute', value: plain(c.value) }); }
     /**
      * A place assignment (WP1-R01 to WP1-R03): the target's index expressions left to right, then the right
      * side, then the root cell is read live, every index is checked against the value read and the root is
@@ -770,6 +828,8 @@ class Interpreter {
             (parent!.data as Record<string, Value>)[key!] = replaced;
         cell.value = next;
         this.noteWrite(f, local, root);
+        if (!local.has(root))
+            this.accessed(f, `${f.c.path}.${root}`, 'attribute', 'write');
         this.log('write', `${f.c.path}.${root}`, { activation: f.id, source: this.source(f.at), scope: local.has(root) ? 'local' : 'attribute', value: plain(next), place });
         return voidValue();
     }
@@ -859,7 +919,7 @@ class Interpreter {
             else
                 throw e;
         }
-        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments };
+        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments, ...(this.happens.found.length ? { orderDependences: this.happens.found } : {}), ...(this.happens.omitted ? { orderDependencesOmitted: this.happens.omitted } : {}) };
     }
     /** Applies the one deployment of a top-level occurrence, if it has one, to that occurrence's tree. */
     private place(root: a.ComponentUsage): void {
@@ -931,6 +991,13 @@ class Interpreter {
         f.iterator = this.activate(f, message);
         this.addFrame(f);
         this.unstarted++;
+        // SCH-R03: a release happens after the send of its message and after the completion of its predecessor.
+        this.happens.instant(this.time);
+        this.happens.join(f.id, message?.cause);
+        if (predecessor)
+            this.happens.joinFlow(f.id, predecessor.id);
+        f.readiness = this.happens.snapshot(f.id);
+        f.seq = ++this.releases;
         // The Task of an activation on a Swaml::Os Task, for Task lanes (WP8-M04); absent otherwise.
         // A served request keeps the trace cause call (0.4 writes its entry on receive, KWR-S01), as an emitted event keeps publish.
         this.log('release', label, { activation: f.id, source: this.source(entry), cause: servesRequest(entry, c.structure) ? 'call' : entry.kind, predecessorActivation: predecessor?.id, ...(persistent ? { release: 1 } : {}), ...(key ? { task: key.task } : {}) });
@@ -996,11 +1063,21 @@ class Interpreter {
         const root = this.rootOf(f);
         if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root))) {
             this.running.delete(f.key.core);
+            // SCH-R03: the segment that leaves the Core, for those that take it later at this instant.
+            this.happens.instant(this.time);
+            const clock = this.happens.snapshotAll(this.tree(root).map(x => x.id).concat(root.id));
+            this.happens.leaveCore(f.key.core, { readiness: root.segmentReadiness, clock, owner: root, before: other => this.scanBefore(root, other as Frame) });
             const stack = this.preempted.get(f.key.core);
             while (stack?.length) {
                 const back = stack.pop()!;
                 if (!back.done && !this.idle(back)) {
                     this.running.set(f.key.core, back);
+                    // A preemptor that the holder's own segment made ready ran between two fixed statements of it: the
+                    // holder goes on after it (SCH-R02, SCH-R03).
+                    const flows = this.tree(back).map(x => x.id);
+                    if (flows.some(id => (root.segmentReadiness?.get(id) ?? 0) > 0))
+                        for (const id of flows)
+                            this.happens.joinClock(id, clock);
                     break;
                 }
             }
@@ -1010,6 +1087,11 @@ class Interpreter {
      * SCH-R02 (0.5, ADR 0031): b may run between two statements of the holder of its Core when b's Task has a higher priority
      * and the holder's Task is preemptive, or b's Task is an ISR. preemptive belongs to the Task that is preempted (OSEK).
      */
+    /** SCH-R03: whether x comes before y in the dispatch scan (WP8-R01): by key on a Task, then by release. */
+    private scanBefore(x: Frame, y: Frame): boolean {
+        const byKey = x.key && y.key ? compareKeys(x.key, y.key) : 0;
+        return byKey < 0 || byKey === 0 && (x.seq ?? 0) < (y.seq ?? 0);
+    }
     private preempts(b: RunKey, holder: Frame): boolean {
         const k = holder.key!;
         return b.priority > k.priority && (k.preemptive || b.isr);
@@ -1041,6 +1123,13 @@ class Interpreter {
                 this.log('preempt', this.label(root), { activation: root.id, preempted: holder.id, task: f.key!.task, preemptedTask: holder.key!.task, core: f.key!.core.slice(f.key!.core.indexOf('|') + 1) });
             }
             if (f.key) {
+                // SCH-R03: an activation that takes a free Core comes after the segments there that were ready no later and
+                // come first in the scan.
+                if (!holder) {
+                    this.happens.instant(this.time);
+                    this.happens.takeCore(f.key.core, f.id, this.tree(root).map(x => x.id), root);
+                    root.segmentReadiness = f.readiness;
+                }
                 this.running.set(f.key.core, root);
                 if (f.part || root.groups?.length)
                     this.flowHolder.set(root, f);
@@ -1053,8 +1142,16 @@ class Interpreter {
                 f.snapshot = new Map([...f.c.store].map(([n, v]) => [n, copy(v)]));
                 this.log('dispatch', this.label(f), { activation: f.id, source: f.script ? undefined : this.source(f.entry), concurrent: f.entry.concurrent });
             }
-            if (!f.entry.concurrent)
+            if (!f.entry.concurrent) {
+                // SCH-R03: activations of one occurrence released in causal order take its lock in that order, so the
+                // segment that held it last at this instant happens before this one when its release came first.
+                const last = this.lastLock.get(f.c);
+                if (f.c.lock !== root && last && last.time === this.time && last.root !== root && OrderTracker.readyBefore(last.readiness, this.happens.snapshot(f.id)) && this.scanBefore(last.root, root)) {
+                    this.happens.instant(this.time);
+                    this.happens.joinClock(root.id, last.clock);
+                }
                 f.c.lock = root;
+            }
             (f as Frame & {
                 queued: boolean;
             }).queued = true;
@@ -1071,6 +1168,8 @@ class Interpreter {
             n++; return n; }
     private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.groups?.length || this.idle(root))) {
         f.c.lock = undefined;
+        this.happens.instant(this.time);
+        this.lastLock.set(f.c, { time: this.time, root, readiness: root.segmentReadiness ?? root.readiness, clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)) });
         this.log('unlock', f.c.path, { activation: root.id });
     } }
     /** The frame of the activation that a part of a parallel belongs to: the outermost owner (PAR-R03). */
@@ -1087,10 +1186,23 @@ class Interpreter {
     /** An activation is idle (its segment ends, PAR-R03) when no flow of it is running: each waits or has ended. */
     private idle(root: Frame): boolean { return this.tree(root).every(x => x.done || x.suspended); }
     private resume(f: Frame, reply?: Reply): void { if (f.done)
-        return; f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
+        return; this.happens.instant(this.time); this.happens.join(f.id, reply?.input?.cause); f.readiness = this.happens.snapshot(f.id); f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
+    /** One step of a flow (SCH-R03: a step of its clock, after the steps of its Core at this instant). */
     private drive(f: Frame): void {
         if (f.done)
             return;
+        const outer = this.current;
+        this.happens.instant(this.time);
+        this.happens.step(f.id);
+        this.current = { flow: f.id, frame: f };
+        try {
+            this.driveStep(f);
+        }
+        finally {
+            this.current = outer;
+        }
+    }
+    private driveStep(f: Frame): void {
         if (this.stepping.time !== this.time)
             this.stepping = { time: this.time, frames: new Set() };
         this.stepping.frames.add(this.rootOf(f));
@@ -1306,6 +1418,9 @@ class Interpreter {
         if (a.isReferenceExpression(e)) {
             const head = e.path.split('.')[0];
             let value = env.get(head)?.value, steps = valueSteps(e);
+            // SCH-R03: a read of an attribute of the occurrence (a concurrent activation reads its snapshot).
+            if (value && !local.has(head) && !f.script)
+                this.accessed(f, `${f.c.path}.${head}`, 'attribute', 'read', e);
             if (!value) {
                 const en = resolve(e, head, this.models);
                 if (a.isEnumType(en))
@@ -1318,8 +1433,11 @@ class Interpreter {
                     if (!cell)
                         throw new RuntimeFault('Type', `${e.path} has no sample cell`);
                     f.sampled ??= new Map();
-                    if (!f.sampled.has(key))
+                    if (!f.sampled.has(key)) {
                         f.sampled.set(key, copy([cell.value])[0]);
+                        // SCH-R03: the first read of a cell in a segment reads the live cell.
+                        this.accessed(f, key.replace('|', '.'), 'portAttribute', 'read', e);
+                    }
                     value = copy([f.sampled.get(key)!])[0];
                     steps = sampled.steps;
                 }
@@ -2054,6 +2172,11 @@ class Interpreter {
         });
         this.log('fork', this.label(f), { activation: f.id, source: this.source(s), parts: group.parts.map(p => p.id) });
         for (const p of group.parts) {
+            // SCH-R03: a fork happens before its parts.
+            this.happens.instant(this.time);
+            this.happens.joinFlow(p.id, f.id);
+            p.readiness = this.happens.snapshot(p.id);
+            p.seq = f.seq;
             this.addFrame(p);
             // Only an operation with states has a machines entry (PAR-T04).
             if (flowStates(p.op).length)
@@ -2174,6 +2297,10 @@ class Interpreter {
      */
     private deliver(group: Group): void {
         const o = group.owner;
+        // SCH-R03: the owner goes on after its parts' steps.
+        this.happens.instant(this.time);
+        for (const p of group.parts)
+            this.happens.joinFlow(o.id, p.id);
         if (o.done || group.level && !group.escape && !(o.suspended && o.waiting?.kind === 'receive' && o.waiting.flow))
             return;
         if (o.request?.state === 'pending') {
@@ -2449,6 +2576,11 @@ class Interpreter {
     }
     /** Wakes g now when its state waits (a look with no message), or remembers the wake while it is busy (SIF-R07). */
     private wakeOrPend(g: Frame, why: WakeCause): void {
+        // SCH-R03: a look that a write or a sample-cell update wakes happens after it (the writer's unlock, the delivery).
+        if (this.current) {
+            this.happens.instant(this.time);
+            this.happens.joinFlow(g.id, this.current.flow);
+        }
         const w = g.waiting;
         if (g.suspended && w?.kind === 'receive' && w.flow && !w.periodic) {
             this.log('wake', this.label(g), { activation: g.id, state: g.flow!.levels.at(-1)?.state.name, ...why });
@@ -2581,6 +2713,8 @@ class Interpreter {
         }
     }
     private offer(message: Message): void {
+        // SCH-R03: a message carries its sender's happens-before context (a reply its server's, not its request's).
+        message.cause = this.current ? this.happens.cause(this.current.flow, this.current.frame?.id ?? this.current.flow) : undefined;
         const { route } = message, policy = this.policyOf(route, message.member), key = `${route.id}|${message.source}|${message.target}|${message.member}|${message.kind === 'reply' ? 'reply' : 'input'}`;
         // A sampled member updates its cell at each delivery (WP6-R02); without a consuming owner it has no queue (WP6-R04).
         const cell = message.kind === 'attribute' ? this.cells.get(`${message.target}|${message.member}`) : undefined, queued = !cell || cell.consumed;
@@ -2629,6 +2763,9 @@ class Interpreter {
             const m = i ? { ...message, id: this.id('m'), args: copy(message.args) } : message;
             if (queued)
                 queue.push(m);
+            // SCH-R03: two sends to one member of one port occurrence at one instant are taken in the order they came.
+            if (queued && !i && m.kind !== 'reply' && this.current?.frame)
+                this.happens.access(`${m.target}.${m.member}`, 'queue', this.who(this.current.frame), { activation: this.current.frame.id, access: 'send', source: m.origin });
             const latency = this.options.latencyNs + (fault?.delayNs ?? 0);
             if (policy.maxLatency !== undefined && latency > policy.maxLatency)
                 throw new ContractViolation('MaxLatency');
@@ -2649,8 +2786,21 @@ class Interpreter {
                         cell.value = widen(copy(m.args)[0], cell.type);
                         cell.offer = offer;
                         this.log('sample', `${m.target}.${m.member}`, { source: m.origin, message: m.id, targetPort: m.target, member: m.member, value: plain(cell.value) });
-                        // An update of a cell a waiting state reads wakes it, at this delivery event (SIF-R07).
-                        this.cellUpdated(m);
+                        // SCH-R03: the update is a write of the cell after its send, by the flow of its connection's deliveries
+                        // to this member, which keeps their order (a later offer never puts the cell back, WP6-R02).
+                        const delivery = `delivery ${route.id}|${m.source}|${m.target}|${m.member}`, outer = this.current;
+                        this.happens.instant(this.time);
+                        this.happens.join(delivery, m.cause);
+                        this.happens.step(delivery);
+                        this.happens.access(`${m.target}.${m.member}`, 'portAttribute', { flow: delivery, root: delivery }, { activation: m.cause?.activation ?? delivery, access: 'write', source: m.origin });
+                        this.current = { flow: delivery };
+                        try {
+                            // An update of a cell a waiting state reads wakes it, at this delivery event (SIF-R07).
+                            this.cellUpdated(m);
+                        }
+                        finally {
+                            this.current = outer;
+                        }
                     }
                 }
                 if (!queue!.includes(m))
@@ -2711,6 +2861,8 @@ class Interpreter {
                     }
                     c.state = m.response?.failure ? 'failed' : 'succeeded';
                     this.log('reply', m.route.id, { source: c.origin, correlation: c.id, state: c.state });
+                    this.happens.instant(this.time);
+                    this.happens.join(c.frame.id, m.cause);
                     this.resume(c.frame, m.response);
                     continue;
                 }

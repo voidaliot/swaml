@@ -4,9 +4,15 @@
 // they wait or end. Order dependences (SCH-R03) are tested in order-dependences.test.ts.
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
-import { simulate } from '../../src/simulation/simulator.js';
-import { valid } from './helpers.js';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runTests, simulate } from '../../src/simulation/simulator.js';
+import { parse, valid } from './helpers.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
+const main = fileURLToPath(new URL('../../src/cli/main.js', import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Observation = { kind: string; [field: string]: any };
 type TaskSpec = { kind?: 'basic' | 'extended' | 'isr'; priority?: number; periodNs?: string; preemptive?: boolean };
@@ -138,4 +144,152 @@ test('SCH-R04 a part on a Task waits for the Core like its activation: a higher 
     const writes = trace(r).filter(o => o.kind === 'write').map(o => o.subject);
     assert.deepEqual(writes, ['Demo.w.trail', 'Demo.h.at', 'Demo.w.trail', 'Demo.w.trail']);
     assert.deepEqual(preempts(r), ['Demo.h.go over Demo.w.run']);
+});
+
+// Review H4 (approver ruling): the probe. x on Task low (priority 1, 10 ms) sends to z on Task high (priority 9) of the same
+// Core, then writes log twice. 0.4 ran x.c to its end first; 0.5 preempts at the send unless low is not preemptive.
+const probe = (low: TaskSpec = {}, high: TaskSpec = {}) => model(`
+  component def X { port out: P; attribute log: int = 0;
+    operation c() { send out.e(1); log = log * 10 + 1; log = log * 10 + 2; } schedule { on every 10ms c(); } }
+  component def Z { reversed port inp: P; attribute seen: int = -1; operation b(v: int) { seen = v; } schedule { on receive inp.e(v) b(v); } }`,
+    'component x: X; component z: Z; connect (x.out, z.inp);',
+    `${task('low', { priority: 1, periodNs: '10ms', ...low })} ${task('high', { priority: 9, ...high })}`, 'deploy x on low; deploy z on high;');
+
+test('SCH-R02 (review H4): the probe preempts at the send in 0.5; preemptive = false on the lower Task keeps the 0.4 order; an isr still preempts', async () => {
+    const r = await run(probe());
+    assert.deepEqual(completions(r), ['Demo.z.b', 'Demo.x.c']);
+    assert.deepEqual(preempts(r), ['Demo.z.b over Demo.x.c']);
+    const kept = await run(probe({ preemptive: false }));
+    assert.deepEqual([completions(kept), preempts(kept)], [['Demo.x.c', 'Demo.z.b'], []]);
+    const isr = await run(probe({ preemptive: false }, { kind: 'isr' }));
+    assert.deepEqual([completions(isr), preempts(isr)], [['Demo.z.b', 'Demo.x.c'], ['Demo.z.b over Demo.x.c']]);
+    for (const x of [r, kept, isr])
+        assert.equal(x.stores['Demo.x'].log, 12);
+});
+test('SCH-R02 (review H4): swaml migrate notes each Core where 0.5 can preempt, also for a file with nothing to rewrite', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-preempt-'));
+    try {
+        const cases: [string, string, RegExp | undefined][] = [
+            ['plain.swaml', probe(), /^plain\.swaml:(\d+):\d+ note: on the implicit core of hw, swa\.ml 0\.5 lets a higher Task run between two statements of a lower one \(SCH-R02\), where 0\.4 ran each activation to its wait or end first: hw\.low \(priority 1, line \1\) by hw\.high \(priority 9\)\. To keep the 0\.4 order, write redefines const attribute preemptive: bool = false; in the lower Task\.$/mu],
+            ['kept.swaml', probe({ preemptive: false }), undefined],
+            ['isr.swaml', probe({ preemptive: false }, { kind: 'isr' }), /^isr\.swaml:\d+:\d+ note: .* hw\.low \(priority 1, line \d+\) by hw\.high \(isr, priority 9\)\. To keep the 0\.4 order, write redefines const attribute preemptive: bool = false; in the lower Task; the preemption by an isr cannot be turned off\.$/mu],
+        ];
+        for (const [name, text, note] of cases) {
+            writeFileSync(join(dir, name), text);
+            const r = spawnSync(process.execPath, [main, 'migrate', name], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            assert.match(r.stdout, new RegExp(`^${name.replace('.', '\\.')}: already swa\\.ml 0\\.5`, 'mu'));
+            if (note) {
+                const m = note.exec(r.stdout);
+                assert.ok(m, r.stdout);
+                // The note stands at the lower Task's declaration.
+                const line = Number(/^\S+?:(\d+):/u.exec(m[0])![1]);
+                assert.match(text.split('\n')[line - 1], /component low: Task/u);
+            }
+            else
+                assert.doesNotMatch(r.stdout, /note:/u);
+        }
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+// Review S4 finding (approver ruling): example 60 with a Spin part whose first part loops until its sibling sets a flag.
+// 0.4 let the parts take turns step by step, so every case passed. On a Task (SCH-R04) the loop holds the Core and the
+// sibling never runs: every case of the model ends at the step limit, and the message names the part and the loop.
+// Unplaced, the parts still take turns and every case passes. SCH-D01 warns at the loop whatever the placement.
+const spinProbe = (placed: boolean) => readFileSync(fileURLToPath(new URL('../../../examples/60-shared-message.swaml', import.meta.url)), 'utf8')
+    .replace(/^package SharedMessage \{\n(.*\n)/u, `package SharedMessage {\n$1  import Swaml::Platform;\n  import Swaml::Os;\n`)
+    .replace(/\n\}\s*$/u, `
+  component def Spin {
+    attribute flag: bool = false;
+    attribute count: int = 0;
+    attribute seen: bool = false;
+    operation go() {
+      parallel {
+        while (not flag) {
+          count = count + 1;
+        }
+        seen = true;
+      } {
+        flag = true;
+      }
+    }
+    schedule {
+      on start go();
+    }
+  }
+  component spin: Spin;
+  component def Ecu specializes Node {
+    component u: Task {
+      redefines const attribute priority: uint = 7;
+    }
+  }
+  component ecu: Ecu;
+  ${placed ? 'deployment D of spin on ecu {\n    deploy on u;\n  }\n' : ''}  test 'The flag ends the spin' of spin {
+    wait 1ms;
+    assert spin.seen and spin.count == 1;
+  }
+}
+`);
+
+test('SCH-R04 (review S4): a part that loops until its sibling sets a flag holds its Task: every case ends at the step limit, naming the part and the loop; unplaced, every case passes', async () => {
+    const placed = await valid(spinProbe(true)), unplaced = await valid(spinProbe(false));
+    const cases = (r: Awaited<ReturnType<typeof valid>>) => runTests([r.model], { untilNs: 10000000 });
+    const free = cases(unplaced);
+    assert.deepEqual(free.map(c => [c.case, c.result]), [
+        ['SharedMessage::Both parts get off', 'pass'], ['SharedMessage::Only the light sees the door', 'pass'], ['SharedMessage::The flag ends the spin', 'pass']]);
+    const held = cases(placed);
+    assert.deepEqual(held.map(c => [c.result, c.reason]), [['inconclusive', 'limit'], ['inconclusive', 'limit'], ['inconclusive', 'limit']]);
+    const loopLine = spinProbe(true).split('\n').findIndex(l => l.includes('while (not flag)')) + 1, parallelLine = loopLine - 1;
+    for (const c of held)
+        assert.equal(c.message, `The step limit came before the script completed. Part 1 of the parallel at line ${parallelLine} in spin.go held the Core of Task ecu.u in the loop while (not flag) at line ${loopLine}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`);
+    assert.equal(held[0].run!.stores['spin'].flag, false);
+    // SCH-D01 (SW2026, warning) at the loop in both models, independent of placement.
+    for (const r of [placed, unplaced]) {
+        const w = r.warnings.filter(d => d.code === 'SW2026');
+        assert.deepEqual(w.map(d => [d.range.start.line + 1, d.message]), [[loopLine, 'This loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: on a Swaml::Os Task the parts of an activation run one at a time until they wait or end (SCH-R04), so part 2 cannot run before the loop ends and the loop never sees its write. Restructure the parts, or let the loop wait a positive time on an extended Task (SCH-D01).']]);
+    }
+});
+
+test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling part writes, with nothing in it that waits, is flagged', async () => {
+    const warned = async (parts: string, extra = '') => (await parse(`package Test {
+  component def W {
+    attribute flag: bool = false;
+    attribute stop: bool = false;
+    attribute n: int = 0;
+    ${extra}
+    operation run() { parallel ${parts} }
+    schedule { on start run(); }
+  }
+  component w: W;
+}`)).warnings.filter(d => d.code === 'SW2026').map(d => String(d.message).replace(/, and nothing in it waits.*$/u, ''));
+    // Flagged: until with a limit (it ends at the limit without seeing the write), a loop nested in an if, two writers.
+    assert.deepEqual(await warned('{ until (flag, 100) { n = n + 1; } } { flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    assert.deepEqual(await warned('{ if (n == 0) { while (not flag and not stop) { n = n + 1; } } } { flag = true; } { stop = true; }'), ['This loop of part 1 reads flag and stop, which parts 2 and 3 of the parallel write']);
+    // Not flagged: a bounded loop over its own counter, a loop whose condition no sibling writes, a loop that waits or calls
+    // an operation that waits, a sibling write of another attribute, a part local that hides the attribute.
+    assert.deepEqual(await warned('{ for (var i: int = 0; i < 10; i = i + 1) { n = n + i; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ while (n < 10) { n = n + 1; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ while (not flag) { wait 1ms; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ while (not flag) { pause(); } } { flag = true; }', 'operation pause() { wait 1ms; }'), []);
+    assert.deepEqual(await warned('{ while (not flag) { n = n + 1; } } { stop = true; }'), []);
+    assert.deepEqual(await warned('{ var flag: bool = false; while (not flag) { flag = n > 3; n = n + 1; } } { flag = true; }'), []);
+});
+
+test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file with nothing to rewrite', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-spin-'));
+    try {
+        const text = spinProbe(true);
+        writeFileSync(join(dir, 'spin.swaml'), text);
+        const r = spawnSync(process.execPath, [main, 'migrate', 'spin.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.5/mu);
+        const loopLine = text.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
+        assert.ok(r.stdout.includes(`spin.swaml:${loopLine}:9 note: this loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: swa.ml 0.5 runs the parts of an activation on a Swaml::Os Task one at a time until they wait or end (SCH-R04), where 0.4 let them take turns step by step, so on a Task part 2 cannot run before the loop ends and the loop never sees its write (SW2026). There is no automatic rewrite: restructure the parts, or let the loop wait a positive time on an extended Task.`), r.stdout);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
 });

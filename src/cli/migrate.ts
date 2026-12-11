@@ -2,7 +2,7 @@ import { access, constants, mkdir, readFile, readdir, rename, rm, stat, unlink, 
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { migrateFile, validateMigrated, type FileMigration, type SourceEdition } from '../migrate/tools.js';
+import { migrateFile, schedulingNotesOf, validateMigrated, type FileMigration, type SourceEdition } from '../migrate/tools.js';
 import { parser3_2 } from '../migrate/edition-0-4.js';
 import { SIDE_FILE_ROOT_MARKERS, sideFilePath, sideFileWithViews } from '../migrate/side-file.js';
 import { withoutLanguageVersion } from './options.js';
@@ -313,6 +313,16 @@ export async function migrateCommand(args: string[]): Promise<number> {
                 console.log(`${shown(file)}: the migrated text does not validate, nothing written${where}\n  ${errors.get(file)!.join('\n  ')}`);
             }
     }
+    // ADR 0031 (approver rulings on review H4 and S4): every Core where 0.5 can preempt and 0.4 could not, and every loop of
+    // a parallel part that waits for a sibling part without letting it run on a Task (SCH-D01), is noted for every file
+    // given, also one with nothing to rewrite; migrate never adds the keeping line or rewrites the loop itself.
+    {
+        const texts = new Map(files.map(f => [f, results.get(f)!.text ?? sources.get(f)!]));
+        const notes = await schedulingNotesOf(texts, new Map(migrated.map(f => [f, results.get(f)!.sourceAt])));
+        for (const file of files)
+            for (const n of notes.get(file) ?? [])
+                console.log(`${shown(file)}:${n.line}:${n.column} note: ${n.message}`);
+    }
     // The side files (VEW-M03): one per source with views, merged into the file the editor already keeps.
     const sideFiles: [string, string, string | undefined][] = [], roots = new Set<string>();
     const why = (reason: SideFileRootReason, file: string) => reason === 'option' ? 'named with --side-file-root'
@@ -334,7 +344,7 @@ export async function migrateCommand(args: string[]): Promise<number> {
         // opens, so this root is the folder to open (docs/MIGRATION_0_5.md).
         if (!roots.has(root)) {
             roots.add(root);
-            console.log(`Side-file root ${shown(root)}: ${why(found.reason, file)}. The editor reads these side files when this folder is the workspace folder it opens.`);
+            console.log(`Side-file root ${root}: ${why(found.reason, file)}. The editor reads these side files when this folder is the workspace folder it opens.`);
         }
         let existing: string | undefined;
         try {
