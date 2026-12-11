@@ -1,5 +1,4 @@
 package Classic {
-  import Swaml::Views;
   port def Temperature {
     provides attribute temperature: real;
   }
@@ -44,7 +43,4 @@ package Classic {
     connect samples (sensor.reading, controller.reading);
     connect commands (controller.command, heater.command);
   }
-  view architecture: Interconnect of Demo;
-  view logic: Flow of Demo.controller.regulate;
-  view timing: Timing of Demo.sensor.sample;
 }

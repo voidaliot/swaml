@@ -8,10 +8,6 @@ package Swaml::Qos {
   qos def Reliable: Policy { delivery = Delivery.atLeastOnce; ordering = Ordering.fifo; capacity = 16; overflow = Overflow.reject; requestTimeout = 1s; }
   qos def BestEffort: Policy { delivery = Delivery.bestEffort; ordering = Ordering.unordered; capacity = 16; overflow = Overflow.dropNewest; requestTimeout = 1s; }
 }
-package Swaml::Views {
-  view def General; view def Interconnect; view def Case; view def Sequence;
-  view def Grid; view def Flow; view def Timing;
-}
 package Swaml::Platform {
   component def Node { }
   component def Platform specializes Node { }

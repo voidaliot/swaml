@@ -1,0 +1,137 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "architecture",
+      "kind": "General",
+      "of": "app"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "services",
+      "kind": "Interconnect",
+      "of": "app"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "deployment platform",
+      "kind": "General",
+      "of": "vehicle"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "V2X cases",
+      "kind": "Case",
+      "of": "AdaptiveV2x"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "awareness exchange",
+      "kind": "Sequence",
+      "of": "Share awareness"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "road hazard warning",
+      "kind": "Sequence",
+      "of": "Warn driver of road hazard"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "store and forward",
+      "kind": "Sequence",
+      "of": "Offline store and forward"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "inventory",
+      "kind": "Grid",
+      "of": "app"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "receive path",
+      "kind": "Flow",
+      "of": "app.v2x.handleFrame"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "hazard lifecycle",
+      "kind": "Flow",
+      "of": "app.v2x.hazardLifecycle"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "uplink session",
+      "kind": "Flow",
+      "of": "app.uplink.session.session"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "function group",
+      "kind": "Flow",
+      "of": "app.stateManager.functionGroup"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "awareness chain",
+      "kind": "Timing",
+      "include": [
+        {
+          "path": "app.vehicleState.onSpeed"
+        },
+        {
+          "path": "app.v2x.camCycle"
+        },
+        {
+          "path": "app.security.signDigest"
+        },
+        {
+          "path": "app.channels[0].transmit"
+        }
+      ],
+      "documentation": "Sensor sample to transmitted awareness message: gateway signal, state fusion, generation check, signing and channel transmission."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "warning chain",
+      "kind": "Timing",
+      "include": [
+        {
+          "path": "app.channels[1].deliver"
+        },
+        {
+          "path": "app.v2x.handleFrame"
+        },
+        {
+          "path": "app.security.verifySignature"
+        }
+      ],
+      "documentation": "Received hazard to driver warning: channel delivery, verification and the receive path."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AdaptiveV2x",
+      "name": "supervision",
+      "kind": "Timing",
+      "of": "app.health.supervise"
+    }
+  ]
+}

@@ -1,0 +1,331 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "overview",
+      "kind": "General",
+      "of": "FleetCloud"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "services",
+      "kind": "General",
+      "of": "backend"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "platform",
+      "kind": "General",
+      "include": [
+        {
+          "path": "cloud",
+          "recursive": true
+        }
+      ],
+      "documentation": "The deployment targets: regions, tiers and node pools."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "topology",
+      "kind": "Interconnect",
+      "of": "backend"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "context",
+      "kind": "Interconnect",
+      "include": [
+        {
+          "path": "backend"
+        },
+        {
+          "path": "truck"
+        },
+        {
+          "path": "van"
+        },
+        {
+          "path": "alderDispatcher"
+        },
+        {
+          "path": "birchDispatcher"
+        },
+        {
+          "path": "onCall"
+        },
+        {
+          "path": "pager"
+        }
+      ],
+      "documentation": "The backend in its environment: vehicles, operators, the on-call engineer and the notification provider."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "alerting internals",
+      "kind": "Interconnect",
+      "of": "backend.alerting"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "command internals",
+      "kind": "Interconnect",
+      "of": "backend.commands"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "use cases",
+      "kind": "Case",
+      "of": "FleetCloud"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "live position",
+      "kind": "Sequence",
+      "of": "Monitor live position"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "command round trip",
+      "kind": "Sequence",
+      "of": "Command a vehicle"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "critical alert",
+      "kind": "Sequence",
+      "of": "Respond to a critical alert"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "breach escalation",
+      "kind": "Sequence",
+      "of": "Unacknowledged breach escalates"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "tenant isolation",
+      "kind": "Sequence",
+      "of": "Tenant isolation holds"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "inventory",
+      "kind": "Grid",
+      "of": "backend"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "state machines",
+      "kind": "Grid",
+      "include": [
+        {
+          "path": "backend",
+          "recursive": true,
+          "where": "kind == \"operation\" and (name == \"connection\" or name == \"circuit\" or name == \"escalation\" or name == \"tracking\")"
+        }
+      ],
+      "documentation": "The stateful operations of the backend."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "vehicle connection",
+      "kind": "Flow",
+      "of": "VehicleTwin.connection"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "alert lifecycle",
+      "kind": "Flow",
+      "of": "EscalationDesk.escalation"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "command lifecycle",
+      "kind": "Flow",
+      "of": "CommandTracker.tracking"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "circuit breaker",
+      "kind": "Flow",
+      "of": "PersistenceWriter.circuit"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "frame retry",
+      "kind": "Flow",
+      "of": "DeviceGateway.submitWithRetry"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "frame ingestion",
+      "kind": "Flow",
+      "of": "IngestionPipeline.submit"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "alert latency",
+      "kind": "Timing",
+      "of": "Unacknowledged breach escalates"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "command latency",
+      "kind": "Timing",
+      "of": "Command a vehicle"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud",
+      "name": "periodic jobs",
+      "kind": "Timing",
+      "include": [
+        {
+          "path": "backend.writer.flushWindow"
+        },
+        {
+          "path": "backend.store.retention"
+        },
+        {
+          "path": "backend.monitor.probe"
+        },
+        {
+          "path": "backend.audit.seal"
+        },
+        {
+          "path": "backend.deadLetters.rotate"
+        },
+        {
+          "path": "backend.campaign.evaluate"
+        },
+        {
+          "path": "backend.sessions[0].refill"
+        }
+      ],
+      "documentation": "Aggregation window, retention, health probes, audit sealing, dead-letter rotation, campaign evaluation and rate-limit refill."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Resilience",
+      "name": "isolation",
+      "kind": "Interconnect",
+      "include": [
+        {
+          "path": "writer"
+        },
+        {
+          "path": "feed"
+        },
+        {
+          "path": "store"
+        }
+      ]
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Resilience",
+      "name": "outage",
+      "kind": "Sequence",
+      "of": "Store outage trips the breaker and recovers"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Resilience",
+      "name": "outage timing",
+      "kind": "Timing",
+      "of": "Store outage trips the breaker and recovers"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Edge",
+      "name": "gateway isolation",
+      "kind": "Interconnect",
+      "include": [
+        {
+          "path": "gateway"
+        },
+        {
+          "path": "vehicle"
+        },
+        {
+          "path": "directory"
+        },
+        {
+          "path": "ingest"
+        },
+        {
+          "path": "beats"
+        },
+        {
+          "path": "commands"
+        },
+        {
+          "path": "auditTrail"
+        }
+      ]
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Edge",
+      "name": "retry timing",
+      "kind": "Timing",
+      "of": "Gateway retries with backoff"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Edge",
+      "name": "retry sequence",
+      "kind": "Sequence",
+      "of": "Gateway retries with backoff"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "FleetCloud::Ingest",
+      "name": "ingestion isolation",
+      "kind": "Interconnect",
+      "include": [
+        {
+          "path": "pipeline"
+        },
+        {
+          "path": "gateway"
+        },
+        {
+          "path": "stream"
+        },
+        {
+          "path": "quarantine"
+        },
+        {
+          "path": "prober"
+        }
+      ]
+    }
+  ]
+}

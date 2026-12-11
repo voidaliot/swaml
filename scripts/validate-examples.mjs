@@ -15,23 +15,23 @@ for(const name of (await readdir(new URL('examples/invalid/',root))).filter(f=>f
 const documentedWarnings={
     'examples/showcase/autosar-adaptive-v2x-telemetry.swaml':[
         // beginOwnEvent: transmitHazard checks the signed trailer against the frame built before signing.
-        'SW2011 1078:7',
+        'SW2011 1077:7',
         // camCycle: transmitAwareness checks the trailer against, and records, the frame built before signing.
-        'SW2011 1133:9',
+        'SW2011 1132:9',
         // repeatHazard: re-checks the event after signing, but the identity check uses the frame built before it.
-        'SW2011 1178:9',
+        'SW2011 1177:9',
         // hazardLifecycle (migrated, states in the flow): Active's on entry calls beginOwnEvent under the condition of Idle's
         // hazardDetected line, which leaves into it (SW2011 follows a leave into the next state's on entry, as 2.2 followed a
         // transition into its target's entry), and reaches the same pre-signing frame comparison.
-        'SW2011 1198:11',
+        'SW2011 1197:11',
         // sampleTick: takeSample re-checks consent and the application state; the sampling divider is not re-read.
-        'SW2011 1582:7',
+        'SW2011 1581:7',
         // uploadBuffered: the upload counter follows an acknowledgement compared with the batch read before the upload.
-        'SW2011 1839:11'],
+        'SW2011 1838:11'],
     // 0.4 removed interruptible and its warning SW2012 (issue #80): examples 19 and 32 and the two showcase models write
     // the cancellable work as a state whose event line leaves it.
     // flushWindow: storeRollup counts the rollup after the store request, under checks made before it.
-    'examples/showcase/cloud-fleet-monitoring.swaml':['SW2011 1473:7']};
+    'examples/showcase/cloud-fleet-monitoring.swaml':['SW2011 1472:7']};
 const actualWarnings={};for(const d of report.diagnostics.filter(d=>d.severity===2)){const file=relative(fileURLToPath(root),fileURLToPath(d.uri)).split(sep).join('/');(actualWarnings[file]??=[]).push(`${d.code} ${d.range.start.line+1}:${d.range.start.character+1}`);}
 for(const list of [...Object.values(actualWarnings),...Object.values(documentedWarnings)])list.sort();
 assert.deepEqual(actualWarnings,documentedWarnings,'Example warnings differ from the documented warnings');

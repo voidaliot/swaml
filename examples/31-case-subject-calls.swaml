@@ -1,5 +1,4 @@
 package SubjectCalls {
-  import Swaml::Views;
   port def Status { provides event changed(value: int); }
   component def Counter {
     port status: Status;
@@ -29,5 +28,4 @@ package SubjectCalls {
     }
   }
   associate observer to AdvanceAndInspect;
-  view behavior: Sequence of Advance;
 }

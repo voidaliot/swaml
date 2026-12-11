@@ -1,0 +1,56 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "overview",
+      "kind": "General",
+      "of": "Demo"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "intent",
+      "kind": "Case",
+      "of": "ControlLoop"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "sequence",
+      "kind": "Sequence",
+      "of": "ControlLoop"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "inventory",
+      "kind": "Grid",
+      "of": "Demo"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "architecture",
+      "kind": "Interconnect",
+      "of": "Demo"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "logic",
+      "kind": "Flow",
+      "of": "Demo.controller.regulate"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Control",
+      "name": "timing",
+      "kind": "Timing",
+      "of": "Demo.sensor.sample"
+    }
+  ]
+}

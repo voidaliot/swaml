@@ -3,7 +3,8 @@ grammar Swaml
 entry Model: packages+=Package*;
 Package: 'package' name=QualifiedName '{' documentation=Documentation? (imports+=Import | elements+=Element | connections+=Connect | associations+=Association | satisfactions+=Satisfaction | verifications+=Verification)* '}';
 Import: 'import' namespace=QualifiedName ';';
-Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operation | QosPolicy | ViewDef | Requirement | Scenario | View | Deployment;
+// 0.5 (VEW-G01): views are no part of the language; the editor keeps them as saved views in its diagram side file.
+Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operation | QosPolicy | Requirement | Scenario | Deployment;
 DataType: 'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';
 Field: name=Name ':' type=TypeRef documentation=Documentation? ';';
 EnumType: 'enum' name=Name '{' documentation=Documentation? literals+=Name (',' literals+=Name)* '}';
@@ -82,17 +83,8 @@ Verification: 'verify' requirement=[Requirement:QualifiedName] 'by' test=[Scenar
 Association: 'associate' occurrence=[ComponentUsage:Name] (',' moreOccurrences+=[ComponentUsage:Name])* 'to' target=[Scenario:Name] (',' moreTargets+=[Scenario:Name])* ';';
 Scenario: kind=CaseKind name=Name ('of' subject=[ComponentUsage:Name])? '{' documentation=Documentation? statements+=Statement* '}';
 CaseKind returns string: 'use' 'case' | 'test';
-ViewDef: 'view' 'def' name=Name documentation=Documentation? ';';
-View: 'view' name=Name ':' definition=[ViewDef:QualifiedName] ('of' subject=Path documentation=Documentation? ';' | '{' documentation=Documentation? selections+=ViewSelection+ '}');
-ViewSelection: 'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';
-type FilterExpression = FilterBinary | FilterNot | FilterComparison;
-FilterExpression returns FilterExpression: FilterOr;
-FilterOr returns FilterExpression: FilterAnd ({infer FilterBinary.left=current} operator='or' right=FilterAnd)*;
-FilterAnd returns FilterExpression: FilterPrimary ({infer FilterBinary.left=current} operator='and' right=FilterPrimary)*;
-FilterPrimary returns FilterExpression: {infer FilterNot} 'not' operand=FilterPrimary | FilterComparison | '(' FilterExpression ')';
-FilterComparison: field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;
 Duration: value=INT unit=('ns'|'us'|'ms'|'s');
-Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'name' | 'kind' | 'path' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'view' | 'state' | 'in' | 'out' | 'parallel';
+Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'state' | 'in' | 'out' | 'parallel';
 MemberPath returns string: Name '.' Name;
 EndpointPath returns string: Name '.' Name ('.' Name)?;
 Path returns string: QualifiedName ('[' INT ']')? ('.' Name ('[' INT ']')?)*;

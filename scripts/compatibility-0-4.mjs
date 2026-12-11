@@ -1,0 +1,256 @@
+#!/usr/bin/env node
+// Gate E of swa.ml 0.5 (docs/MIGRATION_0_5.md, ADR 0030, ADR 0031): every example of release 0.4.0 keeps its results
+// after swaml migrate. test/fixtures/compatibility-0-4/recorded.json holds, recorded once, the results of release 0.4.0
+// (tag v0.4.0, the implementation built from a clean checkout and run on the Node.js version it names) for every run of
+// examples/simulation/runs.json and every case of every example at the sources commit (the release commit itself), with
+// the normalization and summary of gate D (scripts/compatibility-0-3-3.mjs), and, for every view of every example, the
+// subjects it selected. The check runs the same subjects from the workspace sources, which swaml migrate wrote, with this
+// implementation, and compares; and it selects the saved views of each example's side file
+// (.vscode/swaml/diagrams/<example>.json, VEW-M03) with the language package's helper and compares them with the views of
+// 0.4. When the sources commit is in the clone, it also checks that each workspace example is exactly what swaml migrate
+// makes of its 0.4.0 text (a shallow clone skips that part and says so).
+//
+// Every difference must be listed in ACCEPTED with the rule that makes it; an accepted difference that no longer
+// differs fails as well (gate E: an unnamed difference blocks).
+//
+//   node scripts/compatibility-0-4.mjs                                   check this build (out/)
+//   node scripts/compatibility-0-4.mjs record <built v0.4.0 checkout>    record once, from a clean build of v0.4.0
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { summary as summaryD } from './compatibility-0-3-3.mjs';
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+const fixtureFile = join(root, 'test', 'fixtures', 'compatibility-0-4', 'recorded.json');
+const RELEASE_COMMIT = '7ef3631c3d9e32813b488ac236c169292efb4689';
+const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
+const canonicalJson = value => JSON.stringify(value, (_key, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+
+/**
+ * What gate E compares of one run or case result: gate D's summary and the identities the run names (approver condition
+ * P9 of #84): the routes of every offer, the ports of every observation and the subjects of every sample, sorted and
+ * unique. A 0.4 source keeps every route, port and sample identity in 0.5, so 0.4 binding files and view keys stay valid;
+ * identities is never an accepted difference.
+ */
+export function summary(result) {
+    const run = Array.isArray(result.trace) && 'status' in result ? result : result.run, routes = new Set(), ports = new Set(), samples = new Set();
+    for (const event of run?.trace ?? []) {
+        if (event.kind === 'offer' && event.subject !== undefined)
+            routes.add(String(event.subject));
+        if (event.kind === 'sample' && event.subject !== undefined)
+            samples.add(String(event.subject));
+        for (const key of ['sourcePort', 'targetPort'])
+            if (event[key] !== undefined)
+                ports.add(String(event[key]));
+    }
+    const sorted = set => [...set].sort();
+    return { ...summaryD(result), identities: { routes: sorted(routes), ports: sorted(ports), samples: sorted(samples) } };
+}
+
+/**
+ * The accepted differences, by result id or by model (every result of that model): what may differ (any of verdict,
+ * status, stores, machines, deployments, kinds, components, views, source; never identities) and why. Every other difference fails, and so
+ * does an accepted difference that no result shows any more.
+ */
+export const ACCEPTED = {};
+
+/** The subjects: every run of runs.json and the cases of every example (not under an invalid directory), with options. */
+async function subjects(read, examples, buildRoot) {
+    const { caseOptions } = await import(pathToFileURL(join(buildRoot, 'scripts', 'simulation-cases.mjs')).href);
+    const runs = JSON.parse(read('examples/simulation/runs.json')), cases = JSON.parse(read('examples/simulation/cases.json'));
+    const out = runs.map(run => ({ id: `run ${run.case ?? run.target} of ${run.model}`, model: run.model, ...(run.case ? { case: run.case } : { target: run.target }), options: JSON.parse(read(run.options)) }));
+    for (const model of examples)
+        out.push({ id: `cases of ${model}`, model, tests: true, options: caseOptions(cases, model) });
+    return out;
+}
+const exampleFiles = paths => paths.filter(p => p.startsWith('examples/') && p.endsWith('.swaml') && !p.split('/').includes('invalid')).sort();
+
+/**
+ * Runs every subject with the implementation built at buildRoot; yields [id, model, summary]. views(model, models)
+ * returns the selections of the model's views as { 'Package::name': [paths] }, or undefined when it has none.
+ */
+async function* results(buildRoot, list, read, views) {
+    const base = pathToFileURL(buildRoot.replace(/[\\/]?$/u, '/')).href;
+    const { EmptyFileSystem } = await import(base + 'node_modules/langium/lib/index.js');
+    const { parseHelper } = await import(base + 'node_modules/langium/lib/test/index.js');
+    const { createSwamlServices } = await import(base + 'out/src/language/swaml-module.js');
+    const { simulate, runCase, eachTest } = await import(base + 'out/src/simulation/simulator.js');
+    const attempt = f => { try { return f(); } catch (error) { return { threw: `${error?.constructor?.name}: ${error?.message}` }; } };
+    const viewsDone = new Set();
+    for (const subject of list) {
+        const { Swaml } = createSwamlServices(EmptyFileSystem);
+        const document = await parseHelper(Swaml)(read(subject.model), { documentUri: `file:///${subject.model}`, validation: true });
+        const errors = (document.diagnostics ?? []).filter(d => d.severity === 1);
+        if (errors.length) {
+            yield [subject.id, subject.model, { invalid: errors.map(e => e.message).slice(0, 3) }];
+            continue;
+        }
+        const models = [document.parseResult.value];
+        if (!viewsDone.has(subject.model)) {
+            viewsDone.add(subject.model);
+            const selected = await views(subject.model, models, base);
+            if (selected)
+                yield [`views of ${subject.model}`, subject.model, { views: selected }];
+        }
+        if (subject.tests) {
+            const all = attempt(() => [...eachTest(models, subject.options)]);
+            if (!Array.isArray(all))
+                yield [subject.id, subject.model, summary(all)];
+            else
+                for (const result of all)
+                    yield [`case ${result.case} of ${subject.model}`, subject.model, summary(result)];
+        }
+        else if (subject.case)
+            yield [subject.id, subject.model, summary(attempt(() => runCase(models, subject.case, subject.options)))];
+        else
+            yield [subject.id, subject.model, summary(attempt(() => simulate(models, subject.target, subject.options)))];
+    }
+}
+
+/** The views of a 0.4 model, selected with the 0.4 implementation (the View elements of its packages). */
+async function views0_4(_model, models, base) {
+    const { selectView } = await import(base + 'out/src/language/presentation.js');
+    const out = {};
+    for (const p of models[0].packages)
+        for (const e of p.elements)
+            if (e.$type === 'View')
+                out[`${p.name}::${e.name}`] = selectView(e, models).map(s => s.path);
+    return Object.keys(out).length ? out : undefined;
+}
+/** The saved views of a 0.5 model: its side file's views, selected with the language package's helper. */
+async function views0_5(model, models, base) {
+    const { readSavedViews, selectView } = await import(base + 'out/src/language/presentation.js');
+    const { sideFilePath } = await import(base + 'out/src/migrate/side-file.js');
+    const file = join(root, ...sideFilePath(model).split('/'));
+    if (!existsSync(file))
+        return undefined;
+    const { views, problems } = readSavedViews(JSON.parse(readFileSync(file, 'utf8')).views);
+    const out = Object.fromEntries(views.map(v => [`${v.package}::${v.name}`, selectView(v, models).map(s => s.path)]));
+    for (const p of problems)
+        out[`problem ${p}`] = [];
+    return Object.keys(out).length ? out : undefined;
+}
+
+async function record(buildRoot) {
+    if (existsSync(fixtureFile))
+        throw Error('Gate E is recorded once; recorded.json exists.');
+    const git = (dir, ...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', maxBuffer: 1 << 28 }).trim();
+    const pkg = JSON.parse(readFileSync(join(buildRoot, 'package.json'), 'utf8'));
+    if (git(buildRoot, 'rev-parse', 'HEAD') !== RELEASE_COMMIT || pkg.version !== '0.4.0' || git(buildRoot, 'status', '--porcelain', '--', 'src', 'libraries', 'langium-config.json', 'package.json', 'package-lock.json'))
+        throw Error(`Record only from a clean, built checkout of v0.4.0 (${RELEASE_COMMIT}).`);
+    const examples = exampleFiles(git(buildRoot, 'ls-tree', '-r', '--name-only', RELEASE_COMMIT, 'examples/').split('\n'));
+    // The exact bytes at the release commit (git show without trimming).
+    const text = path => execFileSync('git', ['-C', buildRoot, 'show', `${RELEASE_COMMIT}:${path}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    const list = await subjects(text, examples, buildRoot), entries = {}, sources = {};
+    for (const s of list)
+        sources[s.model] = sha256(text(s.model).replaceAll('\r\n', '\n'));
+    for await (const [id, model, result] of results(buildRoot, list, text, views0_4))
+        entries[id] = { model, ...result };
+    const fixture = {
+        gate: 'E (swa.ml 0.5): the examples of release 0.4.0 keep their results and the subjects of their views after swaml migrate',
+        recordedWith: { release: 'v0.4.0', implementation: pkg.version, commit: RELEASE_COMMIT, node: process.version, sourcesCommit: RELEASE_COMMIT, script: `scripts/compatibility-0-4.mjs sha256 ${sha256(readFileSync(fileURLToPath(import.meta.url), 'utf8').replaceAll('\r\n', '\n'))}`,
+            command: 'node scripts/compatibility-0-4.mjs record <clean, built checkout of v0.4.0>' },
+        normalization: 'as gate D: ordinal, profile and languageVersion left out, and every range and uri at any depth of an observation; per-component digests are SHA-256 of the canonical observations of that component joined by newlines; views: the identity paths each view selects, in order',
+        sources, entries: '@' };
+    mkdirSync(dirname(fixtureFile), { recursive: true });
+    writeFileSync(fixtureFile, JSON.stringify(fixture, null, 2).replace('"entries": "@"', '"entries": {\n' + Object.entries(entries).map(([k, v]) => `    ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n') + '\n  }') + '\n');
+    return `Recorded gate E: ${Object.keys(entries).length} results of ${Object.keys(sources).length} examples from v0.4.0 (${RELEASE_COMMIT}) on Node.js ${process.version}.`;
+}
+
+/** Whether each workspace example is what swaml migrate makes of its 0.4.0 text; undefined when the commit is not here. */
+async function sources(fixture) {
+    try {
+        execFileSync('git', ['-C', root, 'cat-file', '-e', `${fixture.recordedWith.sourcesCommit}^{commit}`], { stdio: 'ignore' });
+    }
+    catch {
+        return undefined;
+    }
+    const { migrateFile } = await import(pathToFileURL(join(root, 'out', 'src', 'migrate', 'tools.js')).href);
+    const out = [];
+    for (const model of Object.keys(fixture.sources)) {
+        const file = join(root, ...model.split('/'));
+        if (!existsSync(file))
+            continue;
+        const old = execFileSync('git', ['-C', root, 'show', `${fixture.recordedWith.sourcesCommit}:${model}`], { encoding: 'utf8', maxBuffer: 1 << 28 });
+        const m = await migrateFile(old, [], '0.4'), expected = m.current ? old : m.text, actual = readFileSync(file, 'utf8');
+        if (m.refused.length || expected === undefined)
+            out.push([model, `swaml migrate --from 0.4 refuses its 0.4.0 text: ${m.refused.map(r => `${r.line}:${r.column} ${r.reason}`).join('; ')}`]);
+        else if (expected !== actual)
+            out.push([model, 'the workspace file is not what swaml migrate makes of its 0.4.0 text']);
+    }
+    return out;
+}
+
+/** Gate E: compares this build on the workspace sources with the recording; returns the report and the failures. */
+export async function check() {
+    const fixture = JSON.parse(readFileSync(fixtureFile, 'utf8')), failures = [], accepted = [], seen = new Set();
+    const read = path => readFileSync(join(root, ...path.split('/')), 'utf8');
+    const models = [...new Set(Object.values(fixture.entries).map(e => e.model))];
+    const missingModels = models.filter(m => !existsSync(join(root, ...m.split('/'))));
+    failures.push(...missingModels.map(m => `${m}: recorded, but no longer in the workspace`));
+    const list = (await subjects(read, exampleFiles(models), root)).filter(s => !missingModels.includes(s.model) && (s.tests || fixture.entries[s.id]));
+    let same = 0;
+    const shown = new Map();
+    const compare = (id, model, actual) => {
+        seen.add(id);
+        const expected = fixture.entries[id];
+        if (!expected) {
+            failures.push(`${id}: not in the 0.4.0 recording`);
+            return;
+        }
+        const { model: _m, ...recorded } = expected;
+        const differs = Object.keys({ ...recorded, ...actual }).filter(k => canonicalJson(recorded[k]) !== canonicalJson(actual[k])).sort();
+        const key = ACCEPTED[id] ? id : ACCEPTED[model] ? model : undefined, allowed = key && ACCEPTED[key];
+        if (allowed?.differs.includes('identities'))
+            failures.push(`${id}: ACCEPTED lists identities, which is never an accepted difference (a 0.4 source keeps every route, port and sample identity)`);
+        if (allowed) {
+            accepted.push(id);
+            for (const k of differs)
+                (shown.get(key) ?? shown.set(key, new Set()).get(key)).add(k);
+            const unexpected = differs.filter(k => !allowed.differs.includes(k));
+            if (unexpected.length)
+                failures.push(`${id}: differs from 0.4.0 beyond its accepted difference (${allowed.differs.join(', ')}): ${unexpected.map(k => `${k}: ${canonicalJson(recorded[k]).slice(0, 300)} -> ${canonicalJson(actual[k]).slice(0, 300)}`).join('; ')}`);
+        }
+        else if (differs.length)
+            failures.push(`${id}: differs from 0.4.0: ${differs.map(k => `${k}: ${canonicalJson(recorded[k]).slice(0, 400)} -> ${canonicalJson(actual[k]).slice(0, 400)}`).join('; ')}`);
+        else
+            same++;
+    };
+    for await (const [id, model, actual] of results(root, list, read, views0_5))
+        compare(id, model, actual);
+    for (const id of Object.keys(fixture.entries))
+        if (!seen.has(id) && !missingModels.includes(fixture.entries[id].model))
+            failures.push(`${id}: recorded, not run`);
+    const migrated = await sources(fixture);
+    for (const [model, problem] of migrated ?? []) {
+        const allowed = ACCEPTED[model];
+        if (allowed?.differs.includes('source'))
+            (shown.get(model) ?? shown.set(model, new Set()).get(model)).add('source');
+        else
+            failures.push(`${model}: ${problem}`);
+    }
+    for (const [key, allowed] of Object.entries(ACCEPTED)) {
+        if (!fixture.entries[key] && !models.includes(key))
+            failures.push(`${key}: accepted, but not recorded`);
+        const gone = allowed.differs.filter(k => !shown.get(key)?.has(k) && (k !== 'source' || migrated));
+        if (gone.length)
+            failures.push(`${key}: no result shows the accepted difference ${gone.join(', ')} any more; remove it from ACCEPTED`);
+    }
+    const report = `Gate E (examples of 0.4.0 after swaml migrate): ${same} of ${Object.keys(fixture.entries).length} results identical, ${accepted.length} with an accepted difference (${Object.values(ACCEPTED).map(a => a.reason).filter((r, i, all) => all.indexOf(r) === i).length} reasons); ${migrated ? `${Object.keys(fixture.sources).length - migrated.length} of ${Object.keys(fixture.sources).length} workspace examples are exactly what swaml migrate makes of their 0.4.0 text` : `the 0.4.0 sources commit is not in this clone, so the migrated texts were not compared`}; ${failures.length} failure(s).`;
+    return { report, failures };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+    if (process.argv[2] === 'record')
+        console.log(await record(process.argv[3]));
+    else {
+        const { report, failures } = await check();
+        console.log(report);
+        if (failures.length) {
+            console.error(failures.join('\n'));
+            process.exitCode = 1;
+        }
+    }
+}

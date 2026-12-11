@@ -1,5 +1,4 @@
 package States {
-  import Swaml::Views;
   component Demo {
     attribute lit: bool = false;
     operation lamp() {
@@ -23,5 +22,4 @@ package States {
       on start lamp();
     }
   }
-  view states: Flow of Demo.lamp;
 }

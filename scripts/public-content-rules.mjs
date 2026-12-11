@@ -53,8 +53,14 @@ export function waivesLocalPaths(path, source) {
     return pathFixtureFiles.get(path) === textDigest(source);
 }
 
+/**
+ * The folder of the diagram side files (src/migrate/side-file.ts SIDE_FILE_FOLDER, ADR 0030): swaml migrate writes saved
+ * views there, so the repository names that one path, and only that path, of the editor's folder.
+ */
+const sideFileFolder = new RegExp(String.raw`\.v${'s'}code/swaml/diagrams(?=/|\b)`, 'g');
 /** True when one line of public text contains a disallowed reference. */
 export function isDisallowed(line, { allowLocalPaths = false } = {}) {
-    return editorAndCompanion.some(pattern => pattern.test(line))
-        || (!allowLocalPaths && localPaths.some(pattern => pattern.test(line)));
+    const text = line.replace(sideFileFolder, '');
+    return editorAndCompanion.some(pattern => pattern.test(text))
+        || (!allowLocalPaths && localPaths.some(pattern => pattern.test(text)));
 }

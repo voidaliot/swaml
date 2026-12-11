@@ -1,0 +1,14 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "States",
+      "name": "states",
+      "kind": "Flow",
+      "of": "Demo.lamp"
+    }
+  ]
+}

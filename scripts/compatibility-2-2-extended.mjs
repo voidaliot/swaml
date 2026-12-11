@@ -34,7 +34,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { canonicalJson, exclusionFailure, machineTest, migrator, normalize04, normalizeAst, parsers, pinnedExclusions, sourceSha256, sourcePositions } from './compatibility-2-2.mjs';
+import { canonicalJson, exclusionFailure, machineTest, migrator, normalize05, normalizeAst, parsers, pinnedExclusions, sourceSha256, sourcePositions } from './compatibility-2-2.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const directory = join(root, 'test', 'fixtures', 'compatibility-2-2-extended');
@@ -108,7 +108,7 @@ async function analyse(buildRoot, set, skip = () => false) {
         // N2: the kept 2.2 grammar's AST of the model (its digest is the recorded one) and that AST after N2.
         const old = kept?.(m.text);
         if (old && !old.errors)
-            Object.defineProperty(result, 'kept', { value: { astSha256: sha256(canonicalJson(old.ast)), n2Sha256: sha256(canonicalJson(normalize04(old.ast))) }, enumerable: false });
+            Object.defineProperty(result, 'kept', { value: { astSha256: sha256(canonicalJson(old.ast)), n2Sha256: sha256(canonicalJson(normalize05(old.ast))) }, enumerable: false });
         const valid = !diagnostics.some(d => d.startsWith('error '));
         const attempt = run => { try { return run(); } catch (error) { return { threw: `${error?.constructor?.name}: ${error?.message}` }; } };
         if (valid && m.target)
@@ -181,7 +181,7 @@ function compare(recorded, actual, failures, threw, region = () => {}) {
         if (now.kept ? now.kept.astSha256 !== expected.astSha256 : now.astSha256 !== expected.astSha256)
             failures.push(`${name}: normalized AST differs from 3.1.0${now.kept ? ' (the kept 2.2 grammar no longer reproduces it)' : ''}`);
         else if (now.kept && now.astSha256 !== now.kept.n2Sha256)
-            failures.push(`${name}: the AST of the migrated model differs from the 2.2 AST after N2`);
+            failures.push(`${name}: the AST of the migrated model differs from the 2.2 AST after N2 and N3`);
         for (const [label, e, a] of [['run', expected.run, now.run], ...Object.keys(expected.cases ?? {}).map(t => [`case ${t}`, expected.cases[t], now.cases?.[t]])]) {
             if (e === undefined && a === undefined)
                 continue;

@@ -1,0 +1,179 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "overview",
+      "kind": "General",
+      "of": "dcu",
+      "documentation": "Ownership of the door control unit software: services and application components."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "routing",
+      "kind": "Interconnect",
+      "of": "dcu"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "bench",
+      "kind": "Interconnect",
+      "include": [
+        {
+          "path": "dcu"
+        },
+        {
+          "path": "switchPanel"
+        },
+        {
+          "path": "door"
+        },
+        {
+          "path": "watchdogIc"
+        },
+        {
+          "path": "driver"
+        },
+        {
+          "path": "passenger"
+        },
+        {
+          "path": "bcm"
+        },
+        {
+          "path": "tester"
+        },
+        {
+          "path": "supply"
+        }
+      ],
+      "documentation": "The package context: ECU, switch panel, plant, watchdog and actors with their package connections."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "cases",
+      "kind": "Case",
+      "of": "DoorEcu"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "pinchSequence",
+      "kind": "Sequence",
+      "of": "Pinch reversal"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "lockSequence",
+      "kind": "Sequence",
+      "of": "Lock and unlock"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "inventory",
+      "kind": "Grid",
+      "of": "dcu"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "runnables",
+      "kind": "Grid",
+      "include": [
+        {
+          "path": "dcu",
+          "recursive": true,
+          "where": "kind == \"operation\""
+        }
+      ],
+      "documentation": "Every runnable of the composition, for the task-mapping review."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "windowStates",
+      "kind": "Flow",
+      "of": "dcu.window.control"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "lockStates",
+      "kind": "Flow",
+      "of": "dcu.lock.control"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "modeStates",
+      "kind": "Flow",
+      "of": "dcu.ecuMode.control"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "foldStates",
+      "kind": "Flow",
+      "of": "dcu.mirror.foldControl"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "antiPinchFlow",
+      "kind": "Flow",
+      "of": "dcu.antiPinch.evaluate"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "writeAllFlow",
+      "kind": "Flow",
+      "of": "dcu.nvm.writeAllJob"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "sensingTiming",
+      "kind": "Timing",
+      "include": [
+        {
+          "path": "dcu.ioIn.acquire"
+        },
+        {
+          "path": "dcu.ioIn.distribute"
+        },
+        {
+          "path": "dcu.antiPinch.evaluate"
+        },
+        {
+          "path": "dcu.ioOut.driveWindow"
+        },
+        {
+          "path": "dcu.linIf.slot"
+        },
+        {
+          "path": "dcu.comMain.rxMainFunction"
+        },
+        {
+          "path": "dcu.comMain.txMainFunction"
+        }
+      ],
+      "documentation": "The conversion-triggered sense, decide and actuate chain and the 20 ms LIN and CAN main functions."
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "DoorEcu",
+      "name": "crashTiming",
+      "kind": "Timing",
+      "of": "Crash unlocks a locked door"
+    }
+  ]
+}

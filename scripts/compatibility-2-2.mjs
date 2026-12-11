@@ -75,20 +75,31 @@ export function canonicalJson(value) {
  */
 export const REGION_SOURCES = ['examples/19-interruptible-function.swaml', 'examples/32-calibration-bench.swaml'];
 /**
+ * N3 (0.5, ADR 0030, VEW-G02): the library source itself loses its package Swaml::Views, so the recorded resolution of
+ * the library read as a user source (its duplicate of the built-in Swaml::Views) and its projection (the seven view defs
+ * and the positions of the elements after them) are not compared; its AST is, under N3. No user source is listed here.
+ */
+export const N3_LIBRARY_SOURCES = ['libraries/swaml-2.0.swaml'];
+/**
  * The current implementation's reading of a source (N2): a source that the kept 3.2 grammar parses is migrated to 0.4
  * in memory with migrateTo0_4 (src/migrate/edition-0-4.ts), exactly as swaml migrate writes it; any other text (0.4
  * text, or text with syntax errors) is read as written. regions lists the interruptible regions migrated or refused;
  * text is undefined when one is refused.
  */
 export async function migrator() {
-    const { migrateTo0_4, parser3_2 } = await import('../out/src/migrate/index.js');
-    const parse32 = await parser3_2(), cache = new Map();
+    const { migrateTo0_4, parser3_2, migrateTo0_5, parser0_4 } = await import('../out/src/migrate/index.js');
+    const parse32 = await parser3_2(), parse04 = await parser0_4(), cache = new Map();
+    const clean = parsed => !parsed.lexerErrors.length && !parsed.parserErrors.length;
     return async source => {
         if (!cache.has(source)) {
-            const parsed = parse32(source);
-            const migration = source.includes('\r') || parsed.lexerErrors.length || parsed.parserErrors.length
+            const migration = source.includes('\r') || !clean(parse32(source))
                 ? { text: source, forms: [], exits: [], regions: [], refused: [] } : await migrateTo0_4(source);
-            cache.set(source, { ...migration, source, regions: [...migration.regions, ...migration.refused] });
+            // N3 (swa.ml 0.5, docs/MIGRATION_0_5.md): the views leave the 0.4 text as saved views, as swaml migrate writes them.
+            const text04 = migration.text;
+            const v = text04 !== undefined && !text04.includes('\r') && clean(parse04(text04)) ? await migrateTo0_5(text04) : undefined;
+            const to04 = migration.toSource ?? (o => o);
+            const combined = v && v.text !== text04 ? { ...migration, text: v.text, views: v.views, toSource: o => to04(v.toSource(o)) } : { ...migration, views: v?.views ?? [] };
+            cache.set(source, { ...combined, source, regions: [...migration.regions, ...migration.refused] });
         }
         return cache.get(source);
     };
@@ -140,6 +151,30 @@ export function normalize04(node) {
             : key === 'kind' && value === 'publish' && node.$type === 'Send' ? 'send' : normalize04(value);
     }
     return out;
+}
+
+/**
+ * N3 (swa.ml 0.5, ADR 0030) after N2: what the 0.5 reading of the migrated source parses to. Views, view defs and imports
+ * of Swaml::Views leave the source (VEW-M01): swaml migrate writes the views as saved views of the editor's side file, and
+ * the projection gate selects those saved views (projector) where 3.1.0 selected the declared views.
+ */
+export function normalize05(node) {
+    const drop = n => n && typeof n === 'object' && (n.$type === 'View' || n.$type === 'ViewDef' || n.$type === 'Import' && n.namespace === 'Swaml::Views');
+    const walk = n => {
+        if (Array.isArray(n))
+            return n.filter(x => !drop(x)).map(walk);
+        if (!n || typeof n !== 'object' || '$ref' in n)
+            return n;
+        const out = {};
+        for (const [key, value] of Object.entries(n)) {
+            const next = walk(value);
+            // An empty list is no property in the compared form (normalizeAst strips empty defaults).
+            if (!(Array.isArray(next) && !next.length && Array.isArray(value) && value.length))
+                out[key] = next;
+        }
+        return out;
+    };
+    return walk(normalize04(node));
 }
 
 /** The bytes a fixture was recorded from: the workspace file, or its kept copy under sources/. */
@@ -320,7 +355,8 @@ export async function analyser() {
 }
 /** N2 on recorded resolution: a value in braces names no data type in 0.4 (KWR-S02), so its type reference is gone. */
 export function normalizeResolution04(recorded) {
-    return { ...recorded, references: recorded.references.filter(r => !/^\S+ RecordLiteral\.type /u.test(r)) };
+    // N3 (0.5, ADR 0030): a view's reference to its view def leaves the source with the view (VEW-M01).
+    return { ...recorded, references: recorded.references.filter(r => !/^\S+ RecordLiteral\.type /u.test(r) && !/^\S+ View\.definition /u.test(r)) };
 }
 
 /**
@@ -462,7 +498,6 @@ export async function projector({ full = false } = {}) {
     const { parseHelper } = await import('langium/test');
     const { createSwamlServices, selectView, viewCandidates } = await import('../out/src/language/swaml-module.js');
     const { projectModel } = await import('../out/src/language/projection.js');
-    const { isView } = await import('../out/src/language/generated/ast.js');
     const short = value => sha256(canonicalJson(value)).slice(0, 16);
     // N2, for a migrated source (migration given): every projected port member gets idempotent, true for the member names
     // the recorded source declared idempotent, as the 3.1.0 projection had it; a node's source range is mapped back to the
@@ -478,7 +513,8 @@ export async function projector({ full = false } = {}) {
             const { languageVersion: _ignored, ...projected } = projectModel([model]);
             const projection = migration ? recordedProjection(projected, model, migration) : projected;
             const candidates = viewCandidates([model]).map(c => `${c.kind} ${c.path} ${c.definition}`);
-            const views = Object.fromEntries(model.packages.flatMap(p => p.elements.filter(isView).map(v => [`${p.name}::${v.name}`, selectView(v, [model]).map(s => s.path)])));
+            // N3 (0.5): the views of a migrated source are its saved views (migration.views), selected by the language package.
+            const views = Object.fromEntries((migration?.views ?? []).map(v => [`${v.package}::${v.name}`, selectView(v, [model]).map(s => s.path)]));
             out.projectionSha256 = sha256(canonicalJson(projection));
             // Grouped by kind and top-level owner, so a mismatch names the group and its count without storing every id.
             const groups = items => { const g = {}; for (const x of items) (g[`${x.kind} ${x.id.split('.')[0]}`] ??= []).push(x); return Object.fromEntries(Object.entries(g).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([k, v]) => [k, `${v.length} ${short(v)}`])); };
@@ -612,7 +648,7 @@ export async function checkAst({ writeProjections } = {}) {
         if (now.errors)
             return failures.push(`${label}: parses with the 2.2 grammar but not with the current grammar: ${now.errors.slice(0, 3).join('; ')}`);
         // The kept 2.2 grammar reproduces the recorded 3.1.0 AST; the 0.4 reading of the migrated source is that AST after N2.
-        const oldDigest = sha256(canonicalJson(old.ast)), expected = normalize04(old.ast), expectedDigest = sha256(canonicalJson(expected)), nowDigest = sha256(canonicalJson(now.ast));
+        const oldDigest = sha256(canonicalJson(old.ast)), expected = normalize05(old.ast), expectedDigest = sha256(canonicalJson(expected)), nowDigest = sha256(canonicalJson(now.ast));
         if (recorded && oldDigest !== recorded.astSha256)
             failures.push(`${label}: the kept 2.2 grammar no longer reproduces the recorded 3.1.0 AST (digest ${oldDigest}, recorded ${recorded.astSha256})`);
         if (expectedDigest !== nowDigest)
@@ -634,6 +670,7 @@ export async function checkAst({ writeProjections } = {}) {
             await compare(path, path, text, undefined);
     }
     let resolved = 0, projected = 0;
+    const libraries = new Set();
     for (const [name, data] of [['resolution.json', resolution], ['projection.json', projection]]) {
         if (!data)
             failures.push(`Missing ${fixtureDirectory}/${name}.`);
@@ -650,6 +687,10 @@ export async function checkAst({ writeProjections } = {}) {
             const migration = await migrate(source.text);
             if (hasMachine(source.text) || migration.regions.length)
                 continue; // gate B, gate D
+            if (N3_LIBRARY_SOURCES.includes(path)) {
+                libraries.add(path);
+                continue;
+            }
             const differences = resolutionDifferences(path, normalizeResolution04(recorded), await analyse(path, migration.text, sourcePositions(migration)), amendments);
             if (differences.length)
                 failures.push(`${source.from}: name resolution or validation differs from 3.1.0:\n    ${differences.join('\n    ')}`);
@@ -675,6 +716,10 @@ export async function checkAst({ writeProjections } = {}) {
             const migration = await migrate(source.text);
             if (hasMachine(source.text) || migration.regions.length)
                 continue; // gate B, gate D
+            if (N3_LIBRARY_SOURCES.includes(path)) {
+                libraries.add(path);
+                continue;
+            }
             const actual = await project(path, migration.text, { ...migration, ast: v22(source.text).ast }), differences = projectionDifferences(recorded, actual);
             if (writeProjections)
                 writeProjection(path, actual);
@@ -688,7 +733,8 @@ export async function checkAst({ writeProjections } = {}) {
         + (skipped.size ? ` (${[...skipped.keys()].join(', ')})` : '') + `; ${resolved} sources keep the recorded references, diagnostics and expression types (${amendments.length} amendments); ${projected} keep their view projections; ${failures.length} differences.`
         + (amendments.length ? '\nApplied amendments:\n' + amendmentReport(amendments) : '')
         + `\nExcluded (2.2 sources with a state machine; gate B runs them after migration): ${excluded.size}${excluded.size ? ` (${[...excluded].sort().join(', ')})` : ''}.`
-        + `\nExcluded (sources with an interruptible region; gate D compares them with 0.3.3): ${regions.size}${regions.size ? ` (${[...regions].sort().join(', ')})` : ''}.`;
+        + `\nExcluded (sources with an interruptible region; gate D compares them with 0.3.3): ${regions.size}${regions.size ? ` (${[...regions].sort().join(', ')})` : ''}.`
+        + `\nCompared by AST only (N3, ADR 0030: the library source loses Swaml::Views): ${libraries.size}${libraries.size ? ` (${[...libraries].sort().join(', ')})` : ''}.`;
     failures.push(...exclusionFailure('gate 1', excluded, pinnedExclusions().gate1), ...regionFailure('gate 1', regions));
     return { report, failures, compared: [...compared], skipped: [...skipped.keys()], excluded: [...excluded] };
 }

@@ -1,0 +1,21 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Traceability",
+      "name": "overview",
+      "kind": "General",
+      "of": "Demo"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Traceability",
+      "name": "delivery",
+      "kind": "Sequence",
+      "of": "Startup"
+    }
+  ]
+}

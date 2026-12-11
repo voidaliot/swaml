@@ -31,7 +31,7 @@ export class SwamlScopeProvider extends DefaultScopeProvider {
         return local ? this.globalScopeCache.get(`local:${key}`, () => scope(pkg.elements.map(node => ({ node, name: node.name })), visible)) : visible;
     }
 }
-const KIND: Record<string, string> = { DataType: 'datatype', EnumType: 'enum', ComponentDef: 'component def', ComponentUsage: 'component', PortDef: 'port def', Operation: 'operation', QosPolicy: 'qos def', ViewDef: 'view def', Requirement: 'requirement', View: 'view', Deployment: 'deployment' };
+const KIND: Record<string, string> = { DataType: 'datatype', EnumType: 'enum', ComponentDef: 'component def', ComponentUsage: 'component', PortDef: 'port def', Operation: 'operation', QosPolicy: 'qos def', Requirement: 'requirement', Deployment: 'deployment' };
 const kindOf = (n: AstNode) => a.isScenario(n) ? (n.kind === 'test' ? 'test' : 'use case') : KIND[n.$type] ?? n.$type;
 /**
  * The SW2001 message for a short name that several visible declarations share, in the 2.2 spelling; resolvable

@@ -1,5 +1,4 @@
 package Banking {
-  import Swaml::Views;
   port def Panel {
     provides attribute amount: uint;
     provides event cashRequested();
@@ -95,11 +94,9 @@ package Banking {
   associate customer to Withdraw;
   associate bank to Withdraw;
   satisfy 'Cash limit' by atm;
-  view withdrawal: Sequence of Withdraw;
 }
 package AtmTests {
   /** An isolation package: the machine under test with an interface-only bank stub. */
-  import Swaml::Views;
   import Banking;
   component def BankPeer {
     /** Stub: the test answers authorization requests itself. */
@@ -151,6 +148,4 @@ package AtmTests {
   associate customer to 'Approved withdrawal';
   associate bank to 'Approved withdrawal';
   verify 'Cash limit' by 'Bank refusal';
-  view refusal: Sequence of 'Bank refusal';
-  view checks: Case of AtmTests;
 }

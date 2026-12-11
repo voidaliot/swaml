@@ -1,0 +1,14 @@
+package Timing {
+  import Swaml::Views;
+  component Demo {
+    attribute count: int = 0;
+    operation sample() {
+      wait 1ms;
+      count = count + 1;
+    }
+    schedule {
+      on every 5ms sample() deadline 3ms;
+    }
+  }
+  view observed: Timing of Demo.sample;
+}

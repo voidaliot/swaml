@@ -17,7 +17,6 @@ package FleetCloud {
   default 10 s horizon. Positions use a projected metric grid in kilometres instead of latitude and longitude.
   */
   import Swaml::Qos;
-  import Swaml::Views;
   import Swaml::Platform;
   import Swaml::Math;
   // ---------------------------------------------------------------------------------------------------------------
@@ -3450,59 +3449,10 @@ package FleetCloud {
   // ---------------------------------------------------------------------------------------------------------------
   // Views
   // ---------------------------------------------------------------------------------------------------------------
-  view overview: General of FleetCloud;
-  view services: General of backend;
-  view platform: General {
-    /** The deployment targets: regions, tiers and node pools. */
-    include cloud recursive;
-  }
-  view topology: Interconnect of backend;
-  view context: Interconnect {
-    /** The backend in its environment: vehicles, operators, the on-call engineer and the notification provider. */
-    include backend;
-    include truck;
-    include van;
-    include alderDispatcher;
-    include birchDispatcher;
-    include onCall;
-    include pager;
-  }
-  view 'alerting internals': Interconnect of backend.alerting;
-  view 'command internals': Interconnect of backend.commands;
-  view 'use cases': Case of FleetCloud;
-  view 'live position': Sequence of 'Monitor live position';
-  view 'command round trip': Sequence of 'Command a vehicle';
-  view 'critical alert': Sequence of 'Respond to a critical alert';
-  view 'breach escalation': Sequence of 'Unacknowledged breach escalates';
-  view 'tenant isolation': Sequence of 'Tenant isolation holds';
-  view inventory: Grid of backend;
-  view 'state machines': Grid {
-    /** The stateful operations of the backend. */
-    include backend recursive where kind == "operation" and (name == "connection" or name == "circuit" or name == "escalation" or name == "tracking");
-  }
-  view 'vehicle connection': Flow of VehicleTwin.connection;
-  view 'alert lifecycle': Flow of EscalationDesk.escalation;
-  view 'command lifecycle': Flow of CommandTracker.tracking;
-  view 'circuit breaker': Flow of PersistenceWriter.circuit;
-  view 'frame retry': Flow of DeviceGateway.submitWithRetry;
-  view 'frame ingestion': Flow of IngestionPipeline.submit;
-  view 'alert latency': Timing of 'Unacknowledged breach escalates';
-  view 'command latency': Timing of 'Command a vehicle';
-  view 'periodic jobs': Timing {
-    /** Aggregation window, retention, health probes, audit sealing, dead-letter rotation, campaign evaluation and rate-limit refill. */
-    include backend.writer.flushWindow;
-    include backend.store.retention;
-    include backend.monitor.probe;
-    include backend.audit.seal;
-    include backend.deadLetters.rotate;
-    include backend.campaign.evaluate;
-    include backend.sessions[0].refill;
-  }
 }
 package FleetCloud::Resilience {
   /** An isolation package for the persistence writer: a telemetry source and a store stub driven by the test script, so a store outage can be staged. */
   import FleetCloud;
-  import Swaml::Views;
   component def TelemetrySource {
     /** Actor: the accepted-telemetry stream. */
     port stream: TelemetryStream;
@@ -3556,18 +3506,10 @@ package FleetCloud::Resilience {
   associate feed to 'Store outage trips the breaker and recovers';
   associate store to 'Store outage trips the breaker and recovers';
   verify 'Store resilience' by 'Store outage trips the breaker and recovers';
-  view isolation: Interconnect {
-    include writer;
-    include feed;
-    include store;
-  }
-  view outage: Sequence of 'Store outage trips the breaker and recovers';
-  view 'outage timing': Timing of 'Store outage trips the breaker and recovers';
 }
 package FleetCloud::Edge {
   /** An isolation package for one device gateway: the vehicle, the registry and ingestion are stubs driven by the test scripts, so retries, backoff and watermarks can be timed exactly. */
   import FleetCloud;
-  import Swaml::Views;
   component def DirectoryStub {
     /** Stub: the test answers device authentication. */
     port directory: DeviceAuth;
@@ -3708,22 +3650,10 @@ package FleetCloud::Edge {
   associate ingest to 'Back-pressure watermarks';
   verify 'Lossless ingestion' by 'Gateway gives up after three attempts';
   verify 'Back-pressure' by 'Back-pressure watermarks';
-  view 'gateway isolation': Interconnect {
-    include gateway;
-    include vehicle;
-    include directory;
-    include ingest;
-    include beats;
-    include commands;
-    include auditTrail;
-  }
-  view 'retry timing': Timing of 'Gateway retries with backoff';
-  view 'retry sequence': Sequence of 'Gateway retries with backoff';
 }
 package FleetCloud::Ingest {
   /** An isolation package for the ingestion pipeline: its test submits stamped envelopes directly, so a frame of an older session can arrive after the new session's first frame. */
   import FleetCloud;
-  import Swaml::Views;
   component def GatewaySide {
     /** Stub: the gateway end of the intake. */
     reversed port intake: Intake;
@@ -3759,11 +3689,4 @@ package FleetCloud::Ingest {
     assert pipeline.supersededFrames == 1 and pipeline.duplicateFrames == 1 and pipeline.acceptedFrames == 2;
   }
   verify 'Lossless ingestion' by 'Late frame of an older session is superseded';
-  view 'ingestion isolation': Interconnect {
-    include pipeline;
-    include gateway;
-    include stream;
-    include quarantine;
-    include prober;
-  }
 }
