@@ -45,7 +45,7 @@ Run a bounded simulation only after validation. Choose the run target: a package
 | SW2009/2010 | Resolve occurrence/Node paths, case subjects, associate/satisfy/verify targets in the same package (up to 0.4 also a view subject), or a script actor that must be associated and interface-only |
 | SW2011/2012 | Recheck live state after resumption; account for inactive interrupt input |
 | SW2013 | Supply complete typed policy values and safe positive durations |
-| SW2026 | A loop of a parallel part waits for an attribute that another part writes: on a Task that part never runs while the loop runs; restructure the parts, or make the Task extended and wait a positive time in the loop |
+| SW2026 | A loop of a parallel part waits for an attribute that another part writes: on a Task that part never runs while the loop runs (with an empty body, placed or not); restructure the parts, or make the Task extended and wait a positive time in the loop |
 
 Keep diagnostics/evidence honest. Consult [implementation status](IMPLEMENTATION_STATUS.md) before claiming full V/E/G/K support. Publishing a page or release is a separate user-authorized action; this project requires a design preview before publication.
 

@@ -78,7 +78,7 @@ These changes need no rewrite: no text has another meaning, but the order of som
 
 ### Preemption
 
-From 0.5, on one Core, a higher Task runs between two statements of a lower one when the lower Task is preemptive (`preemptive = true` is the library default) or the higher one is an isr (SCH-R02). In 0.4 each activation ran on its Core to its wait or end first. The command prints one note per Core where this can happen, at the first lower Task, naming the Tasks:
+From 0.5, on one Core, a higher Task runs between two statements of a lower one when the lower Task is preemptive (`preemptive = true` is the library default) or the higher one is an isr (SCH-R02). In 0.4 each activation ran on its Core to its wait or end first. The command prints one note per Core where this can happen, at the first lower Task, naming the Tasks. It gathers the Tasks of a Core over every deployment of the files given, so give it every file that deploys on the platform: two deployments that each place one Task on a Core get one note together. The lines a note names are lines of the file (a Task in another file is named with that file):
 
 ```text
 m04/probe.swaml:22:5 note: on the implicit core of hw, swa.ml 0.5 lets a higher Task run between two statements of a lower one (SCH-R02), where 0.4 ran each activation to its wait or end first: hw.low (priority 1, line 22) by hw.high (priority 9). To keep the 0.4 order, write redefines const attribute preemptive: bool = false; in the lower Task.
@@ -137,10 +137,16 @@ The step limit came before the script completed. Part 1 of the parallel at line 
 
 With a limit, `until (flag, 100) { count = count + 1; }` runs to its limit before the other part starts: `count` ends as 100 where 0.4 counted 1 (gate E runs this as `test/fixtures/compatibility-0-4/runs/s4-spinning-part.swaml`).
 
-Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. `swaml migrate` prints the same finding as a note for every such loop:
+Such a loop gets the warning SW2026 in 0.5, whatever its placement, since a deployment can change (SCH-D01): a `while`, `until` or `for` loop of a part whose condition reads an attribute that another part of the same parallel assigns, with no `wait`, `receive`, state, nested `parallel`, request or call of an operation that may suspend in it. An attribute the loop assigns itself does not count, nor does a write of an earlier part that comes before anything in that part that may wait (on a Task that part runs first). A read or a write through a call is not followed. `swaml migrate` prints the same finding as a note for every such loop:
 
 ```text
 m04/spin.swaml:84:9 note: this loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: swa.ml 0.5 runs the parts of an activation on a Swaml::Os Task one at a time until they wait or end (SCH-R04), where 0.4 let them take turns step by step, so on a Task part 2 cannot run before the loop ends and the loop never sees its write (SW2026). There is no automatic rewrite: restructure the parts, or let the loop wait a positive time on an extended Task.
+```
+
+A loop with an empty body, such as `while (not flag) { }`, is different: a round of a loop is no step (SCH-R01, as in 0.4), so it holds its flow whether or not it runs on a Task, and it did so in 0.4 too. It gets SW2026 with its own message, and the command prints no note for it, since nothing changed:
+
+```text
+This loop of part 1 reads flag, which part 2 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 2 cannot run before the loop ends, on a Swaml::Os Task or not, and the loop never sees its write. Restructure the parts (SCH-D01).
 ```
 
 There is no automatic rewrite. `wait 0ms` is not a duration (SW2013), and a basic Task, the default kind, may not wait at all (SW2009). Restructure the parts so that the loop does not wait for the other part, for example by letting the part that writes go first or by waiting in a state for the value; or make the Task extended and let the loop wait a positive time, which moves time. No example of release 0.4.0 has such a loop.
@@ -151,15 +157,15 @@ In 0.4 the test of an `if` written in a state's braces ran within the step of wh
 
 ### Order dependences
 
-Within one instant the language leaves open the order of steps that no happens-before relation orders, and the reference run takes one admissible order (SCH-R03). A run now lists the accesses at one instant to one attribute, queue or port attribute, with a write or a send, whose order it chose. `swaml test` prints their count after each verdict:
+Within one instant the language leaves open the order of steps that no happens-before relation orders, and the reference run takes one admissible order (SCH-R03). A run now lists the accesses at one instant to one attribute, queue or port attribute, with a write or a send, whose order it chose. `swaml test` prints how many it found after each verdict:
 
 ```text
 pass         CoolingFan::Runs at least the minimum time
-             1 order dependence(s), SCH-R03 (another admissible order of equal-time steps may give another result; not a verdict): fan.coolant.celsius
+             1 order dependence(s) found, SCH-R03 (another admissible order of equal-time steps may give another result; not a verdict, and not every kind of dependence is watched): fan.coolant.celsius
 ```
 
-The list is evidence, not a verdict: it never changes a result or the exit code, and an empty list is not proof that every order gives the same result. Where a result must not depend on the order, make it explicit with a message, a wait, a lock (one occurrence) or a state that waits for the value.
+The list is evidence, not a verdict: it never changes a result or the exit code, and an empty list is not proof that every order gives the same result. It covers the attributes of occurrences (also a case script's reads), the input of a port member, the input of an operation or case that takes several members (two sends to them: it takes the first delivered) and sample cells. It does not cover the parts of one activation on one Task, an order the Task keys fixed where a lock on another Core could have changed it, a holder's statements after a preemptor it made ready, or an instant past the analysis' work bound, which the run states as `orderDependencesLimit` and `swaml test` prints (chapter 6, SCH-R03). Where a result must not depend on the order, make it explicit with a message, a wait, a lock (one occurrence) or a state that waits for the value.
 
 ## Tools
 
-A tool that reads the projection no longer sees views: there is no view node, no `Swaml::Views` and no view selection in the model. The presentation export `@swaml/language/presentation` reads saved views from a side file (`readSavedViews`) and selects them (`selectView`, `viewProblems`); `@swaml/language/migrate` exports `migrateTo0_5`, `sideFileWithViews`, `preemptionNotes`, `spinningLoopNotes` and `schedulingNotesOf` for editors that migrate. A run result may carry `orderDependences` and `orderDependencesOmitted`, and its trace the observation `preempt` (chapter 6, SCH-T01, SCH-T02).
+A tool that reads the projection no longer sees views: there is no view node, no `Swaml::Views` and no view selection in the model. The presentation export `@swaml/language/presentation` reads saved views from a side file (`readSavedViews`) and selects them (`selectView`, `viewProblems`); `@swaml/language/migrate` exports `migrateTo0_5`, `sideFileWithViews`, `preemptionNotes`, `spinningLoopNotes` and `schedulingNotesOf` for editors that migrate. A run result may carry `orderDependences`, `orderDependencesOmitted` and `orderDependencesLimit`, and its trace the observation `preempt` (chapter 6, SCH-T01, SCH-T02). `schedulingNotesOf` takes a third argument that names a file as the host shows it, for a Task a note names in another file.

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { EmptyFileSystem, URI, type LangiumDocument } from 'langium';
+import { AstUtils, EmptyFileSystem, URI, type AstNode, type LangiumDocument } from 'langium';
 import { createServicesForGrammar } from 'langium/grammar';
 import { createSwamlServices } from '../language/swaml-module.js';
 import { identity } from '../language/semantic.js';
@@ -256,9 +256,10 @@ export async function validateMigrated(texts: Map<string, string>, sourceAt?: Ma
  * The scheduling notes of texts read as one workspace (src/migrate/preemption.ts, ADR 0031): per file, each Core where 0.5
  * can preempt and 0.4 could not, at the line of its first lower Task, and each loop of a parallel part that waits for a
  * sibling part without letting it run on a Task (SCH-D01), at the loop; in line order, mapped back into the file by
- * sourceAt as validateMigrated maps positions. A host prints them for every file, also one with nothing to rewrite.
+ * sourceAt as validateMigrated maps positions, also the lines named inside a note (a Task in another file is named with
+ * that file, as shown gives it). A host prints them for every file, also one with nothing to rewrite.
  */
-export async function schedulingNotesOf(texts: Map<string, string>, sourceAt?: Map<string, ((line: number, column: number) => { line: number; column: number }) | undefined>): Promise<Map<string, { line: number; column: number; message: string }[]>> {
+export async function schedulingNotesOf(texts: Map<string, string>, sourceAt?: Map<string, ((line: number, column: number) => { line: number; column: number }) | undefined>, shown: (file: string) => string = file => file): Promise<Map<string, { line: number; column: number; message: string }[]>> {
     const { shared, Swaml } = createSwamlServices(EmptyFileSystem);
     const files = [...texts.keys()];
     const documents: LangiumDocument[] = files.map((file, i) => Swaml.shared.workspace.LangiumDocumentFactory.fromString(texts.get(file)!, URI.parse(`file:///migrated/${i}/${encodeURIComponent(file)}`)));
@@ -267,7 +268,15 @@ export async function schedulingNotesOf(texts: Map<string, string>, sourceAt?: M
     await shared.workspace.DocumentBuilder.build(documents, { validation: false });
     const out = new Map<string, { line: number; column: number; message: string }[]>();
     const models = documents.map(d => d.parseResult.value as ast.Model);
-    for (const note of [...preemptionNotes(models), ...spinningLoopNotes(models)].sort((x, y) => x.line - y.line || x.column - y.column)) {
+    // A line a note names is mapped into its file like the note's own position; one in another file names that file.
+    const place = (node: AstNode, from: ast.Model): string | undefined => {
+        const start = node.$cstNode?.range.start, i = documents.findIndex(d => d.parseResult.value === AstUtils.getDocument(node).parseResult.value);
+        if (!start || i < 0)
+            return undefined;
+        const p = sourceAt?.get(files[i])?.(start.line + 1, start.character + 1) ?? { line: start.line + 1 };
+        return documents[i].parseResult.value === from ? `line ${p.line}` : `line ${p.line} of ${shown(files[i])}`;
+    };
+    for (const note of [...preemptionNotes(models, place), ...spinningLoopNotes(models)].sort((x, y) => x.line - y.line || x.column - y.column)) {
         const i = documents.findIndex(d => d.parseResult.value === note.model);
         if (i < 0)
             continue;

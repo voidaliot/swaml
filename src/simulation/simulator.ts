@@ -2,7 +2,8 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
-import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderPlaceKind } from './order.js';
+import { spinningLoops, type SpinningLoop } from '../language/scheduling.js';
+import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind, type OrderSegment } from './order.js';
 import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
@@ -95,6 +96,11 @@ export interface SimulationResult {
     orderDependences?: OrderDependence[];
     /** The order dependences found beyond the bound. */
     orderDependencesOmitted?: number;
+    /**
+     * Where the analysis of order dependences stopped at its work bound (src/simulation/order.ts WORK_PER_INSTANT): the
+     * first instant cut, the number of instants cut and whether it stopped for the rest of the run. The run itself goes on.
+     */
+    orderDependencesLimit?: OrderLimit;
 }
 type Reply = {
     value?: Value;
@@ -249,6 +255,11 @@ type Frame = {
     readiness?: Map<string, number>;
     /** SCH-R03: the readiness of the flow with which an activation took its Core last. */
     segmentReadiness?: Map<string, number>;
+    /** SCH-R03: the readiness of the activation's release, for the scan order of releases of one instant. */
+    releaseReadiness?: Map<string, number>;
+    /** SCH-R03: the clock of the activation's flows when it took its Core last, and its lock last. */
+    coreStart?: Map<string, number>;
+    lockStart?: Map<string, number>;
     /** SCH-R03: the release order of activations (parts take their owner's), for the scan order of WP8-R01. */
     seq?: number;
 };
@@ -640,7 +651,7 @@ class Interpreter {
     /** SCH-R03: the flow whose step runs now (drive), or the delivery whose sample-cell update runs now. */
     private current?: { flow: string; frame?: Frame };
     /** SCH-R03: the last segment that held each occurrence's lock at this instant, for the lock order of its activations. */
-    private lastLock = new Map<Component, { time: number; root: Frame; readiness?: Map<string, number>; clock: Map<string, number> }>();
+    private lastLock = new Map<Component, { time: number; segment: OrderSegment }>();
     /** SCH-R03: releases so far, the release order of activations. */
     private releases = 0;
     private time = 0;
@@ -712,8 +723,12 @@ class Interpreter {
             this.happens.access(place, kind, this.who(f), { activation: f.id, access, source: this.source(site ?? f.at) });
     }
     private log(kind: string, subject: string, details: Record<string, unknown> = {}): void { this.trace.push({ timeNs: this.time, ordinal: this.trace.length + 1, kind, subject, ...details }); }
-    private fuel = (): void => { if (++this.steps > this.options.maxSteps)
-        throw new ContractViolation('StepLimit', this.stepLimitMessage()); };
+    private fuel = (): void => { if (++this.steps > this.options.maxSteps) {
+        this.limitFlow = this.current?.frame;
+        throw new ContractViolation('StepLimit', this.stepLimitMessage());
+    } };
+    /** The flow whose step reached the step limit, for heldPart. */
+    private limitFlow?: Frame;
     /** The activations driven at the current instant, in the order they first ran: a StepLimit names them. */
     private stepping = { time: -1, frames: new Set<Frame>() };
     /** A run that loops without time passing ends at the step limit; the report says at which instant and who was stepping. */
@@ -723,27 +738,31 @@ class Interpreter {
         return `StepLimit: the run reached maxSteps = ${this.options.maxSteps} at ${this.time}ns; activations that ran at this instant: ${[...new Set(who)].join(', ') || 'none'}.${held ? ` ${held}` : ''}`;
     }
     /**
-     * SCH-R04 (0.5, approver ruling on the review's S4 finding): the part of a parallel on a Task that holds its Core in a
-     * loop, as one sentence naming the part and the loop, or undefined. A run that ends at the step limit names it, since
-     * no other part of that parallel runs until the loop ends (SCH-D01, SW2026).
+     * SCH-R04 (0.5, approver ruling on the review's S4 finding): when the flow that reached the step limit is a part of a
+     * parallel inside a loop that SCH-D01 flags (SW2026), one sentence naming the part and the loop, or undefined. On a Task
+     * the part held its Core, so no other part of that parallel ran until the loop ended; a loop with an empty body ends no
+     * step at all (SCH-R01), placed or not.
      */
     heldPart(): string | undefined {
-        const isLoop = (n: AstNode): n is a.While | a.Until | a.For | a.ForEach => a.isWhile(n) || a.isUntil(n) || a.isFor(n) || a.isForEach(n);
+        const f = this.limitFlow;
+        if (!f || f.done || !f.part || !f.at)
+            return undefined;
+        const root = this.rootOf(f), group = f.part.group, block = group.node.blocks[f.part.index];
+        const flagged = spinningLoops(group.node).filter(x => x.part === f.part!.index + 1);
+        // The innermost flagged loop around the statement the flow ran.
+        let held: SpinningLoop | undefined;
+        for (let n: AstNode | undefined = f.at; n && n !== block && !held; n = n.$container)
+            held = flagged.find(x => x.loop === n);
+        if (!held)
+            return undefined;
         const line = (n: AstNode) => (n.$cstNode?.range.start.line ?? 0) + 1;
-        for (const [root, f] of this.flowHolder) {
-            if (f.done || f.suspended || !f.part || !f.key || this.running.get(f.key.core) !== root || !f.at)
-                continue;
-            const block = f.part.group.node.blocks[f.part.index];
-            let loop: AstNode | undefined = f.at;
-            while (loop && !isLoop(loop))
-                loop = loop.$container;
-            // The innermost loop of the part that the part runs now.
-            if (!loop || !AstUtils.streamAst(block).some(n => n === loop))
-                continue;
-            const head = (loop.$cstNode?.text ?? '').replace(/\s+/gu, ' ').replace(/\s*\{.*$/u, '').trim();
-            return `Part ${f.part.index + 1} of the parallel at line ${line(f.part.group.node)} in ${this.label(root)} held the Core of Task ${f.key.task} in the loop ${head} at line ${line(loop)}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`;
-        }
-        return undefined;
+        const head = (held.loop.$cstNode?.text ?? '').replace(/\s+/gu, ' ').replace(/\s*\{.*$/u, '').trim();
+        const part = `Part ${f.part.index + 1} of the parallel at line ${line(group.node)} in ${this.label(root)}`;
+        if (held.empty)
+            return `${part} looped in ${head} at line ${line(held.loop)}, whose body is empty: a round of a loop is no step (SCH-R01), so no other part of that parallel ran while it looped (SW2026).`;
+        if (!f.key || this.running.get(f.key.core) !== root)
+            return undefined;
+        return `${part} held the Core of Task ${f.key.task} in the loop ${head} at line ${line(held.loop)}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`;
     }
     private at(time: number, phase: number, run: () => void, live: () => boolean = () => true, key?: RunKey): void { if (!Number.isSafeInteger(time))
         throw new ContractViolation('ClockRange'); this.events.push(key ? { time, phase, order: this.order++, run, live, key } : { time, phase, order: this.order++, run, live }); }
@@ -919,7 +938,7 @@ class Interpreter {
             else
                 throw e;
         }
-        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments, ...(this.happens.found.length ? { orderDependences: this.happens.found } : {}), ...(this.happens.omitted ? { orderDependencesOmitted: this.happens.omitted } : {}) };
+        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments, ...(this.happens.found.length ? { orderDependences: this.happens.found } : {}), ...(this.happens.omitted ? { orderDependencesOmitted: this.happens.omitted } : {}), ...(this.happens.limit ? { orderDependencesLimit: { ...this.happens.limit } } : {}) };
     }
     /** Applies the one deployment of a top-level occurrence, if it has one, to that occurrence's tree. */
     private place(root: a.ComponentUsage): void {
@@ -996,7 +1015,7 @@ class Interpreter {
         this.happens.join(f.id, message?.cause);
         if (predecessor)
             this.happens.joinFlow(f.id, predecessor.id);
-        f.readiness = this.happens.snapshot(f.id);
+        f.readiness = f.releaseReadiness = this.happens.snapshot(f.id);
         f.seq = ++this.releases;
         // The Task of an activation on a Swaml::Os Task, for Task lanes (WP8-M04); absent otherwise.
         // A served request keeps the trace cause call (0.4 writes its entry on receive, KWR-S01), as an emitted event keeps publish.
@@ -1066,7 +1085,7 @@ class Interpreter {
             // SCH-R03: the segment that leaves the Core, for those that take it later at this instant.
             this.happens.instant(this.time);
             const clock = this.happens.snapshotAll(this.tree(root).map(x => x.id).concat(root.id));
-            this.happens.leaveCore(f.key.core, { readiness: root.segmentReadiness, clock, owner: root, before: other => this.scanBefore(root, other as Frame) });
+            this.happens.leaveCore(f.key.core, { activation: root.id, readiness: root.segmentReadiness, start: root.coreStart ?? new Map(), clock, owner: root, before: other => this.scanFirst(root, other as Frame), keeps: other => !(other as Frame).key || !this.preempts((other as Frame).key!, root) });
             const stack = this.preempted.get(f.key.core);
             while (stack?.length) {
                 const back = stack.pop()!;
@@ -1075,7 +1094,7 @@ class Interpreter {
                     // A preemptor that the holder's own segment made ready ran between two fixed statements of it: the
                     // holder goes on after it (SCH-R02, SCH-R03).
                     const flows = this.tree(back).map(x => x.id);
-                    if (flows.some(id => (root.segmentReadiness?.get(id) ?? 0) > 0))
+                    if (flows.some(id => (root.segmentReadiness?.get(id) ?? 0) > (back.coreStart?.get(id) ?? 0)))
                         for (const id of flows)
                             this.happens.joinClock(id, clock);
                     break;
@@ -1087,10 +1106,19 @@ class Interpreter {
      * SCH-R02 (0.5, ADR 0031): b may run between two statements of the holder of its Core when b's Task has a higher priority
      * and the holder's Task is preemptive, or b's Task is an ISR. preemptive belongs to the Task that is preempted (OSEK).
      */
-    /** SCH-R03: whether x comes before y in the dispatch scan (WP8-R01): by key on a Task, then by release. */
-    private scanBefore(x: Frame, y: Frame): boolean {
-        const byKey = x.key && y.key ? compareKeys(x.key, y.key) : 0;
-        return byKey < 0 || byKey === 0 && (x.seq ?? 0) < (y.seq ?? 0);
+    /**
+     * SCH-R03: whether the dispatch scan of WP8-R01 puts x before y in every admissible order: its key comes strictly first
+     * (priority, Task before unplaced, in-task position), or the keys are equal and x was released first by a rule, at an
+     * earlier instant or after fewer steps of this one (its release happens before y's). Two releases of one instant that
+     * nothing orders, such as two releases by time, are in the reference run's order only: they order nothing here.
+     */
+    private scanFirst(x: Frame, y: Frame): boolean {
+        const byKey = compareKeys(x.key, y.key);
+        if (byKey)
+            return byKey < 0;
+        if (x.released !== y.released)
+            return x.released < y.released;
+        return this.happens.readyBefore(x.releaseReadiness, y.releaseReadiness) && !this.happens.readyBefore(y.releaseReadiness, x.releaseReadiness);
     }
     private preempts(b: RunKey, holder: Frame): boolean {
         const k = holder.key!;
@@ -1127,8 +1155,10 @@ class Interpreter {
                 // come first in the scan.
                 if (!holder) {
                     this.happens.instant(this.time);
-                    this.happens.takeCore(f.key.core, f.id, this.tree(root).map(x => x.id), root);
+                    const flows = this.tree(root).map(x => x.id);
+                    this.happens.takeCore(f.key.core, f.id, flows, root);
                     root.segmentReadiness = f.readiness;
+                    root.coreStart = this.happens.snapshotAll(flows);
                 }
                 this.running.set(f.key.core, root);
                 if (f.part || root.groups?.length)
@@ -1143,12 +1173,14 @@ class Interpreter {
                 this.log('dispatch', this.label(f), { activation: f.id, source: f.script ? undefined : this.source(f.entry), concurrent: f.entry.concurrent });
             }
             if (!f.entry.concurrent) {
-                // SCH-R03: activations of one occurrence released in causal order take its lock in that order, so the
-                // segment that held it last at this instant happens before this one when its release came first.
-                const last = this.lastLock.get(f.c);
-                if (f.c.lock !== root && last && last.time === this.time && last.root !== root && OrderTracker.readyBefore(last.readiness, this.happens.snapshot(f.id)) && this.scanBefore(last.root, root)) {
+                // SCH-R03: the segment that held the lock last at this instant happens before this one when this one
+                // became ready after a step of it, or when its key comes strictly first and it was ready no later.
+                if (f.c.lock !== root) {
+                    const last = this.lastLock.get(f.c), flows = this.tree(root).map(x => x.id);
                     this.happens.instant(this.time);
-                    this.happens.joinClock(root.id, last.clock);
+                    if (last && last.time === this.time)
+                        this.happens.takeLock(last.segment, f.id, flows, root);
+                    root.lockStart = this.happens.snapshotAll(flows);
                 }
                 f.c.lock = root;
             }
@@ -1169,7 +1201,7 @@ class Interpreter {
     private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.groups?.length || this.idle(root))) {
         f.c.lock = undefined;
         this.happens.instant(this.time);
-        this.lastLock.set(f.c, { time: this.time, root, readiness: root.segmentReadiness ?? root.readiness, clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)) });
+        this.lastLock.set(f.c, { time: this.time, segment: { activation: root.id, readiness: root.segmentReadiness ?? root.readiness, start: root.lockStart ?? new Map(), clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)), owner: root, before: other => this.scanFirst(root, other as Frame), keeps: () => true } });
         this.log('unlock', f.c.path, { activation: root.id });
     } }
     /** The frame of the activation that a part of a parallel belongs to: the outermost owner (PAR-R03). */
@@ -1450,6 +1482,8 @@ class Interpreter {
                     if (!target)
                         throw new RuntimeFault('Type', `${read.path} does not run in this package`);
                     yield* this.borrow(f, target);
+                    // SCH-R03: a case script's read of a live attribute pairs with the writes of that instant.
+                    this.accessed(f, `${read.path}.${read.attribute.name}`, 'attribute', 'read', e);
                     value = target.store.get(read.attribute.name)!.value;
                     steps = read.steps;
                 }
@@ -1719,6 +1753,28 @@ class Interpreter {
             this.ownedMembers.set(op, o);
         }
         return o;
+    }
+    /**
+     * SCH-R03: the place of a send's input. A member that a state's event line or a receive statement takes is part of the
+     * input of the operation (or case script) that takes it, which takes the first-delivered message among its members:
+     * two sends to two of them are open as two sends to one member are. Any other member's input is its own place.
+     */
+    private takers = new Map<Structure, Map<string, string | undefined>>();
+    private scriptReceives?: Set<string>;
+    private inputPlace(target: string, member: string): string {
+        const destination = this.ports.get(target);
+        if (!destination)
+            return `${target}.${member}`;
+        const { c, p } = destination, endpointName = `${p.name}.${member}`;
+        const received = (n: AstNode | undefined): Set<string> => new Set(n ? nodes(n).flatMap(x => a.isReceiveBranch(x) ? [x.endpoint] : []) : []);
+        this.scriptReceives ??= received(this.script);
+        if (this.script && this.scriptReceives.has(`${c.path}.${endpointName}`))
+            return `${identity(this.script)} input`;
+        const known = this.takers.get(c.structure) ?? this.takers.set(c.structure, new Map()).get(c.structure)!;
+        if (!known.has(endpointName))
+            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => this.owned(op).has(endpointName) || received(body(op)).has(endpointName))?.name);
+        const taker = known.get(endpointName);
+        return taker === undefined ? `${target}.${member}` : `${c.path}.${taker} input`;
     }
     /** The operation with states of c that owns endpointName, if any. */
     private flowOwners = new Map<Structure, Map<string, Executable | undefined>>();
@@ -2763,9 +2819,10 @@ class Interpreter {
             const m = i ? { ...message, id: this.id('m'), args: copy(message.args) } : message;
             if (queued)
                 queue.push(m);
-            // SCH-R03: two sends to one member of one port occurrence at one instant are taken in the order they came.
+            // SCH-R03: two sends to one member of one port occurrence at one instant are taken in the order they came, and so
+            // are two sends to two members that one waiting operation or case takes (inputPlace).
             if (queued && !i && m.kind !== 'reply' && this.current?.frame)
-                this.happens.access(`${m.target}.${m.member}`, 'queue', this.who(this.current.frame), { activation: this.current.frame.id, access: 'send', source: m.origin });
+                this.happens.access(this.inputPlace(m.target, m.member), 'queue', this.who(this.current.frame), { activation: this.current.frame.id, access: 'send', source: m.origin });
             const latency = this.options.latencyNs + (fault?.delayNs ?? 0);
             if (policy.maxLatency !== undefined && latency > policy.maxLatency)
                 throw new ContractViolation('MaxLatency');
