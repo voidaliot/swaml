@@ -1,6 +1,6 @@
 # 2. Ports and communication
 
-Normative chapter of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md).
 
 ## 2.1 Directed port members
 

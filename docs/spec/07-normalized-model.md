@@ -1,6 +1,6 @@
 # 7. Normalized model contract
 
-Normative information-preservation contract of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
+Normative information-preservation contract of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
 
 ## 7.1 Identity and provenance
 
@@ -35,7 +35,7 @@ Each normalized node/constraint retains source declaration URI/range and any inh
 | State (3.0, states in the flow) | A state statement of an operation's flow: name, documentation, `on entry`/`on exit` blocks, event lines (receive member with bindings, or timer with a literal or computed delay) with their blocks, statements standing in the state, inner states; leaves `exit;` and `to S;` are statements with a statement identity. A migrated 2.2 machine relates its new statement identities to its 2.2 identities through the migration's identity map |
 | Parallel (3.1) | A parallel statement with its parts in block order; each part is a block whose statements have the identity of the parallel followed by `blocks`, the part index and the statement index (`Pkg::C.run/1/blocks/0/2`), so a part's states and leaves are identified like every statement; whether it stands in the flow or in a state's braces (the state's parts) |
 | Deployment | Software/platform roots, Node paths, family/index placements, effective specificity |
-| Requirement/case/view | Immutable attributes/docs, package intent links (associate, satisfy, verify), case kind, subject occurrence and ordered script statements with resolved actor ports, expectations with their resolved sender port, member, receiver ports and `from` operation (0.5, EXP-M01), exact normal primary-subject call targets, explicitly associated test access roots and exact inspection/helper targets, ordered selection union; association pairs from list statements with their list positions |
+| Requirement/case | Immutable attributes/docs, package intent links (associate, satisfy, verify), case kind, subject occurrence and ordered script statements with resolved actor ports, expectations with their resolved sender port, member, receiver ports and `from` operation (0.5, EXP-M01), exact normal primary-subject call targets, explicitly associated test access roots and exact inspection/helper targets; association pairs from list statements with their list positions |
 
 Expansion creates every literal multiplicity occurrence independently and keeps the definition reference. Inheritance produces an ordered effective set; replacement points to its inherited declaration. Late-bound local calls use that occurrence's effective operation name with the preserved signature. An operation usage retains the definition signature and either inherited or replacement body; no partial merge is inferred.
 

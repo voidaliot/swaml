@@ -195,6 +195,45 @@ test('SCH-R02 (review H4): swaml migrate notes each Core where 0.5 can preempt, 
     }
 });
 
+test('SCH-R02 (review H4): the Tasks of a Core are gathered over every deployment given, and a line a note names is a line of the file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-preempt-'));
+    try {
+        // Two deployments on one platform: x on low, z on high. Each alone has one Task on the Core.
+        const two = model(`
+  component def X { attribute n: int = 0; operation c() { n = n + 1; } schedule { on every 10ms c(); } }
+  component A { component x: X; }
+  component B { component z: X; }`, '', `${task('low', { priority: 1, periodNs: '10ms' })} ${task('high', { priority: 9, periodNs: '10ms' })}`)
+            .replace(/\n\}$/u, '\n  deployment D1 of A on hw { deploy x on low; }\n  deployment D2 of B on hw { deploy z on high; }\n}');
+        // A 0.4 file whose views migrate removes above the Tasks: positions and the line inside the note are the file's.
+        const views = probe().replace('  import Swaml::Os;\n', '  import Swaml::Os;\n  import Swaml::Views;\n  view overview: General of Demo;\n');
+        for (const [name, text] of [['two.swaml', two], ['views.swaml', views]]) {
+            writeFileSync(join(dir, name), text);
+            const r = spawnSync(process.execPath, [main, 'migrate', name], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+            assert.equal(r.status, 0, r.stdout + r.stderr);
+            const notes = r.stdout.split('\n').filter(l => l.includes(' note: '));
+            const low = text.split('\n').findIndex(l => l.includes('component low: Task')) + 1;
+            assert.deepEqual(notes.map(l => l.replace(/ note: .*$/u, '')), [`${name}:${low}:${text.split('\n')[low - 1].indexOf('component low') + 1}`], r.stdout);
+            assert.ok(notes[0].includes(`hw.low (priority 1, line ${low}) by hw.high (priority 9)`), notes[0]);
+        }
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+test('SCH-R02 (review H4): two platforms at one position of two files get a note each', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'swaml-preempt-'));
+    try {
+        writeFileSync(join(dir, 'a.swaml'), probe());
+        writeFileSync(join(dir, 'b.swaml'), probe().replace('package Test {', 'package Tset {'));
+        const r = spawnSync(process.execPath, [main, 'migrate', 'a.swaml', 'b.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.deepEqual(r.stdout.split('\n').filter(l => l.includes(' note: ')).map(l => l.split(':')[0]), ['a.swaml', 'b.swaml']);
+    }
+    finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
 // Review S4 finding (approver ruling): example 60 with a Spin part whose first part loops until its sibling sets a flag.
 // 0.4 let the parts take turns step by step, so every case passed. On a Task (SCH-R04) the loop holds the Core and the
 // sibling never runs: every case of the model ends at the step limit, and the message names the part and the loop.
@@ -276,6 +315,59 @@ test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling 
     assert.deepEqual(await warned('{ while (not flag) { pause(); } } { flag = true; }', 'operation pause() { wait 1ms; }'), []);
     assert.deepEqual(await warned('{ while (not flag) { n = n + 1; } } { stop = true; }'), []);
     assert.deepEqual(await warned('{ var flag: bool = false; while (not flag) { flag = n > 3; n = n + 1; } } { flag = true; }'), []);
+    // Review: a loop that assigns what it reads moves on by its own write; an earlier part that writes before anything that
+    // may wait runs first on a Task, so its write comes before the loop. A write after a wait, or inside an if, may not.
+    assert.deepEqual(await warned('{ while (not flag) { flag = n > 3; n = n + 1; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ flag = true; } { while (not flag) { n = n + 1; } }'), []);
+    assert.deepEqual(await warned('{ wait 1ms; flag = true; } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ if (n == 0) { flag = true; } } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ flag = true; } { while (not flag) { n = n + 1; } } { flag = false; }'), ['This loop of part 2 reads flag, which part 3 of the parallel writes']);
+    // Second review: only the writes before the first thing that may wait are discounted, a later write of that part counts;
+    // a wait of a written duration before the loop lets every part run first; a loop's own write counts only when it does
+    // not depend on what a sibling writes (its value or an if around it).
+    assert.deepEqual(await warned('{ flag = false; wait 1ms; flag = true; } { while (not flag) { n = n + 1; } }'), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ wait 1ms; while (not flag) { n = n + 1; } } { flag = true; }'), []);
+    assert.deepEqual(await warned('{ while (not flag) { flag = stop; } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    assert.deepEqual(await warned('{ while (not flag) { if (stop) { flag = true; } } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    // Review: a loop with an empty body ends no step (SCH-R01), so it holds its flow whether or not it runs on a Task.
+    assert.deepEqual(await warned('{ while (not flag) { } } { flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 2 cannot run before the loop ends, on a Swaml::Os Task or not, and the loop never sees its write. Restructure the parts (SCH-D01).']);
+    // Unplaced, an earlier part takes one step before such a loop starts: only its first statement surely ran.
+    assert.deepEqual((await warned('{ n = 1; flag = true; } { while (not flag) { } }')).map(m => m.replace(/, and its body is empty.*$/u, '')), ['This loop of part 2 reads flag, which part 1 of the parallel writes']);
+    assert.deepEqual(await warned('{ flag = true; } { while (not flag) { } }'), []);
+});
+test('SCH-R04 (review): the step-limit message names the loop only when the flow that reached the limit is a part in a loop SW2026 flags; an empty body holds the flow unplaced too', async () => {
+    const spin = (loop: string, deploys?: string) => model(`
+  component def Spin { attribute flag: bool = false; attribute n: int = 0; attribute seen: bool = false;
+    operation go() {
+      parallel {
+        ${loop}
+        seen = true;
+      } {
+        flag = true;
+      }
+    }
+    schedule { on start go(); } }`, 'component spin: Spin;', task('t', { priority: 1 }), deploys);
+    const limit = async (text: string) => {
+        const r = await run(text);
+        assert.equal(r.status, 'limit');
+        return String(trace(r).find(o => o.kind === 'violation')?.message ?? '');
+    };
+    const empty = spin('while (not flag) { }'), loopLine = empty.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
+    assert.ok((await limit(empty)).endsWith(` Part 1 of the parallel at line ${loopLine - 1} in Demo.spin.go looped in while (not flag) at line ${loopLine}, whose body is empty: a round of a loop is no step (SCH-R01), so no other part of that parallel ran while it looped (SW2026).`));
+    // A loop SW2026 does not flag (its condition reads nothing a sibling writes) is not named, on a Task either.
+    for (const text of [spin('while (true) { n = n + 1; }'), spin('while (true) { n = n + 1; }', 'deploy spin on t;')])
+        assert.doesNotMatch(await limit(text), /Part \d of the parallel/u);
+    assert.match(await limit(spin('while (not flag) { n = n + 1; }', 'deploy spin on t;')), / Part 1 of the parallel at line \d+ in Demo\.spin\.go held the Core of Task hw\.t in the loop while \(not flag\) at line \d+: /u);
+    // Second review: also when the step that reaches the limit is in an operation the loop calls, whatever the step count.
+    const called = model(`
+  component def Spin { attribute flag: bool = false; attribute n: int = 0; attribute m: int = 0;
+    operation bump() { n = n + 1; m = m + 1; m = m + 1; }
+    operation go() { parallel { while (not flag) { bump(); } } { flag = true; } }
+    schedule { on start go(); } }`, 'component spin: Spin;', task('t', { priority: 1 }), 'deploy spin on t;');
+    for (const maxSteps of [20000, 20001, 20002, 20003]) {
+        const r = simulate([(await valid(called)).model], 'Test::Demo', { untilNs: 15000000, maxSteps });
+        assert.match(String(trace(r).find(o => o.kind === 'violation')?.message), / Part 1 of the parallel at line \d+ in Demo\.spin\.go held the Core of Task hw\.t in the loop while \(not flag\) at line \d+: /u, String(maxSteps));
+    }
 });
 
 test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file with nothing to rewrite', async () => {
@@ -287,6 +379,11 @@ test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file wi
         assert.equal(r.status, 0, r.stdout + r.stderr);
         assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.5/mu);
         const loopLine = text.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
+        // A loop with an empty body held its flow in 0.4 too: SW2026 warns, migrate notes nothing.
+        writeFileSync(join(dir, 'empty.swaml'), text.replace(/while \(not flag\) \{[^}]*\}/u, 'while (not flag) { }'));
+        const e = spawnSync(process.execPath, [main, 'migrate', 'empty.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
+        assert.equal(e.status, 0, e.stdout + e.stderr);
+        assert.doesNotMatch(e.stdout, /this loop of part/u);
         assert.ok(r.stdout.includes(`spin.swaml:${loopLine}:9 note: this loop of part 1 reads flag, which part 2 of the parallel writes, and nothing in it waits: swa.ml 0.5 runs the parts of an activation on a Swaml::Os Task one at a time until they wait or end (SCH-R04), where 0.4 let them take turns step by step, so on a Task part 2 cannot run before the loop ends and the loop never sees its write (SW2026). There is no automatic rewrite: restructure the parts, or let the loop wait a positive time on an extended Task.`), r.stdout);
     }
     finally {

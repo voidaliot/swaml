@@ -7,9 +7,9 @@
  * keeps the 0.4 order (the preemption by an isr cannot be turned off). It also notes every loop of a parallel part that
  * waits for a sibling part without letting it run on a Task (SCH-D01, spinningLoopNotes). Portable: no host I/O.
  */
-import { AstUtils } from 'langium';
+import { AstUtils, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
-import { coreText, deploymentPlan, pathText, type OsTask } from '../language/placement.js';
+import { coreText, deploymentPlan, pathText, type DeploymentPlan, type OsTask } from '../language/placement.js';
 import { spinningLoopNote, spinningLoopsOf } from '../language/scheduling.js';
 
 export interface PreemptionNote {
@@ -31,10 +31,20 @@ export interface SpinningLoopNote {
 /** The keeping line: a lower Task with it runs to its wait or end before a higher Task that is not an isr starts. */
 export const KEEP_0_4_ORDER = 'redefines const attribute preemptive: bool = false;';
 
-const taskText = (t: OsTask, line?: number) => `${pathText(t.path)} (${t.kind === 'isr' ? 'isr, ' : ''}priority ${t.priority ?? 0n}${line ? `, line ${line}` : ''})`;
-/** One note per Core of every deployment of the models whose used Tasks let 0.5 preempt where 0.4 could not. */
-export function preemptionNotes(models: readonly a.Model[]): PreemptionNote[] {
-    const out: PreemptionNote[] = [], seen = new Set<string>();
+/**
+ * How a note names where a node stands, seen from the model the note is printed for: by default its line in the text given.
+ * A host that maps migrated positions back into the files passes its own (src/migrate/tools.ts schedulingNotesOf).
+ */
+export type NotePlace = (node: AstNode, from: a.Model) => string | undefined;
+const linePlace: NotePlace = node => node.$cstNode ? `line ${node.$cstNode.range.start.line + 1}` : undefined;
+const taskText = (t: OsTask, at?: string) => `${pathText(t.path)} (${t.kind === 'isr' ? 'isr, ' : ''}priority ${t.priority ?? 0n}${at ? `, ${at}` : ''})`;
+/**
+ * One note per Core where the used Tasks let 0.5 preempt where 0.4 could not. The Tasks of a Core are gathered over every
+ * deployment of the models given (review H4: two deployments can place work on one platform's Core), per platform
+ * occurrence and Core.
+ */
+export function preemptionNotes(models: readonly a.Model[], place: NotePlace = linePlace): PreemptionNote[] {
+    const platforms = new Map<a.ComponentUsage, Map<string, { plan: DeploymentPlan; tasks: OsTask[] }>>();
     for (const model of models)
         for (const d of model.packages.flatMap(p => p.elements.filter(a.isDeployment))) {
             let plan;
@@ -46,31 +56,30 @@ export function preemptionNotes(models: readonly a.Model[]): PreemptionNote[] {
             }
             if (!plan?.taskRules)
                 continue;
-            // The Tasks that run something, per Core.
-            const used = new Map<string, OsTask[]>();
+            // The Tasks that run something, per Core of this platform occurrence.
+            const cores = platforms.get(plan.platform) ?? platforms.set(plan.platform, new Map()).get(plan.platform)!;
             for (const e of plan.entries)
-                if (e.task && e.core && !(used.get(e.core) ?? []).includes(e.task))
-                    used.set(e.core, [...used.get(e.core) ?? [], e.task]);
-            for (const [core, tasks] of used) {
-                const key = `${plan.platform.$cstNode?.offset}|${core}`;
-                if (seen.has(key))
-                    continue;
-                const pairs = tasks.map(low => ({ low, by: tasks.filter(high => (high.priority ?? 0n) > (low.priority ?? 0n) && (low.preemptive !== false || high.kind === 'isr')) }))
-                    .filter(x => x.by.length).sort((x, y) => x.low.rank - y.low.rank);
-                if (!pairs.length)
-                    continue;
-                seen.add(key);
-                const first = pairs[0].low.occurrence.structure, node = first.$cstNode, at = node?.range.start;
-                const lines = pairs.map(({ low, by }) => {
-                    const decl = low.occurrence.structure.$cstNode?.range.start;
-                    return `${taskText(low, decl && decl.line + 1)} by ${by.map(t => taskText(t)).join(', ')}`;
-                });
-                const isr = pairs.some(x => x.by.some(t => t.kind === 'isr'));
-                out.push({
-                    model: AstUtils.getDocument(first).parseResult.value as a.Model, line: (at?.line ?? 0) + 1, column: (at?.character ?? 0) + 1, core,
-                    message: `on ${coreText(plan, core)}, swa.ml 0.5 lets a higher Task run between two statements of a lower one (SCH-R02), where 0.4 ran each activation to its wait or end first: ${lines.join('; ')}. To keep the 0.4 order, write ${KEEP_0_4_ORDER} in the lower Task${isr ? '; the preemption by an isr cannot be turned off' : ''}.`,
-                });
-            }
+                if (e.task && e.core) {
+                    const at = cores.get(e.core) ?? cores.set(e.core, { plan, tasks: [] }).get(e.core)!;
+                    if (!at.tasks.some(t => t.path === e.task!.path))
+                        at.tasks.push(e.task);
+                }
+        }
+    const out: PreemptionNote[] = [];
+    for (const cores of platforms.values())
+        for (const [core, { plan, tasks }] of cores) {
+            const pairs = tasks.map(low => ({ low, by: tasks.filter(high => (high.priority ?? 0n) > (low.priority ?? 0n) && (low.preemptive !== false || high.kind === 'isr')).sort((x, y) => x.rank - y.rank) }))
+                .filter(x => x.by.length).sort((x, y) => x.low.rank - y.low.rank);
+            if (!pairs.length)
+                continue;
+            const first = pairs[0].low.occurrence.structure, at = first.$cstNode?.range.start;
+            const model = AstUtils.getDocument(first).parseResult.value as a.Model;
+            const lines = pairs.map(({ low, by }) => `${taskText(low, place(low.occurrence.structure, model))} by ${by.map(t => taskText(t)).join(', ')}`);
+            const isr = pairs.some(x => x.by.some(t => t.kind === 'isr'));
+            out.push({
+                model, line: (at?.line ?? 0) + 1, column: (at?.character ?? 0) + 1, core,
+                message: `on ${coreText(plan, core)}, swa.ml 0.5 lets a higher Task run between two statements of a lower one (SCH-R02), where 0.4 ran each activation to its wait or end first: ${lines.join('; ')}. To keep the 0.4 order, write ${KEEP_0_4_ORDER} in the lower Task${isr ? '; the preemption by an isr cannot be turned off' : ''}.`,
+            });
         }
     return out;
 }
@@ -81,7 +90,8 @@ export function preemptionNotes(models: readonly a.Model[]): PreemptionNote[] {
  * is no automatic rewrite; migrate notes every such loop, whatever the placement, also in a file with nothing to rewrite.
  */
 export function spinningLoopNotes(models: readonly a.Model[]): SpinningLoopNote[] {
-    return models.flatMap(model => spinningLoopsOf(model).map(x => {
+    // A loop with an empty body held its flow in 0.4 as well (a round of a loop is no step): SW2026 warns, nothing changed.
+    return models.flatMap(model => spinningLoopsOf(model).filter(x => !x.empty).map(x => {
         const at = x.loop.$cstNode?.range.start;
         return { model, line: (at?.line ?? 0) + 1, column: (at?.character ?? 0) + 1, message: spinningLoopNote(x) };
     }));

@@ -105,11 +105,14 @@ export async function testCommand(args: string[]): Promise<number> {
             const where = r.source ? ` at ${r.source}` : '';
             console.log(`${r.result.padEnd(12)} ${r.case}${r.result === 'fail' || r.result === 'inconclusive' ? `${where}: ${r.message}` : ''}`);
             // SCH-R03: after the verdict, never instead of it, the places whose equal-time order the reference run chose.
-            const orders = r.run?.orderDependences;
+            // The wording never suggests that the list is complete: some kinds of dependence are not watched (chapter 6).
+            const orders = r.run?.orderDependences, limit = r.run?.orderDependencesLimit;
             if (orders?.length) {
                 const places = [...new Set(orders.map(d => d.place))], total = orders.length + (r.run!.orderDependencesOmitted ?? 0);
-                console.log(`${''.padEnd(12)} ${total} order dependence(s), SCH-R03 (another admissible order of equal-time steps may give another result; not a verdict): ${places.slice(0, 3).join(', ')}${places.length > 3 ? ', ...' : ''}`);
+                console.log(`${''.padEnd(12)} ${total} order dependence(s) found, SCH-R03 (another admissible order of equal-time steps may give another result; not a verdict, and not every kind of dependence is watched): ${places.slice(0, 3).join(', ')}${places.length > 3 ? ', ...' : ''}`);
             }
+            if (limit)
+                console.log(`${''.padEnd(12)} order dependences not analysed past their work bound in ${limit.instants} instant(s) from ${limit.timeNs} ns${limit.run ? ', and in every instant after the last of them' : ''} (SCH-R03)`);
         }
     }
     if ((f.values.has('--package') || f.values.has('--case')) && !count)
