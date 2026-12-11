@@ -180,7 +180,9 @@ export class OrderTracker {
         // Latest first: a segment the flow comes after carries what the segments it came after carried, so the flow knows
         // their last step already and they add nothing. What the flow comes after grows with each segment it comes after,
         // so a pass that added one is followed by another, until none is added.
-        const segments = this.held.get(resource) ?? [], clock = this.clock(flow), open = new Set(segments);
+        const segments = this.held.get(resource);
+        if (!segments?.length) return;
+        const clock = this.clock(flow), open = new Set(segments);
         for (let added = true; added && open.size && !this.off;) {
             added = false;
             for (let k = segments.length - 1; k >= 0 && !this.off; k--) {
@@ -254,11 +256,16 @@ export class OrderTracker {
         if (this.off)
             return;
         const list = this.places.get(place) ?? [];
-        this.places.set(place, list);
+        if (!list.length) this.places.set(place, list);
         const clock = this.clock(who.flow), n = clock.get(who.flow) ?? 0;
         this.spend(list.length);
+        let same: Access | undefined;
         for (const b of list) {
-            if (b.flow === who.flow || b.info.access === 'read' && info.access === 'read')
+            if (b.flow === who.flow) {
+                if (b.info.access === info.access && b.info.source === info.source) same = b;
+                continue;
+            }
+            if (b.info.access === 'read' && info.access === 'read')
                 continue;
             // Two parts of one activation on a Task run one at a time in a fixed order (SCH-R04).
             if (who.core && b.core === who.core && b.root === who.root)
@@ -268,7 +275,6 @@ export class OrderTracker {
                 continue;
             this.report(place, kind, b.info, info);
         }
-        const same = list.find(x => x.flow === who.flow && x.info.access === info.access && x.info.source === info.source);
         if (same)
             same.n = n;
         else

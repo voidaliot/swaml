@@ -132,7 +132,7 @@ type Sent = {
     kind: Message['kind'];
     args: Value[];
     /** The operations that were running in the sending activation: its own and those it was calling. */
-    senders: string[];
+    senders: Executable[];
 };
 /**
  * 0.5 (EXP-R02, approver ruling X4): the expectations met by messages of one instant, in the order they were met, each
@@ -411,7 +411,7 @@ type Message = {
     kind: 'event' | 'attribute' | 'request' | 'reply';
     response?: Reply;
     /** 0.5: the operations running in the sending activation, for expect ... from (EXP-R01). */
-    senders?: string[];
+    senders?: Executable[];
 
     /** The delivery ordinal: messages delivered earlier have smaller ones (SIF-R03 delivery order). */
     delivered?: number;
@@ -803,7 +803,13 @@ class Interpreter {
             yield { kind: 'step' };
         return voidValue();
     }
-    private source(n?: AstNode): string | undefined { return n && statementIdentity(n); }
+    // The AST is immutable during one interpreter run. Many periodic instances share one statement.
+    private readonly sourceIds = new WeakMap<AstNode, string | undefined>();
+    private source(n?: AstNode): string | undefined {
+        if (!n) return undefined;
+        if (!this.sourceIds.has(n)) this.sourceIds.set(n, statementIdentity(n));
+        return this.sourceIds.get(n);
+    }
     /** SCH-R03: who a frame's access is by: its flow, its activation and its Core on a Task. */
     private who(f: Frame): OrderFlow { return { flow: f.id, root: this.rootOf(f).id, core: f.key?.core }; }
     /** SCH-R03: records an access of the frame whose step runs now; accesses outside a step (initialization) are not watched. */
@@ -2923,8 +2929,8 @@ class Interpreter {
         }
     }
     /** 0.5: the operations running in f when it sends, kept on the message only for a script with expectations (EXP-R01). */
-    private sendersOf(f: Frame): { senders?: string[] } {
-        return this.expects ? { senders: [...new Set([f.op, ...f.stack ?? []].filter(x => !!x).map(x => x.name))] } : {};
+    private sendersOf(f: Frame): { senders?: Executable[] } {
+        return this.expects ? { senders: [...new Set([f.op, ...f.stack ?? []].filter(x => !!x))] } : {};
     }
     /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it now can be (EXP-R01 to EXP-R03). */
     private sentOffer(m: Message): void {
@@ -3091,7 +3097,7 @@ class Interpreter {
      * sending statement. Messages with one key match the same expectations, so which of them is named does not matter.
      */
     private static messageKey(x: Sent): string {
-        return [x.source, x.member, x.target, JSON.stringify(x.args.map(plain)), x.senders.join(','), x.origin ?? ''].join('\u0000');
+        return [x.source, x.member, x.target, JSON.stringify(x.args.map(plain)), JSON.stringify(x.senders.map(identity)), x.origin ?? ''].join('\u0000');
     }
     /**
      * When an instant's group is complete, its observations name the canonical assignment (EXP-T01, approver ruling X4):
@@ -3152,7 +3158,7 @@ class Interpreter {
     private assignedInGroup(x: Sent): boolean { return this.group?.time === x.time && this.group.owner.has(x.id); }
     /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
     private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
-        return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
+        return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation));
     }
     private sameMessage(e: Expectation, x: Sent): boolean {
         return x.source === e.sender.portPath && x.member === e.sender.member.name && x.kind === e.kind && e.targets.includes(x.target);
@@ -3166,7 +3172,7 @@ class Interpreter {
         if (!values.length)
             return true;
         const args = this.expectedArgs(e, x);
-        return values.every((v, i) => !!args[i] && JSON.stringify(plain(v)) === JSON.stringify(plain(widen(args[i], e.valueTypes[i]))));
+        return values.every((v, i) => !!args[i] && binary('==', v, widen(args[i], e.valueTypes[i])).data === true);
     }
     /**
      * The message sent instead that a missed expectation names, the latest of the first kind found: in the window with the
@@ -3177,7 +3183,7 @@ class Interpreter {
         // The instant has ended, so the assignment it names is the canonical one (EXP-T01).
         this.finishGroup();
         const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.time >= from && !this.assignedInGroup(x);
-        const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation.name));
+        const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation));
         // Of several, the one of the latest instant, and of that instant the first in key order, never the last offered.
         const latest = (xs: Sent[]) => xs.length ? xs.filter(x => x.time === xs.at(-1)!.time).reduce((p, q) => Interpreter.messageKey(q) < Interpreter.messageKey(p) ? q : p) : undefined;
         return latest(same.filter(x => inWindow(x) && this.sameValues(e, values, x))) ?? latest(same.filter(x => !inWindow(x) && full(x))) ?? latest(same.filter(inWindow)) ?? latest(same);
@@ -3186,7 +3192,7 @@ class Interpreter {
         const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
         const handler = this.handlerTimes.at(-1) ?? 0;
         const early = handler >= this.actionTime && handler >= this.matchTime && handler > 0 ? 'in an instant before the receive handler started' : this.matchTime > this.actionTime ? 'in an instant before the message the previous expectation matched' : 'in an instant before the script\'s last send, call, wait or receive started';
-        const why = this.assignedInGroup(x) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.join(', ') || 'no operation'}`;
+        const why = this.assignedInGroup(x) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.map(op => op.name).join(', ') || 'no operation'}`;
         return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {

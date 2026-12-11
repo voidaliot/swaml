@@ -12,6 +12,31 @@ import { runCase } from '../../src/simulation/simulator.js';
 import { projectOperationTiming } from '../../src/simulation/timing.js';
 import { parse, valid } from './helpers.js';
 
+test('EXP-R01 compares records by value and binds from to the exact operation, including nested calls', async () => {
+    const script = async (from: string) => {
+        const { model } = await valid(`package P {
+            datatype Pair { a: int; b: int; }
+            port def Channel { provides event e(value: Pair); }
+            component def Producer {
+                port output: Channel;
+                operation app() { }
+                operation shoot() { operation app() { send output.e({ a = 1; b = 2; }); } app(); }
+                schedule { on start shoot(); }
+            }
+            component def Consumer {
+                reversed port input: Channel;
+                operation take(value: Pair) { }
+                schedule { on receive input.e(value) take(value); }
+            }
+            component system { component sender: Producer; component receiver: Consumer; connect (sender.output, receiver.input); }
+            test Script of system { expect system.sender.output.e({ b = 2; a = 1; }) from ${from} to system.receiver; }
+        }`);
+        return runCase([model], 'P::Script', { untilNs: 10_000_000 }).result;
+    };
+    assert.equal(await script('shoot'), 'pass');
+    assert.equal(await script('app'), 'fail');
+});
+
 const shop = (script: string, extra = '') => `package Shop {
   port def Panel { provides event request(n: uint); requires event done(n: uint); }
   port def Cash { provides event pay(amount: uint); }
