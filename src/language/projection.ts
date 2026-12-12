@@ -2,7 +2,7 @@ import { AstUtils, type AstNode } from 'langium';
 import type { Range } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { SWAML_LANGUAGE_VERSION } from './edition.js';
-import { connectionPairs, packageConnectionPairs, portSize, type ConnectionPair, flowStates, nodes, memberQos, sampledMembers, entryDeadline, entryPeriod, displayText, associationPairs, body, isAssociationList, direction, effectiveQos, identity, isExecutable, members, nanos, owner, portMembers, schedule, signature, typeKey, type Node } from './semantic.js';
+import { connectionResolver, packageConnectionPairs, portSize, type ConnectionPair, flowStates, nodes, memberQos, sampledMembers, entryDeadline, entryPeriod, displayText, associationPairs, body, isAssociationList, direction, effectiveQos, identity, isExecutable, members, nanos, owner, portMembers, schedule, signature, typeKey, type Node } from './semantic.js';
 import { documentationText, viewCandidates, type ViewSubject } from './presentation.js';
 export interface ProjectionNode {
     id: string;
@@ -152,9 +152,10 @@ export function projectModel(models: readonly a.Model[]): Projection {
             if (sampled.length)
                 p.sampled = sampled;
             p.schedule = schedule(n).map(e => ({ trigger: e.kind + (e.endpoint ? ' ' + e.endpoint : e.predecessor ? ' ' + e.predecessor : ''), target: e.operation, periodNs: entryPeriod(e, occurrence ? n : undefined), deadlineNs: entryDeadline(e, occurrence ? n : undefined), concurrent: e.concurrent, code: e.$cstNode!.text, ...(e.periodValue ? { periodExpression: displayText(e.periodValue) } : {}), ...(e.deadlineValue ? { deadlineExpression: displayText(e.deadlineValue) } : {}), ...(e.guard ? { guard: displayText(e.guard) } : {}) }));
+            const resolver = connectionResolver(n);
             for (const c of members(n).filter(a.isConnect)) {
                 const forward = c.source.split('.').length !== c.target.split('.').length;
-                addEdge(forward ? 'forwarding' : 'connection', id + '.' + c.source, id + '.' + c.target, c.name ?? 'Default', { ...(forward ? {} : { policy: effectiveQos(c), ...memberPolicyLabels(c) }), ...elementPairs(connectionPairs(n, c).pairs, id + '.') });
+                addEdge(forward ? 'forwarding' : 'connection', id + '.' + c.source, id + '.' + c.target, c.name ?? 'Default', { ...(forward ? {} : { policy: effectiveQos(c), ...memberPolicyLabels(c) }), ...elementPairs(resolver.pairs(c).pairs, id + '.') });
             }
             for (const e of schedule(n))
                 if (e.kind === 'after')

@@ -2,7 +2,7 @@ import { AstUtils, CstUtils, GrammarUtils, type AstNode, type ValidationAcceptor
 import type { Range } from 'vscode-languageserver';
 import type { LangiumServices } from 'langium/lsp';
 import * as a from './generated/ast.js';
-import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, PORT_COUNT_LIMIT, PORT_ELEMENT_LIMIT, portElementCount, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, endpoint, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
+import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, PORT_COUNT_LIMIT, PORT_ELEMENT_LIMIT, portElementCount, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
 import { MESSAGE_SPELLING, indexName, indexText, decodeQuotedName, formatName, formatPath, formatQualifiedName, nameProblem } from './names.js';
 import { staleWrite, STALE_READ_WORK_LIMIT, type StaleReadBudget, type Summary } from './stale-read.js';
 const EXPRESSION_TYPES = new Set(['ConditionalExpression', 'BinaryExpression', 'UnaryExpression', 'Literal', 'CallExpression', 'TryExpression', 'ReferenceExpression', 'RecordLiteral', 'ArrayLiteral']);
@@ -12,7 +12,7 @@ const insideConditional = (e: AstNode): boolean => { for (let n = e.$container; 
 const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = e; n; n = n.$container) if (a.isAttribute(n) || a.isPolicySetting(n) || a.isPortMember(n)) return n.name; return ''; };
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
 import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart, hasDefinition } from './semantic.js';
-import { localVisible as localVisibleName, connectionPairs, packageConnectionPairs, expandPackageEnd, portSize, portElements, elementKeys, memberPath, indexBinding, isLiteralIndex, segment, expectation, sendsExpected, type PairProblem, type ConnectionPair, type ExpectationProblem } from './semantic.js';
+import { localVisible as localVisibleName, connectionResolver, packageConnectionPairs, expandPackageEnd, portSize, portElements, elementKeys, memberPath, indexBinding, isLiteralIndex, segment, expectation, sendsExpected, type PairProblem, type ConnectionPair, type ExpectationProblem } from './semantic.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, sampledElements, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -258,10 +258,11 @@ export class SwamlValidator {
         if (isNode(c) && (eff.some(m => a.isComponentUsage(m) ? !isNode(m) : !(a.isAttribute(m) && m.constant)) || schedule(c).length))
             this.report(c, 'SW2009', 'A Node owns only const attributes and child Nodes.');
         const pairs = new Set<string>(), counts = new Map<string, number>(), forwarded = new Set<string>();
+        const resolver = connectionResolver(c);
         for (const link of eff.filter(a.isConnect)) {
             // 0.5 (PRT-S04): a connection of whole family ends is one connection or forwarding per joined pair, each under
             // every rule below; a finding of one pair of several names its ends (PRT-D05).
-            const { pairs: joined, problem } = connectionPairs(c, link);
+            const { pairs: joined, problem } = resolver.pairs(link);
             if (problem) {
                 this.pairProblem(link, problem);
                 continue;
@@ -269,7 +270,7 @@ export class SwamlValidator {
             const several = joined.length > 1 || joined.some(x => x.index !== undefined), reported = new Set<string>();
             const once = (message: string) => { if (!reported.has(message)) { reported.add(message); this.report(link, 'SW2004', message); } };
             for (const x of joined) {
-                const l = endpoint(c, x.source)!, r = endpoint(c, x.target)!, at = several ? ` (${formatPath(x.source, MESSAGE_SPELLING)}, ${formatPath(x.target, MESSAGE_SPELLING)})` : '';
+                const l = resolver.endpoint(x.source)!, r = resolver.endpoint(x.target)!, at = several ? ` (${formatPath(x.source, MESSAGE_SPELLING)}, ${formatPath(x.target, MESSAGE_SPELLING)})` : '';
                 const pair = [x.source, x.target].sort().join('|');
                 if (x.source === x.target || pairs.has(pair))
                     this.report(link, 'SW2004', `Duplicate or self connector${at}.`);
@@ -296,7 +297,7 @@ export class SwamlValidator {
             }
         }
         for (const [path, count] of counts) {
-            const ep = endpoint(c, path)!;
+            const ep = resolver.endpoint(path)!;
             if (count > 1 && portMembers(ep.port).some(m => direction(ep.port, m) === 'requires' && m.kind !== 'event'))
                 this.report(ep.port, 'SW2004', `${path} requires attributes or operations and needs one peer.`);
         }

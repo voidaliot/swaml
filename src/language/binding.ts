@@ -1,7 +1,7 @@
 import * as a from './generated/ast.js';
 import { formatName, formatPath, formatQualifiedName } from './names.js';
 import { deploymentPlan } from './placement.js';
-import { connectionPairs, endpoint, isExecutable, members, owner, packageConnectionPairs, packageEndpoint, pairIdentity } from './semantic.js';
+import { connectionResolver, isExecutable, members, owner, packageConnectionPairs, packageEndpoint, pairIdentity } from './semantic.js';
 /**
  * The target binding of swa.ml 3.0 (WP8-M02, WP8-M03): the schema swaml-binding/1 of spec/binding.schema.json and
  * the resolution of its identities against a validated model. Portable: the host reads the file and the sources.
@@ -125,14 +125,16 @@ export function checkBinding(value: unknown, models: readonly a.Model[]): Bindin
     const forwarding: string[] = [];
     // A connect of whole port family ends makes one route per joined pair, name[i] (PRT-S04, PRT-T01); a connect of
     // single ports keeps its 0.4 identity, so a 0.4 binding resolves unchanged under swaml-binding/1.
-    for (const o of plan.software)
+    for (const o of plan.software) {
+        const resolver = connectionResolver(o.structure);
         members(o.structure).filter(a.isConnect).forEach((l, i) => {
             const base = `${formatPath(o.path)}.${l.name !== undefined ? formatName(l.name) : `@connect${i}`}`;
-            for (const pair of connectionPairs(o.structure, l).pairs) {
-                const left = endpoint(o.structure, pair.source), right = endpoint(o.structure, pair.target);
+            for (const pair of resolver.pairs(l).pairs) {
+                const left = resolver.endpoint(pair.source), right = resolver.endpoint(pair.target);
                 (left && right && left.child !== right.child ? forwarding : resolved.connections).push(pairIdentity(base, pair));
             }
         });
+    }
     const pkg = owner(plan.root, a.isPackage);
     pkg?.connections.forEach((l, i) => {
         for (const pair of packageConnectionPairs(pkg, l).pairs) {

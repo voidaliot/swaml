@@ -9,7 +9,7 @@ import { formatPath, parsePathInput } from '../../src/language/names.js';
 import { semanticIndex } from '../../src/language/path-services.js';
 import { checkBinding } from '../../src/language/binding.js';
 import { projectModel } from '../../src/language/projection.js';
-import { connectionPairs, portSize } from '../../src/language/semantic.js';
+import { connectionPairs, connectionResolver, connectionRoutes, endpoint, portSize } from '../../src/language/semantic.js';
 import * as a from '../../src/language/generated/ast.js';
 import { runCase, simulate } from '../../src/simulation/simulator.js';
 import { parse, valid } from './helpers.js';
@@ -341,4 +341,37 @@ test('review SF1 a root whose part counts times port counts exceed 100000 port f
     assert.deepEqual(await errors(flood), [['SW2013', 'Expanded root exceeds the reference validation limit of 100000 port family elements (PRT-S01).']]);
     assert.ok(Date.now() - started < 10_000);
     assert.deepEqual(await errors(flood.replace('A[20]', 'A[10]').replace('port p: L[10000];', 'optional port p: L[10000];')), []);
+});
+
+test('PRT-S03 to PRT-S05: resolving a wide structure does not re-enumerate its owner for every end', async () => {
+    const parts = Array.from({ length: 32 }, (_, i) =>
+        `component c${i}: Chan[2]; component h${i}: Hub; connect k${i} (c${i}.up, h${i}.lower);`);
+    const { model: root } = await valid(model(HUB, parts.join(' ')));
+    const def = root.packages[0].elements.find((x): x is a.ComponentDef => a.isComponentDef(x) && x.name === 'D')!;
+    // Count work, independent of CPU speed. Each pass must build a fresh index for this owner.
+    let reads = 0;
+    const owner = new Proxy(def, { get(target, key, receiver) {
+        if (key === 'members') reads++;
+        return Reflect.get(target, key, receiver);
+    } });
+    const routes = connectionRoutes(owner);
+    assert.deepEqual(routes.links.map(x => x.id), parts.flatMap((_, i) => [`D.k${i}[0]`, `D.k${i}[1]`]));
+    assert.deepEqual(routes.links.at(-1)?.ends, ['D.c31[1].up', 'D.h31.lower[1]']);
+    assert.ok(reads < 10, `read the owner's members ${reads} times`);
+});
+
+test('PRT-S03: bulk lookup agrees with single lookup on inherited families and recovering duplicates', async () => {
+    const { model: root } = await parse(model(HUB, 'component chans: Chan[2]; component chans: Hub; component hub: Hub; connect link (chans.up, hub.lower);'));
+    const demo = root.packages[0].elements.find(a.isComponentUsage)!;
+    const link = root.packages[0].elements.filter(a.isComponentDef).find(x => x.name === 'D')!.members.find(a.isConnect)!;
+    const resolver = connectionResolver(demo);
+    assert.deepEqual(resolver.pairs(link), connectionPairs(demo, link));
+    const first = resolver.endpoint('chans[1].up')!;
+    assert.equal(first.port.name, 'up');
+    for (const path of ['chans[1].up', 'chans.up', 'hub.lower[0]', 'hub.lower[2]', 'unknown.up', 'chans[0].missing']) {
+        const expected = endpoint(demo, path), actual = resolver.endpoint(path);
+        assert.equal(actual?.structure, expected?.structure);
+        assert.equal(actual?.port, expected?.port);
+        assert.equal(actual?.index, expected?.index);
+    }
 });
