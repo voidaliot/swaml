@@ -1,6 +1,6 @@
 # swa.ml 0.7 implementation status
 
-**Draft standard** 0.7 · **Package** 0.7.0. The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
+**Standard** 0.7 · **Package** 0.7.0. swa.ml 0.7 gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 The 2.0 core replaced the 1.x grammar, AST, resolver, validator and interpreter; 2.1 adds the package context, executable use cases and tests, package links, run targets and statement identities of [ADR 0019](decisions/0019-package-context.md). It does not accept 1.x or 2.0 source; the [release notes](RELEASE_2_1.md) describe the migration. Published 1.x and 2.0.0 books, PDFs, manifests/checksums and historical figure files remain unchanged. [ADR 0016](decisions/0016-swaml-2-0.md) defines the restart; [conformance obligations](spec/08-conformance-obligations.md) separate syntax, validation, execution, analysis, kernel and graphical claims.
 

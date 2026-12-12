@@ -159,7 +159,7 @@ export class SwamlValidator {
         if (a.isPortUsage(x) && a.isPortUsage(y))
             return x.optional === y.optional && portSize(x) === portSize(y) && !compatibility(x, y, true).length;
         if (a.isComponentUsage(x) && a.isComponentUsage(y))
-            { const p = partDefinition(x), q = partDefinition(y); return partSize(x) === partSize(y) && (p === q || !!p && !!q && this.subtype(q, p)); }
+            { const p = partDefinition(x), q = partDefinition(y); return partSize(x) === partSize(y) && (!hasDefinition(x) || !!p && !!q && this.subtype(q, p)); }
         return true;
     }
     /**
@@ -175,6 +175,11 @@ export class SwamlValidator {
         const fix = m.$cstNode && this.replacement(old, m) ? [{ range: { start: m.$cstNode.range.start, end: m.$cstNode.range.start }, newText: 'redefines ' }] : undefined;
         if (a.isComponentUsage(m) && a.isComponentUsage(old)) {
             const definition = partDefinition(old), size = partSize(old);
+            if (!hasDefinition(old)) {
+                const family = size === undefined ? '' : `[${size}]`;
+                this.report(m, 'SW2003', `Inherited inline part ${name}${family} keeps its count. Write component ${name} { … } to add to it or redefines component ${name}${family} { … } to replace it.`, false, { edits: fix, related: [old], data });
+                return;
+            }
             this.report(m, 'SW2003', `Part ${name} adds to the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''}, so it names no definition or that one; write redefines to replace it.`, false, { edits: fix, related: [old], data });
         }
         else if (adds)
@@ -183,16 +188,14 @@ export class SwamlValidator {
             this.report(m, 'SW2003', `Inherited member ${m.name} needs redefines.`, false, { data });
     }
     /**
-     * INL-D04: a part redefinition of an inline part (or of an addition to one), or one that names no definition. The
+     * INL-D04: a replacement of a typed part must name its definition or a specialization. The
      * quick fix, offered for a redefinition written with a body and no definition, deletes `redefines`, which makes it an
      * addition to the inherited part (ADD-S01); data.inherited is the identity of the inherited part.
      */
     private partRedefinition(m: a.ComponentUsage, old: a.ComponentUsage): void {
         const name = formatName(m.name, MESSAGE_SPELLING), definition = partDefinition(old), size = partSize(old), word = this.keyword(m, 'component').range;
-        const edits = !m.definition && m.$cstNode && word && !m.$cstNode.text.trimEnd().endsWith(';') ? [{ range: { start: m.$cstNode.range.start, end: word.start }, newText: '' }] : undefined;
-        const message = !hasDefinition(old)
-            ? `Part ${name} redefines an inline part, which 0.4 refuses: to add to it, write component ${name} { … } without redefines; to replace it, give the inherited part a component def with its members and redefine it with that definition or a specialization (INL-D04).`
-            : `Part ${name} redefines the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''} and names no definition: name that definition or a specialization, or write component ${name} { … } without redefines to add to the part (INL-D04).`;
+        const edits = (m.size === undefined || m.size === size) && !m.definition && m.$cstNode && word && !m.$cstNode.text.trimEnd().endsWith(';') ? [{ range: { start: m.$cstNode.range.start, end: word.start }, newText: '' }] : undefined;
+        const message = `Part ${name} redefines the inherited part ${name}: ${definition ? formatName(definition.name, MESSAGE_SPELLING) : '?'}${size !== undefined ? `[${size}]` : ''} and names no definition: name that definition or a specialization, or write component ${name} { … } without redefines to add to the part (INL-D04).`;
         this.report(m, 'SW2003', message, false, { related: [old], data: { inherited: identity(old) }, edits });
     }
     private structure(c: Structure, stack = new Set<Structure>()): void {
@@ -206,8 +209,8 @@ export class SwamlValidator {
         const base = structureBase(c), adds = a.isComponentUsage(c) ? additionTarget(c) : undefined;
         // 0.4 (INL-S01): a child usage with a body that names no definition and adds to no inherited part is an inline part,
         // whose structure is its body. A usage with neither a definition nor a body stays an error (INL-D03).
-        // A redefinition without a definition is INL-D04 at its inherited part, or has no inherited part to redefine.
-        if (a.isComponentUsage(c) && !c.definition && !adds && !c.redefines && c.$cstNode?.text.trimEnd().endsWith(';')) {
+        const replaced = a.isComponentUsage(c) && c.redefines && (a.isComponentUsage(c.$container) || a.isComponentDef(c.$container)) ? inheritedMember(c.$container, c.name) : undefined;
+        if (a.isComponentUsage(c) && !c.definition && !adds && (!c.redefines || a.isComponentUsage(replaced) && !hasDefinition(replaced)) && c.$cstNode?.text.trimEnd().endsWith(';')) {
             const name = formatName(c.name, MESSAGE_SPELLING);
             this.report(c, 'SW2003', `Component ${name} needs a definition or a body: write component ${name}: Def; or component ${name} { … } (INL-D03).`);
         }
@@ -218,7 +221,9 @@ export class SwamlValidator {
             this.report(c, 'SW2025', `Part ${name} is a new inline part, and ${target} is an inherited part: to add to ${target}, write component ${target} { … } (INL-D01).`, true, { ...where, related: [meant], data: { inherited: identity(meant) }, edits: where.range ? [{ range: where.range, newText: target }] : undefined });
         }
         if (a.isComponentUsage(c) && c.size !== undefined && (!Number.isSafeInteger(c.size) || c.size < 1 || a.isPackage(c.$container)))
-            this.report(c, 'SW2003', 'Multiplicity must be a positive safe integer on a child usage.');
+            this.report(c, 'SW2003', a.isPackage(c.$container)
+                ? 'A top-level occurrence is singular. Put the counted part inside a component and use that component as the root (INL-D02).'
+                : 'Multiplicity must be a positive safe integer on a child usage.');
         this.unique(c.members, c);
         if (c.members.filter(a.isSchedule).length > 1)
             this.report(c, 'SW2007', 'A component owns at most one schedule.');
@@ -231,13 +236,13 @@ export class SwamlValidator {
                 this.redefinesNeeded(m, old as Node, adds);
             if (m.redefines && !old)
                 this.report(m, 'SW2003', `No inherited member ${m.name} to redefine.`);
-            // 0.4 (INL-S05): a part redefinition names a definition, and an inline part, or an addition to one, is never
-            // redefined. #80 left the redefinition of an inline part to the owner, so 0.4 refuses it rather than fix a
-            // meaning (review D-1, ADR 0029); 3.2 refused every part without a definition that added to nothing.
-            const refused = !!old && m.redefines && a.isComponentUsage(m) && a.isComponentUsage(old) && (!m.definition || !hasDefinition(old));
+            // An inline replacement supplies its whole body. A typed base retains its nominal contract.
+            const refused = !!old && m.redefines && a.isComponentUsage(m) && a.isComponentUsage(old) && !m.definition && hasDefinition(old);
             if (refused)
                 this.partRedefinition(m as a.ComponentUsage, old as a.ComponentUsage);
-            if (old && !addition && !refused && !this.replacement(old as Node, m))
+            if (a.isComponentUsage(m) && a.isComponentUsage(old) && m.redefines && !refused && partSize(old) !== partSize(m))
+                this.report(m, 'SW2003', `Redefinition of ${formatName(m.name, MESSAGE_SPELLING)} must preserve multiplicity. ${partSize(old) === undefined ? 'Remove the count' : 'Repeat [' + partSize(old) + ']'} on the replacement (INL-D02).`);
+            else if (old && !addition && !refused && !this.replacement(old as Node, m))
                 this.report(m, 'SW2003', `Redefinition of ${m.name} must preserve category, signature and type.`);
             if (a.isAttribute(m))
                 this.value(m.value, typeKey(m.type), new Map(), c);

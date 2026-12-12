@@ -78,9 +78,9 @@ export function removedForms(text: string): { form: RemovedForm; offset: number;
             found.push({ form, offset: m.indices![1][0], length: m[1].length, message, end: m.index + m[0].length });
     return found.sort((x, y) => x.offset - y.offset);
 }
-// Mask imports, views and inline counts so recovery reports unrelated errors at the original offsets.
-function withoutRemovedForms(text: string, forms: readonly { offset: number; end: number }[], counts: readonly { offset: number; length: number }[]) {
-    const ranges = [...forms, ...counts.map(c => ({ offset: c.offset, end: c.offset + c.length }))].sort((a,b) => a.offset - b.offset);
+// Mask imports and views so recovery reports unrelated errors at the original offsets.
+function withoutRemovedForms(text: string, forms: readonly { offset: number; end: number }[]) {
+    const ranges = [...forms].sort((a,b) => a.offset - b.offset);
     let out = '', start = 0;
     for (const { offset, end } of ranges) {
         if (offset < start) continue;
@@ -88,17 +88,6 @@ function withoutRemovedForms(text: string, forms: readonly { offset: number; end
         start = end;
     }
     return out + text.slice(start);
-}
-/**
- * A count written after a part that names no definition (0.4, INL-D02), as in component cells[2] { … }: the grammar
- * takes a count only after a definition, so this is a syntax error, reported at the count with what to write instead.
- */
-export function inlineCounts(text: string): { name: string; offset: number; length: number; message: string }[] {
-    return [...codeOnly(text).matchAll(new RegExp(String.raw`\bcomponent\s+(${NAME})\s*(\[[^\]\n;{}]*\]?)`, 'dg'))].map(m => {
-        const name = text.slice(...m.indices![1]);
-        return { name, offset: m.indices![2][0], length: m[2].length,
-        message: `A part written without a definition has no count: write a component def with its members, then component ${name}: Def${m[2].endsWith(']') ? m[2] : '[n]'}; (INL-D02).` };
-    });
 }
 /** The portable service supplies the same stable diagnostics to CLI and LSP hosts. */
 export class SwamlDocumentValidator extends DefaultDocumentValidator {
@@ -127,20 +116,17 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
         // Valid 0.5 and 0.6 models need no scan for former syntax.
         const forms = parsing || diagnostics.some(unknownImport) ? removedForms(document.textDocument.getText()) : [];
         const reported = forms.filter(f => parsing || f.form === 'viewImport' && diagnostics.some(d => unknownImport(d) && covers(d, f)));
-        // A count after a part without a definition (INL-D02) replaces the parser's errors the same way.
-        const counts = parsing ? inlineCounts(document.textDocument.getText()) : [];
-        if (reported.length || counts.length) {
-            const syntax = counts.length > 0 || reported.some(f => f.form === 'view');
-            const countErrors = counts.map(c => ({ severity: 1, range: { start: at(c.offset), end: at(c.offset + c.length) }, message: c.message, data: { code: 'parsing-error', inlineCount: true }, source: 'swaml' }) as Diagnostic);
+        if (reported.length) {
+            const syntax = reported.some(f => f.form === 'view');
             const rest: Diagnostic[] = [];
             if (syntax) {
-                const clean = withoutRemovedForms(document.textDocument.getText(), reported, counts), result = this.parser.parse(clean);
+                const clean = withoutRemovedForms(document.textDocument.getText(), reported), result = this.parser.parse(clean);
                 for (const error of result.parserErrors) {
                     const token = error.token, start = Number.isNaN(token.startOffset) ? clean.length : token.startOffset, end = Number.isNaN(token.startOffset) ? start : (token.endOffset ?? token.startOffset) + 1;
                     rest.push({ severity: 1, range: { start: at(start), end: at(Math.max(start, end)) }, message: error.message, data: { code: 'parsing-error' }, source: 'swaml' } as Diagnostic);
                 }
             }
-            diagnostics = [...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...countErrors, ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
+            diagnostics = [...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
                 ...diagnostics.filter(d => !(syntax && d.data?.code === 'parsing-error') && !(unknownImport(d) && reported.some(f => f.form === 'viewImport' && covers(d, f))))];
         }
         return diagnostics.map(d => {

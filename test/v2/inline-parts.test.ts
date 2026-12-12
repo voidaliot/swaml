@@ -54,7 +54,7 @@ test('INL-S01 an inline part in a definition is a new part of every occurrence, 
     assert.deepEqual(run.stores['Demo.probe'], { seen: 4 });
 });
 
-test('INL-S01 inline parts nest, stand in specializations and additions, and a count needs a definition', async () => {
+test('INL-S01 inline parts nest, stand in specializations and additions, and a count can follow the name', async () => {
     const r = await valid(`package Test {
   component def Base { component core { attribute k: int = 1; } }
   component def Sub specializes Base { component extra { component inner { attribute depth: int = 2; } } }
@@ -63,9 +63,9 @@ test('INL-S01 inline parts nest, stand in specializations and additions, and a c
     assert.deepEqual(occurrences(root(r.model, 'Demo')).map(o => o.path), ['Demo', 'Demo.s', 'Demo.s.core', 'Demo.s.extra', 'Demo.s.extra.inner', 'Demo.t', 'Demo.t.core', 'Demo.t.core.added', 'Demo.t.extra', 'Demo.t.extra.inner']);
     const stores = simulate([r.model], 'Test::Demo', { untilNs: 1_000_000 }).stores;
     assert.deepEqual([stores['Demo.s.extra.inner'], stores['Demo.t.core'], stores['Demo.t.core.added']], [{ depth: 2 }, { k: 1 }, { z: 3 }]);
-    // A count after a part without a definition is one syntax error at the count, which says what to write (INL-D02).
-    const counted = await diagnostics(`package Test { component def Unit { component cells[2] { attribute n: int = 0; } } component demo: Unit; }`);
-    assert.deepEqual(counted, [{ code: 'SW2000', severity: 1, message: 'A part written without a definition has no count: write a component def with its members, then component cells: Def[2]; (INL-D02).', text: '[2]', fix: undefined }]);
+    const counted = await valid(`package Test { component def Unit { component cells[2] { attribute n: int = 0; } } component demo: Unit; }`);
+    assert.deepEqual(occurrences(root(counted.model, 'demo')).map(o => o.path), ['demo', 'demo.cells[0]', 'demo.cells[1]']);
+    await valid(formatDocument(counted.doc));
     // With a definition, the count is the 3.2 multiplicity.
     await valid(`package Test { component def Cell { attribute n: int = 0; } component def Unit { component cells: Cell[2]; } component demo: Unit; }`);
 });
@@ -119,19 +119,19 @@ test('INL-S01 the misspelled part is the nearest, and the formatter keeps inline
     assert.equal((occurrences(d as Structure)).length, 4);
 });
 
-test('INL-D04 an inline part is never redefined, and a part redefinition names a definition (review D-1)', async () => {
+test('INL-S05 replacement drops inherited internals while additions keep them', async () => {
     const base = `component def Fan { attribute rpm: int = 0; }\n  component def Board {\n    component cpu { attribute n: int = 1; component fan: Fan; operation pulse() { n = n + 1; } schedule { on every 1ms pulse(); } }\n    component io: Fan;\n  }`;
-    const inline = 'Part cpu redefines an inline part, which 0.4 refuses: to add to it, write component cpu { … } without redefines; to replace it, give the inherited part a component def with its members and redefine it with that definition or a specialization (INL-D04).';
-    // Without a type, with a type, and in a specialising definition: each is one error at the redefinition.
-    const found = await diagnostics(`package Test {\n  ${base}\n  component b: Board {\n    redefines component cpu { attribute extra: int = 7; }\n  }\n  component c: Board { redefines component cpu: Fan; }\n  component def Sub specializes Board { redefines component cpu { } }\n}`);
-    assert.deepEqual(found.map(d => [d.code, d.severity, d.message, d.fix]), [
-        ['SW2003', 1, inline, ['']],
-        ['SW2003', 1, inline, undefined],
-        ['SW2003', 1, inline, ['']]
-    ]);
-    // An addition to the inline part counts as the inline part: redefining it further down is refused too.
-    const added = await diagnostics(`package Test {\n  ${base}\n  component def Mid specializes Board { component cpu { attribute k: int = 2; } }\n  component m: Mid { redefines component cpu { } }\n}`);
-    assert.deepEqual(added.map(d => d.message), [inline]);
+    const changed = await valid(`package Test {
+        ${base}
+        component def Mid specializes Board { component cpu { attribute k: int = 2; } }
+        component def Sub specializes Mid { redefines component cpu { attribute extra: int = 7; } }
+        component b: Sub;
+        component c: Board { redefines component cpu: Fan; }
+    }`);
+    const storesAfter = simulate([changed.model], 'Test::b', { untilNs: 2_500_000 }).stores;
+    assert.deepEqual(storesAfter['b.cpu'], { extra: 7 });
+    assert.equal(storesAfter['b.cpu.fan'], undefined);
+    assert.deepEqual(simulate([changed.model], 'Test::c', { untilNs: 1 }).stores['c.cpu'], { rpm: 0 });
     // A redefinition of a typed part that names no definition says what to write; 3.2 refused it as a child usage
     // without a definition. The fix (deleting redefines) makes it an addition, which keeps the inherited members.
     const untyped = await diagnostics(`package Test {\n  ${base}\n  component b: Board { redefines component io { attribute extra: int = 7; } }\n  component c: Board { redefines component io; }\n}`);
@@ -145,4 +145,22 @@ test('INL-D04 an inline part is never redefined, and a part redefinition names a
     assert.deepEqual([stores['b.cpu'], stores['b.cpu.fan'], stores['b.io']], [{ n: 3, extra: 7 }, { rpm: 0 }, { rpm: 0, extra: 7 }]);
     // A typed part is still redefined with its definition or a specialization (3.2, unchanged).
     await valid(`package Test {\n  ${base}\n  component def Fast specializes Fan { attribute boost: int = 1; }\n  component b: Board { redefines component io: Fast; }\n}`);
+});
+
+test('INL-S02 counted inline parts retain indices, stores and counts through additions and replacements', async () => {
+    const base = 'component def Base { component cells[2] { attribute x: int = 1; } }';
+    const model = await valid(`package Test { ${base}
+        component def Sub specializes Base { redefines component cells[2] { attribute y: int = 2; } }
+        component demo: Sub { component cells { attribute z: int = 3; } }
+        component other: Base { component cells[2] { attribute q: int = 4; } }
+    }`);
+    const run = simulate([model.model], 'Test::demo', { untilNs: 1 });
+    assert.deepEqual(run.stores['demo.cells[0]'], { y: 2, z: 3 });
+    assert.deepEqual(run.stores['demo.cells[1]'], { y: 2, z: 3 });
+    assert.deepEqual(simulate([model.model], 'Test::other', { untilNs: 1 }).stores['other.cells[1]'], { x: 1, q: 4 });
+    for (const bad of ['component x[2] {}', 'component x { component a[0] {} }', 'component x: Base { component cells[3] {} }',
+        'component x: Base { redefines component cells {} }', 'component x: Base { redefines component cells[2]; }',
+        'component x: Base { redefines component cells[3] {} }']) {
+        assert.ok((await diagnostics(`package Test { ${base} ${bad} }`)).some(d => d.code === 'SW2003'), bad);
+    }
 });

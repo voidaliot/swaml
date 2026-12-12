@@ -1,6 +1,6 @@
 # Contributing to swa.ml
 
-The 0.7 draft introduces [typed time values](docs/MIGRATION_0_7.md). The reference baseline in `test/fixtures/behavior-0-6.json` is checked by `scripts/check-behavior.mjs`.
+swa.ml 0.7 introduces [typed time values](docs/MIGRATION_0_7.md). The reference baseline in `test/fixtures/behavior-0-6.json` is checked by `scripts/check-behavior.mjs`.
 
 Use the pinned Node.js 26.12.0 runtime from [.node-version](.node-version) and npm 10.2.3+ for local validation. The source confirmation job reads the same runtime file:
 

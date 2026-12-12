@@ -68,4 +68,4 @@ The nearest enclosing `Core` groups tasks. Tasks outside an explicit core share 
 
 ## Why an editor can show an older number
 
-The 0.6 reference names the sources `swaml-2.0.swaml` and `swaml-3.0.swaml`. The 0.7 draft uses `foundation.swaml` and `runtime.swaml` and introduces [typed time values](../docs/MIGRATION_0_7.md). The build embeds them as two read-only documents. Their stable identifiers are `builtin:/swaml-2.0.swaml` and `builtin:/swaml-3.0.swaml`, respectively. Those identifiers keep source locations and recorded traces reproducible. Both documents are part of the current language.
+The 0.6 reference names the sources `swaml-2.0.swaml` and `swaml-3.0.swaml`. swa.ml 0.7 uses `foundation.swaml` and `runtime.swaml` and introduces [typed time values](../docs/MIGRATION_0_7.md). The build embeds them as two read-only documents. Their stable identifiers are `builtin:/swaml-2.0.swaml` and `builtin:/swaml-3.0.swaml`, respectively. Those identifiers keep source locations and recorded traces reproducible. Both documents are part of the current language.

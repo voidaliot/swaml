@@ -2,7 +2,7 @@
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
+swa.ml 0.7 gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.7 model.swaml`. Files have no language header. The host and the installed package select the edition.
 

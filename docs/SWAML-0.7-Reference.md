@@ -62,7 +62,7 @@ Complete reference of swa.ml 0.7. The current edition keeps the model syntax and
 
 # swa.ml 0.7 language specification
 
-**Draft edition** 0.7 · **Parser** 0.7 · **Reference profile** swaml-reference/0.7. The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
+**Edition** 0.7 · **Parser** 0.7 · **Reference profile** swaml-reference/0.7. swa.ml 0.7 gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 swa.ml is the Software Architecture Modeling Language: a textual language for explicit software structure, communication and executable behavior. [ADR 0016](decisions/0016-swaml-2-0.md) accepts the clean restart; [ADR 0019](decisions/0019-package-context.md) adds the package context and executable cases of 2.1. The language has one component concept and one operation concept. It does not accept 1.x source. Published books and PDFs retain their original bytes.
 
@@ -214,7 +214,7 @@ Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples)
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
+swa.ml 0.7 gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.7 model.swaml`. Files have no language header. The host and the installed package select the edition.
 
@@ -858,11 +858,11 @@ Every occurrence of `Pair` has its own `left` and `right`, each with its own sto
 
 | ID | Rule |
 | --- | --- |
-| INL-S01 | **Inline part.** Inside a component definition, an occurrence, a part or an addition, a child usage written with a body, without `redefines` and without a definition, is a new part when its owner's base has no part of its name (`isInlinePart` in `semantic.ts`), and an addition when it has (ADD-S01). Its body is its structure: each occurrence of its owner has one occurrence of it, with its own store and schedule, and it may hold every component member under the rules of any occurrence (ports, attributes, operations with states and `parallel`, parts, inline or typed, connects and one schedule). Its owner connects its ports as it connects a typed part's. It has no definition: `partDefinition` is undefined, and an addition to it, in a usage or specialization of its owner, adds to it as to any inherited part. No grammar changes. |
-| INL-S02 | **No count.** A multiplicity follows only a definition (`component cells: Cell[2];`); a count after an inline part is a syntax error (INL-D02). |
+| INL-S01 | **Inline part.** Inside a component definition, an occurrence, a part or an addition, a child usage written with a body, without `redefines` and without a definition, is a new part when its owner's base has no part of its name (`isInlinePart` in `semantic.ts`), and an addition when it has (ADD-S01). Its body is its structure: each occurrence of its owner has one occurrence per index (one when uncounted), with its own store and schedule, and it may hold every component member under the rules of any occurrence (ports, attributes, operations with states and `parallel`, parts, inline or typed, connects and one schedule). Its owner connects its ports as it connects a typed part's. It has no definition: `partDefinition` is undefined, and an addition to it, in a usage or specialization of its owner, adds to it as to any inherited part. |
+| INL-S02 | **Counts (0.7).** A positive count can follow a nested name (`component cells[2] { }`) or its type (`component cells: Cell[2];`). Indexed occurrences have separate stores and schedules. An untyped addition may omit the count or repeat the exact inherited count. A top-level occurrence is singular (INL-D02). |
 | INL-S03 | **Definition or body.** A component usage needs a definition or a body: `component x;` is an error at package level and inside a component (INL-D03). |
 | INL-S04 | **Misspelled addition.** An inline part whose name is close to the name of a part of its owner's base, which the owner does not add to, is valid and gets a warning with the inherited name as quick fix (INL-D01, `misspelledPart`). Close means an edit distance (insert, delete, replace, or swap two neighbouring letters, compared without case) of at most none for a shorter name below four letters, one from four letters and two from eight, or a difference only in case from two letters (`nameDistance`, `misspellingLimit`). A typed new part gets no warning. |
-| INL-S05 | **No redefinition of an inline part.** A `redefines component` of an inherited inline part, or of an addition to one, is an error in 0.4, whether it writes a body or a definition (INL-D04): it would replace the whole inherited part, its nested parts, operations and schedule included, which issue #80 left to the owner, so 0.4 refuses it and the owner may allow it later without breaking a source. An addition to an inline part stays valid (ADD-S01). A part redefinition names a definition, as in 3.2: `redefines component x { … }` without one is the same error, with a message that names the inherited part's definition. |
+| INL-S05 | **Replacement (0.7).** `redefines component cells[2] { … }` replaces an inherited inline part, including any additions, children, operations and schedule. Its new structure comes entirely from its own body or named definition. Preserve the count exactly, including the distinction between absent and `[1]`. Inherited connections and references must still resolve. Replacing a typed part requires its definition or a specialization (INL-D04). Without `redefines`, the inherited members remain (ADD-S01). |
 
 ## 1.3 State and lexical values
 
@@ -1781,10 +1781,10 @@ Flow covers statements, nested operation calls, loops, receive and function-owne
 
 | Code | Static group |
 | --- | --- |
-| SW2000 | Syntax and recovery diagnostics in machine-readable CLI output; a count after a part without a definition (INL-D02); from 0.5 a removed 0.4 view form (VEW-D01) |
+| SW2000 | Syntax and recovery diagnostics in machine-readable CLI output; from 0.5 a removed 0.4 view form (VEW-D01) |
 | SW2001 | Names, quoted-name spelling, imports, uniqueness and forbidden live-name shadowing |
 | SW2002 | Value types, nominal shapes, domains, arguments/results and indexes; from 0.4 a value in braces without a data type from its place (KWR-D02) |
-| SW2003 | Definition/usage, specialization, containment and whole-member redefinition; from 3.2 additions to inherited parts (ADD-D01, ADD-D02); from 0.4 a component usage with neither a definition nor a body (INL-D03) and a part redefinition of an inline part or without a definition (INL-D04) |
+| SW2003 | Definition/usage, specialization, containment and whole-member redefinition; from 3.2 additions to inherited parts (ADD-D01, ADD-D02); from 0.4 a component usage with neither a definition nor a body (INL-D03) and, in 0.7, invalid counts (INL-D02) and untyped replacement of a typed part (INL-D04) |
 | SW2004 | Port shape, structural compatibility, endpoints, package connection ends, aliases, per-package closure/cardinality |
 | SW2005 | Single input owner and emission provenance; interface-only components are exempt |
 | SW2006 | Calls, nested scope, effects, returns, out arguments and suspension placement |
@@ -1880,9 +1880,9 @@ Diagnostics added by 3.0, 3.1 (PAR-D01 to PAR-D07), 3.2 (ADD-D01 to ADD-D04, UNR
 | KWR-D02 | SW2002 | A value in braces whose place gives it no data type (KWR-S02), at the braces; not reported again where the place's type is unknown after another error | `A value in braces needs a data type from its place: write it where a data type is expected, such as the value of a typed variable, attribute, field, parameter or result, or compare it with a typed value (KWR-D02).` When the place has a type that is no data type, the first clause reads `… from its place, and its place has the type {type}`. Braces alone as a statement are the one SW2006 `Expression statements must call an operation or try: braces alone are no block, …` |
 | KWR-D03 | SW2004 | `send` to an operation member (KWR-S03), at the endpoint | `send emits an attribute value or an event, and {path} is an operation: call a required operation as port.member(…), and serve a provided one with a schedule entry on receive (KWR-S03).` |
 | INL-D01 | SW2025, warning | An inline part (INL-S01) whose name is close to a part of its owner's base that the owner does not add to (INL-S04), at the part's name. The data carries the quick fix that writes the inherited name (`data.suggestedEdits`) and `data.inherited`, the inherited part's identity | `Part {part} is a new inline part, and {inherited} is an inherited part: to add to {inherited}, write component {inherited} { … } (INL-D01).` |
-| INL-D02 | SW2000 | A count after a part written without a definition (INL-S02), at the count; it replaces the parser's errors, as a removed form's error does | `A part written without a definition has no count: write a component def with its members, then component {part}: Def[{n}]; (INL-D02).` |
+| INL-D02 | SW2003 | A counted package root or a changed count on a part replacement | `A top-level occurrence is singular. Put the counted part inside a component and use that component as the root (INL-D02).` or `Redefinition of {part} must preserve multiplicity.` with the count to repeat or remove |
 | INL-D03 | SW2003 | A component usage with neither a definition nor a body (INL-S03), at the usage. Up to 3.2 the message was `A child usage requires a component definition.` | `Component {name} needs a definition or a body: write component {name}: Def; or component {name} { … } (INL-D03).` |
-| INL-D04 | SW2003 | A `redefines component` of an inherited inline part or of an addition to one (INL-S05), or one that names no definition, at the redefinition, once, in place of the 3.2 messages `Redefinition of {name} must preserve category, signature and type.` and `A child usage requires a component definition.`. Its data carries `data.inherited`, and for a redefinition written with a body and no definition the quick fix that deletes `redefines` (`data.suggestedEdits`), which makes it an addition | `Part {part} redefines an inline part, which 0.4 refuses: to add to it, write component {part} { … } without redefines; to replace it, give the inherited part a component def with its members and redefine it with that definition or a specialization (INL-D04).` / `Part {part} redefines the inherited part {part}: {Def}[{n}] and names no definition: name that definition or a specialization, or write component {part} { … } without redefines to add to the part (INL-D04).` |
+| INL-D04 | SW2003 | Replacement without a definition of an inherited typed part | `Part {part} redefines the inherited part {part}: {type} and names no definition` followed by the choice of naming that definition or a specialization, or omitting `redefines` to add to it |
 | ADD-D01 | SW2003 | A member of an addition (ADD-S03) whose name the part already has, written without `redefines`, at the member. A specialization or usage of a definition keeps the 3.1 message `Inherited member {name} needs redefines.` | `Inherited member {name} needs redefines: the part {part} already has it from {declaration}.` {declaration} is the identity of the structure that declares the inherited member, as a path (`Door::DoorControlUnit.ioIn`). Quick fix (`data.suggestedEdits`): insert `redefines ` at the start of the member, offered only when the redefinition it writes keeps category, signature and type; `data.inherited` is the identity of the inherited member. |
 | ADD-D02 | SW2003 | A child usage without `redefines`, named like a part of its owner's base, that names another definition or multiplicity than that part's (ADD-S02), at the usage. In 3.1 this was `Inherited member {name} needs redefines.`; a redefinition check that also fails (`Redefinition of {name} must preserve category, signature and type.`) is reported as before | `Part {name} adds to the inherited part {name}: {definition}[{n}], so it names no definition or that one; write redefines to replace it.` (`[{n}]` only for a family). Quick fix: insert `redefines ` at the start of the usage, which makes it the 3.1 part redefinition (it drops what the part wrote), offered only when that redefinition is valid (a subtype and the same multiplicity); `data.inherited` is the identity of the inherited part. |
 | ADD-D03 | SW2023, warning | An entry of an addition with the trigger identity of an inherited entry (ADD-S04), written without `redefines`, at the entry: it is ignored | `Entry {entry} is already inherited from {declaration}; this one is ignored. Write redefines to replace it.` When its arguments, release guard, deadline or `concurrent` flag differ from the inherited entry's: `…; this one is ignored, and its different {arguments, release guard, deadline and concurrent flag} {is / are} not used. Write redefines to replace it.` {entry} is the trigger and operation as in WP7-D04 (`on every 5ms filterGlitch`). Arguments and guards are compared as display text with the bindings renamed by position (`on receive p.m(w) f(w)` is the same as `on receive p.m(v) f(v)`), literal deadlines by their nanoseconds. The ignored entry's arguments, guard and literal deadline (not above the period) are typed as if it were written `redefines`, so their errors are reported. Quick fixes: insert `redefines ` before the entry (`data.suggestedEdits`), offered only for an entry that is not `concurrent`, not an `on call` entry, has no computed deadline and releases an operation without states, since those entries meet further rules once they replace; or remove the entry (`data.alternativeEdits`, always offered); `data.inherited` is the statement identity of the inherited entry (`Door::DoorControlUnit.ioIn/schedule/0`), `data.differences` the differing parts. No other diagnostic (WP7-D03, WP7-D04) is reported for an ignored entry. |
@@ -2236,7 +2236,7 @@ Normative chapter of [swa.ml 0.7](LANGUAGE_SPECIFICATION.md). Acceptance levels 
 | V25 | Unreachable statements after a state that is never left (3.2, UNR-S01): reachability forwards over statement lists, jumps in reached code only, exits cascading from last inner states, a state with nothing to look at never left (0.4, RST-S01), parallels counted as ending; no statement a run reaches is reported; one warning per state at its first unreachable statement | SW2022 |
 | V26 | A state with nothing to look at at any level (0.4, RST-S01) rests and is marked with the information SW2024 at its name, with an `exit;` quick fix (RST-D01); no other state is marked | SW2024 |
 | V24 | Additive usages (3.2): an addition to an inherited part needs no definition and names no other one (ADD-D02); a member with an inherited name needs redefines in an addition (ADD-D01); an entry with an inherited trigger identity is ignored in an addition with a warning naming its differences (ADD-D03) and redefines on an entry needs one (ADD-D04); every rule of the combined occurrence applies; each suggested edit is the stated insertion or removal of `redefines` | SW2001/2003/2005/2007/2008/2023 |
-| V27 | Inline parts (0.4): a child usage with a body and no definition that adds to no inherited part is valid (INL-S01); a count after it is a syntax error at the count (INL-D02); a usage with neither a definition nor a body is an error (INL-D03); an inline part named close to an inherited part warns with the inherited name as quick fix, by the length-scaled limit (INL-D01); a redefinition of an inline part, or of an addition to one, and a part redefinition without a definition are one error each (INL-D04) | SW2000/2003/2025 |
+| V27 | Inline parts (0.7) accept a positive count on nested usages. Each index has an independent store. Preserve the count on replacement and omit it or repeat it on untyped additions (INL-S02, INL-D02). An inline replacement drops all inherited members of the replaced part (INL-S05). A body or definition is required and a typed replacement keeps its nominal type (INL-D03, INL-D04). A near miss still warns with a fix (INL-D01). | SW2003/2025 |
 | V28 | Former keywords are basic names (KWR-G01). Sending to an operation member is an error (KWR-D03). | SW2004 |
 | V29 | Port families (0.5): a positive literal count on a port with a definition (PRT-S01), literal element indexes in structure (PRT-S03), whole ends joined element to element or to one port, never of different counts or two families in one end (PRT-S04, PRT-D03, PRT-D04), every chapter 2.3 rule per joined pair (PRT-D05), an element named in every behaviour position by a literal or a visible integral name, a new read-only binding in input positions (PRT-S06, PRT-S07, PRT-D06 to PRT-D08), owners and provenance per element (PRT-S08), the count kept by a redefinition (PRT-S09) | SW2001/2002/2003/2004/2005/2006 |
 | V30 | Expectations (0.5): `expect` only in case scripts; sender and receiver inside the subject; a member the sender's port sends; a route that reaches the receiver; an existing `from` operation, with a warning when it never sends the member; values as many as the message carries; what is missing as diagnostic data (EXP-D01 to EXP-D09) | SW2002/2010/2030/2031 |
@@ -2341,7 +2341,7 @@ Values are bounded primitive scalars, nominal enums/records and fixed copied arr
 | concurrent entry | Callee transitive effect has no write and body has no states |
 | parallel (3.1) | Two or more parts, each a block typed in the scope around the parallel with its outer locals read only (PAR-S06); in the flow or last in a state's braces; effect the union of its parts' effects |
 | addition (3.2) | A child usage without redefines named like a part of its owner's base: its base is that part, so its environment is the part's effective members followed by its own (ADD-S01, ADD-S06); no other definition or multiplicity (ADD-S02); a written member or entry with an inherited name or trigger identity only with redefines (ADD-S03, ADD-S04) |
-| inline part (0.4) | A child usage with a body, without redefines and without a definition, that is no addition: it has no base, so its environment is its own members, as for a package-level occurrence written inline (INL-S01) |
+| inline part (0.7) | An untyped child body that is no addition supplies its entire environment, including when it explicitly replaces an inline part. Expand one occurrence per index before execution (INL-S01, INL-S02, INL-S05). |
 | attribute initializer | Explicit destination type; empty state environment; pure effect |
 
 Scalar type assignability uses widening, with checked integral value conversion in assignments/parameter initialization. Port compatibility is structural by member name with contravariant operation inputs and covariant output/result payloads. Nominal records/enums do not become structurally equivalent. Array values preserve invariant element type/extent; literals are checked elementwise.
@@ -3456,7 +3456,7 @@ Colon means typed by; returns names results. Dot is containment/member access; :
 
 # swa.ml 0.7 implementation status
 
-**Draft standard** 0.7 · **Package** 0.7.0. The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
+**Standard** 0.7 · **Package** 0.7.0. swa.ml 0.7 gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 The 2.0 core replaced the 1.x grammar, AST, resolver, validator and interpreter; 2.1 adds the package context, executable use cases and tests, package links, run targets and statement identities of [ADR 0019](decisions/0019-package-context.md). It does not accept 1.x or 2.0 source; the [release notes](RELEASE_2_1.md) describe the migration. Published 1.x and 2.0.0 books, PDFs, manifests/checksums and historical figure files remain unchanged. [ADR 0016](decisions/0016-swaml-2-0.md) defines the restart; [conformance obligations](spec/08-conformance-obligations.md) separate syntax, validation, execution, analysis, kernel and graphical claims.
 
@@ -4592,7 +4592,7 @@ The new regression check compares model diagnostics, saved selections and refere
 
 <a id="chapter-37"></a>
 
-# Using time in the 0.7 draft
+# Using time in swa.ml 0.7
 
 A time value carries its unit. The clock starts at `0ms` and measures elapsed time since the simulation started. Read it inside an operation or case. Store the result in a `duration` to measure an interval later.
 
@@ -4616,7 +4616,7 @@ package ClockExample {
 
 ## Updating 0.6 source
 
-| Previous source | 0.7 draft |
+| Previous source | 0.7 |
 |---|---|
 | `attribute last: uint = 0;` used for a clock reading | `attribute last: duration = 0ms;` |
 | `now() >= 10000000` | `now() >= 10ms` |
@@ -4627,6 +4627,26 @@ package ClockExample {
 Use explicit units for time, even at zero. Counts, indexes and priorities remain integers. A name previously written `duration` must be quoted as `'duration'`. The view importer does not rewrite these values. The simulation and diagram data formats keep their nanosecond fields.
 
 On a task, `period` sets the allowed grid of periodic releases. The software schedule creates the releases. A positive `responseBound` must fit every explicit deadline and adds no simulation time. See the [task placement rules](spec/04-systems-and-conformance.md#41-deployment) for the full constraints.
+
+## Inline parts
+
+Existing parts keep their meaning. A counted part can now declare its members in place. To keep the inherited members and add a new one, omit `redefines`. To supply a complete replacement, write `redefines` and repeat the count.
+
+```swaml
+package Cells {
+  component def Rack {
+    component cells[2] { attribute ready: bool = false; }
+  }
+  component extended: Rack {
+    component cells { attribute connected: bool = true; }
+  }
+  component replaced: Rack {
+    redefines component cells[2] { attribute status: int = 0; }
+  }
+}
+```
+
+Each of the two cells in `extended` has both attributes. The cells in `replaced` have only `status`. Use a single root such as `extended` as a case subject or deployment root.
 
 
 ---
@@ -5731,8 +5751,8 @@ type ValueType = DataType | EnumType;
 Argument: (direction=('in'|'out'))? name=Name ':' type=TypeRef;
 ComponentDef: 'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';
 // 0.4 (INL-S01): a usage with a body and no definition inside a component is an inline part, or an addition when an
-// inherited part has its name (ADD-S01). A count follows only a definition (INL-S02, INL-D02).
-ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName] ('[' size=INT ']')?)? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');
+// inherited part has its name (ADD-S01). Counts apply to typed and inline parts (INL-S02).
+ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName])? ('[' size=INT ']')? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');
 ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationUsage | Connect | Schedule;
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
 PortDef: 'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';

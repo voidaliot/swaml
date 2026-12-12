@@ -1,10 +1,10 @@
-# swa.ml 0.7 draft
+# swa.ml 0.7
 
 **Software Architecture Modeling Language.** Readable source for software structure, typed communication and executable behavior.
 
-[Draft reference](docs/SWAML-0.7-Reference.md) · [Updating time values](docs/MIGRATION_0_7.md) · [Standard library and task modeling](libraries/README.md) · [Released 0.6.0](docs/RELEASE_0_6_0.md)
+[Reference](docs/SWAML-0.7-Reference.md) · [Updating time values](docs/MIGRATION_0_7.md) · [Standard library and task modeling](libraries/README.md) · [Release 0.7.0](docs/RELEASE_0_7_0.md)
 
-The 0.7 draft gives time values their own type. See [the duration guide](docs/MIGRATION_0_7.md) for the changes from 0.6.
+swa.ml 0.7 gives time values their own type. See [the duration guide](docs/MIGRATION_0_7.md) for the changes from 0.6.
 
 ```swaml
 package CounterReadme {

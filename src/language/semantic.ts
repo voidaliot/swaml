@@ -112,6 +112,8 @@ function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefine
         const inherited = inheritedMember(holder, u.name);
         if (!a.isComponentUsage(inherited) || inherited === u)
             return undefined;
+        if (u.size !== undefined && u.size !== partSize(inherited))
+            return undefined;
         if (u.definition && (!u.definition.ref || u.definition.ref !== partDefinition(inherited) || u.size !== partSize(inherited)))
             return undefined;
         return inherited;
@@ -121,13 +123,8 @@ function computeAdditionTarget(u: a.ComponentUsage): a.ComponentUsage | undefine
     }
 }
 /**
- * An inline part (0.4, INL-S01): a child usage written with a body, without redefines and without a definition, that
- * adds to no inherited part. Its own body is its structure, as for a package-level occurrence written inline, so each
- * occurrence of its owner has one occurrence of it with its own store. Up to 3.2 it was an error (SW2003).
- */
-/**
  * Whether a part has a definition: its own, or for an addition, that of the part it adds to. An inline part, and an
- * addition to one, has none (INL-S05: 0.4 refuses to redefine such a part).
+ * addition to one, has none.
  */
 export function hasDefinition(u: a.ComponentUsage, seen = new Set<a.ComponentUsage>()): boolean {
     if (u.definition)
@@ -135,8 +132,9 @@ export function hasDefinition(u: a.ComponentUsage, seen = new Set<a.ComponentUsa
     const target = additionTarget(u);
     return !!target && !seen.has(target) && hasDefinition(target, new Set([...seen, u]));
 }
+/** An untyped child whose body supplies the complete structure, including an explicit replacement (INL-S05). */
 export function isInlinePart(u: a.ComponentUsage): boolean {
-    return !a.isPackage(u.$container) && !u.redefines && !u.definition && !additionTarget(u) && !!u.$cstNode && !u.$cstNode.text.trimEnd().endsWith(';');
+    return !a.isPackage(u.$container) && !u.definition && !additionTarget(u) && !!u.$cstNode && !u.$cstNode.text.trimEnd().endsWith(';');
 }
 /**
  * The edit distance of two names (optimal string alignment: insert, delete, replace, or swap two neighbours), compared
@@ -173,7 +171,7 @@ export function misspellingLimit(x: string, y: string): number {
  */
 export function misspelledPart(u: a.ComponentUsage): a.ComponentUsage | undefined {
     const holder = u.$container;
-    if ((!a.isComponentDef(holder) && !a.isComponentUsage(holder)) || !isInlinePart(u))
+    if ((!a.isComponentDef(holder) && !a.isComponentUsage(holder)) || u.redefines || !isInlinePart(u))
         return undefined;
     const base = structureBase(holder);
     if (!base)
