@@ -3,7 +3,7 @@ import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesPro
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
-import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
+import { indexName, indexText, decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
     node: AstNode;
@@ -72,9 +72,9 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         if (logical !== undefined && !literal) {
             // Map decoded logical offsets to tokens. A quoted name is replaced as a whole token.
             let at = 0;
-            const parts = leaves.map(leaf => { const value = decoded(leaf), part = { leaf, from: at, to: at + value.length }; at += value.length; return part; });
+            const parts = leaves.map((leaf, i) => { const value = leaves[i - 1]?.text === '[' && leaf.tokenType.name === 'UNRESTRICTED_NAME' ? indexText(decoded(leaf)) : decoded(leaf), part = { leaf, value, from: at, to: at + value.length }; at += value.length; return part; });
             const end = start + (length ?? logical.length), first = parts.find(p => p.from <= start && start < p.to), last = parts.find(p => p.from < end && end <= p.to);
-            if (parts.map(p => decoded(p.leaf)).join('') === logical && first && last) {
+            if (parts.map(p => p.value).join('') === logical && first && last) {
                 const quoted = (leaf: LeafCstNode) => leaf.tokenType.name === 'UNRESTRICTED_NAME';
                 const from = quoted(first.leaf) ? first.leaf.offset : first.leaf.offset + start - first.from, to = quoted(last.leaf) ? last.leaf.end : last.leaf.offset + end - last.from;
                 start = from - cst.offset;
@@ -167,7 +167,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 // 0.5 (PRT-S06): a name index of a port element in an output reads a visible value; an input's declares a binding.
                 const index = segment(part).index;
                 if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
-                    add(n, cst, valueSymbol(n, index), pos + name.length + 1, index.length, path);
+                    add(n, cst, valueSymbol(n, indexName(index)), pos + name.length + 1, index.length, path);
             }
             pos += part.length + 1;
         }
@@ -184,7 +184,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 add(n, cst, symbol(current), pos, parts[i].replace(/\[[^\]]*\]$/, '').length, path);
             const index = segment(parts[i]).index;
             if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
-                add(n, cst, valueSymbol(n, index), pos + parts[i].length - index.length - 1, index.length, path);
+                add(n, cst, valueSymbol(n, indexName(index)), pos + parts[i].length - index.length - 1, index.length, path);
             pos += parts[i].length + 1;
         }
     };

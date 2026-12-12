@@ -1,5 +1,5 @@
 import { AstUtils, CstUtils, type AstNode, type Reference } from 'langium';
-import { decodeQuotedName, formatName, type NameEdition } from './names.js';
+import { indexText, indexName, decodeQuotedName, formatName, type NameEdition } from './names.js';
 import * as a from './generated/ast.js';
 import { STANDARD_LIBRARY, STANDARD_LIBRARY_3_0 } from './standard-library.js';
 /** Shared semantic algorithms have no filesystem or host dependencies. */
@@ -479,7 +479,7 @@ export type StatementReads = { attributes: Set<string>; cells: Set<string>; name
  * What a statement standing in a state reads, directly or through the operations it calls, resolved in the effective
  * structure c (a specialization's or a usage's redefinition replaces the base operation, SIF-R07):
  * - attributes: the attributes of c it reads that no visible local, parameter or binding hides;
- * - cells: the sample cells, as port|member, of its sampled reads (a binding or parameter named like the port hides it);
+ * - cells: the sample cells, as port.member, of its sampled reads (a binding or parameter named like the port hides it);
  * - names: every name it reads, the locals of the flow included, for the own-write re-look (SIF-R08); inside a called
  *   operation only its attribute reads count, since its own locals and parameters are not the machine's.
  * A remote call (a request through a port) reads nothing of c.
@@ -507,7 +507,7 @@ export function statementReads(item: AstNode, c: Structure): StatementReads {
                 const literal = sampled?.element && a.isLiteral(sampled.element) ? sampled.element.number : undefined;
                 if (sampled)
                     for (const element of literal !== undefined ? [`${sampled.port.name}[${literal}]`] : portElements(sampled.port))
-                        out.cells.add(`${element}|${sampled.member.name}`);
+                        out.cells.add(`${element}.${sampled.member.name}`);
             }
             else if (a.isCallExpression(n) && n.target && !n.target.includes('.')) {
                 const op = localOperation(n, n.target, c), b = op && isExecutable(op) ? body(op) : undefined;
@@ -862,7 +862,7 @@ export function entryDeadline(e: a.ScheduleEntry, occurrence?: Structure): numbe
 export function triggerIdentity(e: a.ScheduleEntry): string {
     // A bound index takes every element whatever its name (PRT-S07), so lower[k].frame and lower[j].frame are one trigger.
     const bound = indexBinding(e.endpoint);
-    return (bound !== undefined ? e.endpoint!.replace(`[${bound}]`, '[]') : e.endpoint) ?? e.predecessor ?? (e.period ? String(nanos(e.period)) : e.periodValue ? expressionText(e.periodValue) : '');
+    return (bound !== undefined ? e.endpoint!.replace(`[${indexText(bound)}]`, '[]') : e.endpoint) ?? e.predecessor ?? (e.period ? String(nanos(e.period)) : e.periodValue ? expressionText(e.periodValue) : '');
 }
 export function portMembers(p: a.PortUsage): a.PortMember[] { return p.definition?.ref?.members ?? p.members; }
 export function direction(p: a.PortUsage, m: a.PortMember): 'provides' | 'requires' { return p.reversed ? m.direction === 'provides' ? 'requires' : 'provides' : m.direction; }
@@ -1026,7 +1026,7 @@ export function indexBinding(path: string | undefined): string | undefined {
         return undefined;
     const port = path.split('.').at(-2);
     const index = port === undefined ? undefined : segment(port).index;
-    return index !== undefined && !isLiteralIndex(index) ? index : undefined;
+    return index !== undefined && !isLiteralIndex(index) ? indexName(index) : undefined;
 }
 /**
  * Whether the source endpoint pattern names the concrete endpoint concrete (PRT-S07): the same port and member, and for a
@@ -2105,7 +2105,10 @@ export function sendsExpected(op: Executable, structure: Structure, port: a.Port
         const mp = memberPath(path);
         return !!mp && mp.port === port.name && mp.member === member.name && (mp.index === undefined ? index === undefined : !isLiteralIndex(mp.index) || Number(mp.index) === index);
     };
+    const enclosing = owner(b, isExecutable);
     for (const x of nodes(b)) {
+        if (owner(x, isExecutable) !== enclosing)
+            continue;
         if (member.kind !== 'operation' && a.isSend(x) && names(x.endpoint))
             return true;
         if (a.isCallExpression(x) && x.target.includes('.') && member.kind === 'operation' && names(x.target))

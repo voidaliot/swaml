@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runTests, simulate } from '../../src/simulation/simulator.js';
+import { schedulingNotesOf } from '../../src/migrate/tools.js';
 import { parse, valid } from './helpers.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
 test('SCH-R01 dispatches each simultaneous release once and resumes every waiting flow', async () => {
@@ -331,6 +332,16 @@ test('SCH-R04 (review S4): a part that loops until its sibling sets a flag holds
     }
 });
 
+test('SCH-D01: a nested fork suspends its owner before the following assignment', async () => {
+    const source = spinProbe(true).replace(/while \(not flag\)[\s\S]*?flag = true;/u,
+        'parallel { count = 1; } { count = 2; } flag = true; } { while (not flag) { count = count + 1; } seen = true;');
+    const { warnings } = await valid(source);
+    const warning = /loop of part 2 reads flag, which part 1 of the parallel writes/iu;
+    assert.match(String(warnings.find(d => d.code === 'SW2026')?.message), warning);
+    const notes = await schedulingNotesOf(new Map([['spin.swaml', source]]));
+    assert.match(String(notes.get('spin.swaml')?.find(n => n.message.includes('SW2026'))?.message), warning);
+});
+
 test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling part writes, with nothing in it that waits, is flagged', async () => {
     const warned = async (parts: string, extra = '') => (await parse(`package Test {
   component def W {
@@ -368,6 +379,7 @@ test('SCH-D01 (review S4): only a loop whose own condition reads what a sibling 
     assert.deepEqual(await warned('{ wait 1ms; while (not flag) { n = n + 1; } } { flag = true; }'), []);
     assert.deepEqual(await warned('{ while (not flag) { flag = stop; } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
     assert.deepEqual(await warned('{ while (not flag) { if (stop) { flag = true; } } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
+    assert.deepEqual(await warned('{ while (not flag) { flag = false; if (stop) { flag = true; } } } { stop = true; flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes']);
     // Review: a loop with an empty body ends no step (SCH-R01), so it holds its flow whether or not it runs on a Task.
     assert.deepEqual(await warned('{ while (not flag) { } } { flag = true; }'), ['This loop of part 1 reads flag, which part 2 of the parallel writes, and its body is empty: a round of a loop is no step (SCH-R01), so part 2 cannot run before the loop ends, on a Swaml::Os Task or not, and the loop never sees its write. Restructure the parts (SCH-D01).']);
     // Unplaced, an earlier part takes one step before such a loop starts: only its first statement surely ran.

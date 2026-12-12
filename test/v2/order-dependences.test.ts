@@ -21,6 +21,15 @@ const level = (first: string, latency = '') => `package Test {
 
 test('SCH-R03: the worked example of WP6-R02 is an order dependence of the sample cell, in both reference orders', async () => {
     for (const first of ['component c: Consumer; component p: Producer;', 'component p: Producer; component c: Consumer;']) {
+        const queued = level(first).replace('schedule { on every 20ms slot();', 'operation got(v: int) { } schedule { on receive level.value(v) got(v); on every 20ms slot();');
+        const quoted = await run(level(first).replace(/\blevel\b/gu, "'level|1'"), 40000000);
+        assert.equal(quoted.orderDependences?.[0]?.place, 'Demo.c.level|1.value');
+        const both = await run(queued, 40000000);
+        for (const d of both.orderDependences ?? []) {
+            assert.equal(d.kind, 'portAttribute');
+            assert.deepEqual([d.first.access, d.second.access].sort(), ['read', 'write']);
+        }
+        assert.ok(both.orderDependences?.length);
         const r = await run(level(first), 40000000);
         assert.deepEqual([...new Set((r.orderDependences ?? []).map(d => `${d.kind} ${d.place}`))], ['portAttribute Demo.c.level.value'], first);
         const d = r.orderDependences![0];
@@ -263,10 +272,14 @@ test('SCH-R03 PRT-S02 (review X2): a queue place is a concrete element of a port
     operation m() { while (true) { state Wait { on receive inp[k].e(n) { log = log * 10 + n + k; exit; } } } } schedule { on start m(); } }
   component Demo { component s1: S; component s2: S; component r: R; connect (s1.out, r.inp[0]); connect (s2.out, r.inp[${second}]); }
 }`;
-    const same = brief((await run(source(0), 25000000)).orderDependences);
-    assert.ok(same.includes('queue Demo.r.inp[0].e @20ms: send a2 / send a3'), same.join('\n'));
-    assert.deepEqual(same.filter(s => s.startsWith('queue')), ['queue Demo.r.inp[0].e @20ms: send a2 / send a3']);
-    const two = brief((await run(source(1), 25000000)).orderDependences);
+    const shared = brief((await run(source(1), 25000000)).orderDependences);
+    assert.deepEqual(shared.filter(s => s.startsWith('queue')), ['queue Demo.r.m input @20ms: send a2 / send a3']);
+    const scheduled = (second: number) => source(second).replace(/operation m\(\).*schedule \{ on start m\(\); \}/u,
+        'operation take(k: uint, n: int) { log = log * 10 + k + n; } schedule { on receive inp[k].e(n) take(k, n); }');
+    const same = brief((await run(scheduled(0), 25000000)).orderDependences);
+    assert.ok(same.includes('queue Demo.r.inp[0].e @20ms: send a1 / send a2'), same.join('\n'));
+    assert.deepEqual(same.filter(s => s.startsWith('queue')), ['queue Demo.r.inp[0].e @20ms: send a1 / send a2']);
+    const two = brief((await run(scheduled(1), 25000000)).orderDependences);
     assert.deepEqual(two.filter(s => s.startsWith('queue')), [], two.join('\n'));
 });
 test('SCH-R03 PRT-S02 (review X2): a sample cell place is a concrete element of a port family', async () => {

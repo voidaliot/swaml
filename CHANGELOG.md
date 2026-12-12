@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-12
 
 ### Language
 
@@ -13,6 +13,8 @@
 - Case expectations (issue #88, [ADR 0033](docs/decisions/0033-case-expectations.md), EXP-G01 to EXP-R04): `expect door.antiPinch.wd.alive(true) from check to door.wdgM within 20ms;` states a message between parts of a case's subject, which the run checks at its offer, in script order and only from the instant of the script's last send, call, wait or receive; it settles at the end of the instant start + D (a plain `expect` at the end of the instant it starts in), its window is compared by instant, and the messages of one instant are assigned to the expectations met in it, one each, so the order of equal-time work, and so a deployment, never changes the verdict; a case with `expect` ends the instant in which its script ends before the run stops (approver rulings, open for the owner). It never sends or injects. What is missing (part, port, member, route or operation) is SW2030 with the missing piece as diagnostic data, a `from` operation that never sends the member warns with SW2031, and a missed expectation fails the case with reason `Expectation` and the nearest message sent instead. New trace kinds `expect` and `expectWait`. `expect`, `from` and `within` are contextual words of 0.5. [Example 67](examples/67-case-expectations.swaml).
 
 ### Migration and diagnostics
+
+- SW2026 and `swaml migrate` flag a loop waiting on a sibling assignment after a nested `parallel`. The sibling has to wait for its own parts before it can assign (SCH-D01).
 
 - Require explicit acceptance of interruptible wait expiry ties with `--allow-timer-ties`. A 0.4 state timer wins over a simultaneous delivery that could interrupt a 3.2 wait. Review the release-instant difference too.
 - Preserve comments in retired record and result declarations, infer contextual record types in array comparisons and skip quoted names during old-syntax diagnosis.

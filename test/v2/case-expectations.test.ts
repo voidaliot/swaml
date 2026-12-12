@@ -486,6 +486,15 @@ test('EXP-R01 (review round 3) a send in a part of a parallel of a called operat
   component s: S;
   use case C of s { expect s.x.o.a(1) from ${from} to s.sink within 10ms; }
 }`;
+    const nested = source('go').replace('operation go() { helper(); }', 'operation go() { operation inner() { send o.a(1); } }');
+    assert.ok((await valid(nested)).warnings.some(d => d.code === 'SW2031'));
+    assert.ok(!(await valid(nested.replace('send o.a(1); } }', 'send o.a(1); } inner(); }'))).warnings.some(d => d.code === 'SW2031'));
+    // EXP-R05: the script can finish before another activation fails in the same instant.
+    const late = await valid(source('go').replace('operation go() { helper(); }',
+        'operation go() { send o.a(1); var n: int = 0; while (n < 500) { n = n + 1; } fail "late"; }'));
+    const limited = runCase([late.model], 'P::C', { untilNs: 30_000_000, maxSteps: 80 });
+    assert.deepEqual([limited.result, limited.reason, limited.message], ['inconclusive', 'limit', 'The step limit came before the final instant completed.']);
+    assert.equal(runCase([late.model], 'P::C', { untilNs: 30_000_000, maxSteps: 10000 }).reason, 'run-failure');
     for (const from of ['helper', 'go']) {
         const r = await valid(source(from));
         assert.equal(runCase([r.model], 'P::C', { untilNs: 30_000_000 }).result, 'pass', from);

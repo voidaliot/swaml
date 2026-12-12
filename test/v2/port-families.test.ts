@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { formatDocument } from '../../src/language/formatter.js';
+import { formatPath, parsePathInput } from '../../src/language/names.js';
 import { semanticIndex } from '../../src/language/path-services.js';
 import { checkBinding } from '../../src/language/binding.js';
 import { projectModel } from '../../src/language/projection.js';
@@ -246,6 +247,19 @@ test('PRT-T01 (approver ruling P9) a binding names element routes as name[i] und
     assert.deepEqual(result.findings.filter(x => x.severity === 'error').map(x => `${x.identity}: ${x.reason}`), ['Demo.link: no connection route of Test::Plan has this identity']);
 });
 
+test('PRT-S06 PRT-S07 a quoted numeric name reads or binds an index, never a literal', async () => {
+    const source = model(HUB.replace(/\bk\b/gu, "'1'"));
+    const r = await valid(source);
+    const run = simulate([r.model], 'Test::Demo', { untilNs: 2_500_000 });
+    assert.deepEqual(run.stores['Demo.hub'], { last: [2, 2], seen: 20 });
+    assert.equal(run.stores['Demo.chans[0]'].acks, 300);
+    assert.equal(run.stores['Demo.chans[1]'].acks, 300);
+    const refs = semanticIndex([r.model]).filter(x => x.symbol.name === '1' && !x.declaration);
+    assert.deepEqual(refs.map(x => r.doc.textDocument.getText(x.range)), Array(4).fill("'1'"));
+    for (const path of ["p['1'].e", "p['my index'].e", "p['operation'].e", "p[1].e", "p['\\'1\\''].e"])
+        assert.equal(formatPath(parsePathInput(path)), path);
+});
+
 test('PRT-S06 PRT-S07 references and rename follow a port family through element paths, a read index and a bound index', async () => {
     const source = model(HUB.replace('operation take(k: uint, f: int) { last[k] = f; seen = lower[k].level; send lower[k].ack(f * 100); }', 'operation take(k: uint, f: int) { last[k] = f; seen = lower[k].level; var j: uint = k; send lower[j].ack(f * 100); }'));
     const r = await valid(source);
@@ -310,6 +324,8 @@ test('review N3 N4 an addition entry that differs only in the name of its bound 
   component def X specializes S { component h { schedule { on receive inp[j].tick(n) take(j, n); } } }
 }`;
     const r = await parse(source);
+    const quoted = await parse(source.replace(/\bj\b/gu, "'1'"));
+    assert.equal((quoted.doc.diagnostics ?? []).filter(d => d.code === 'SW2023').length, 1);
     const warnings = (r.doc.diagnostics ?? []).filter(d => d.code === 'SW2023').map(d => d.message);
     assert.deepEqual(warnings, ['Entry on receive inp[j].tick take is already inherited from A::H; this one is ignored. Write redefines to replace it.']);
 });

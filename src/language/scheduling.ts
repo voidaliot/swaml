@@ -48,7 +48,7 @@ const own = (part: a.Block): AstNode[] => nodes(part).filter(n => owner(n, isExe
  */
 export function mayWait(n: AstNode, c: Structure | undefined): AstNode | undefined {
     for (const x of nodes(n)) {
-        if (a.isWait(x) || a.isReceive(x) || a.isStateStep(x) || a.isParallel(x) && x !== n)
+        if (a.isWait(x) || a.isReceive(x) || a.isStateStep(x) || a.isParallel(x))
             return x;
         if (a.isCallExpression(x)) {
             if (x.target.includes('.'))
@@ -131,7 +131,7 @@ export function spinningLoops(p: a.Parallel, c: Structure | undefined = containe
             for (let changed = true; changed;) {
                 changed = false;
                 for (const x of [...self])
-                    if (!selfAssigns.some(w => placeRoot(w.target) === x && dependsOn(w, loop).every(d => !sibling.has(d) || self.has(d)))) {
+                    if (selfAssigns.some(w => placeRoot(w.target) === x && dependsOn(w, loop).some(d => sibling.has(d) && !self.has(d)))) {
                         self.delete(x);
                         changed = true;
                     }

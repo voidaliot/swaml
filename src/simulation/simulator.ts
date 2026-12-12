@@ -2,6 +2,7 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
+import { indexName } from '../language/names.js';
 import { connectionPairs, packageConnectionPairs, pairIdentity, portElements, portSize, endpointMatches, concreteIndex, indexBinding, segment, isLiteralIndex, expectation, type Expectation } from '../language/semantic.js';
 import { spinningLoops, type SpinningLoop } from '../language/scheduling.js';
 import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind } from './order.js';
@@ -657,6 +658,8 @@ function caseResult(models: a.Model[], s: a.Scenario, options: SimulationOptions
         return fail(f.failure.code, f.failure.message, f.at && statementIdentity(f.at), first.timeNs);
     if (first)
         return fail('run-failure', `${first.subject} failed: ${String(first.reason)}${first.message ? ' (' + String(first.message) + ')' : ''}.`, first.source, first.timeNs, { observed: first.subject });
+    if (f?.done && run.status === 'limit')
+        return { ...base, result: 'inconclusive', reason: 'limit', message: 'The step limit came before the final instant completed.', timeNs: run.timeNs, run };
     if (f?.done)
         return { ...base, result: 'pass', timeNs: run.timeNs, run };
     // The run ended before the script completed, without a failed check.
@@ -683,7 +686,7 @@ class Interpreter {
     private aliases = new Map<string, string>();
     private routes: Route[] = [];
     private queues = new Map<string, Message[]>();
-    /** Sample cells by port occurrence and member, `${port}|${member}` (WP6-R01). */
+    /** Sample cells by port occurrence and member, `${port}.${member}` (WP6-R01). */
     private cells = new Map<string, SampleCell>();
     /** Activations that have not completed, in release order; completed ones never act again. */
     private frames = new Set<Frame>();
@@ -1596,14 +1599,14 @@ class Interpreter {
                             throw new RuntimeFault('Bounds');
                         element = `${sampled.port.name}[${index}]`;
                     }
-                    const key = `${f.c.path}.${element}|${sampled.member.name}`, cell = this.cells.get(key);
+                    const key = `${f.c.path}.${element}.${sampled.member.name}`, cell = this.cells.get(key);
                     if (!cell)
                         throw new RuntimeFault('Type', `${e.path} has no sample cell`);
                     f.sampled ??= new Map();
                     if (!f.sampled.has(key)) {
                         f.sampled.set(key, copy([cell.value])[0]);
                         // SCH-R03: the first read of a cell in a segment reads the live cell.
-                        this.accessed(f, key.replace('|', '.'), 'portAttribute', 'read', e);
+                        this.accessed(f, key, 'portAttribute', 'read', e);
                     }
                     value = copy([f.sampled.get(key)!])[0];
                     steps = sampled.steps;
@@ -1934,14 +1937,14 @@ class Interpreter {
         const destination = this.ports.get(target);
         if (!destination)
             return `${target}.${member}`;
-        const { c, p } = destination, endpointName = `${p.name}.${member}`;
+        const { c, local } = destination, endpointName = `${local}.${member}`;
         const received = (n: AstNode | undefined): Set<string> => new Set(n ? nodes(n).flatMap(x => a.isReceiveBranch(x) ? [x.endpoint] : []) : []);
         this.scriptReceives ??= received(this.script);
-        if (this.script && this.scriptReceives.has(`${c.path}.${endpointName}`))
+        if (this.script && anyMatches(this.scriptReceives, `${c.path}.${endpointName}`))
             return `${identity(this.script)} input`;
         const known = this.takers.get(c.structure) ?? this.takers.set(c.structure, new Map()).get(c.structure)!;
         if (!known.has(endpointName))
-            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => this.owned(op).has(endpointName) || received(body(op)).has(endpointName))?.name);
+            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => anyMatches(this.owned(op), endpointName) || anyMatches(received(body(op)), endpointName))?.name);
         const taker = known.get(endpointName);
         return taker === undefined ? `${target}.${member}` : `${c.path}.${taker} input`;
     }
@@ -2773,7 +2776,7 @@ class Interpreter {
         return r;
     }
     /**
-     * The read set of a waiting machine's current state (SIF-R07): the attributes and sample cells (occurrence path, port|member)
+     * The read set of a waiting machine's current state (SIF-R07): the attributes and sample cells (occurrence path, port.member)
      * read by the statements standing in its levels; event lines' blocks and on entry/on exit are not in it.
      */
     private readSet(g: Frame): { attributes: Set<string>; cells: Set<string> } {
@@ -2840,7 +2843,7 @@ class Interpreter {
      * state that also names the member in a line is not woken: the delivery itself makes its one look, with the message.
      */
     private cellUpdated(m: Message): void {
-        const destination = this.ports.get(m.target), cell = `${m.target}|${m.member}`;
+        const destination = this.ports.get(m.target), cell = `${m.target}.${m.member}`;
         if (!destination)
             return;
         const endpointName = `${destination.local}.${m.member}`;
@@ -2886,7 +2889,7 @@ class Interpreter {
         const parts = path.split('.'), at = parts.length - 2, seg = at >= 0 ? segment(parts[at]) : undefined;
         if (!seg || seg.index === undefined || isLiteralIndex(seg.index))
             return path;
-        const value = scope.get(seg.index)?.value;
+        const value = scope.get(indexName(seg.index))?.value;
         if (!value)
             throw new RuntimeFault('Type', `${seg.index} is not a value here`);
         const { c, local } = this.portOf(f, path), port = members(c.structure).filter(a.isPortUsage).find(x => x.name === segment(local.split('.')[0]).name), index = Number(value.data);
@@ -3235,15 +3238,15 @@ class Interpreter {
             const type = typeKey(ep.member.type);
             // Every element of a sampled family member has its cell (PRT-S02).
             for (const element of portElements(ep.port))
-                this.cells.set(`${c.path}.${element}|${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: anyMatches(owned, `${element}.${member}`), offer: 0 });
+                this.cells.set(`${c.path}.${element}.${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: anyMatches(owned, `${element}.${member}`), offer: 0 });
         }
     }
     private offer(message: Message): void {
         // SCH-R03: a message carries its sender's happens-before context (a reply its server's, not its request's).
         message.cause = this.current ? this.happens.cause(this.current.flow, this.current.frame?.id ?? this.current.flow) : undefined;
-        const { route } = message, policy = this.policyOf(route, message.member), key = `${route.id}|${message.source}|${message.target}|${message.member}|${message.kind === 'reply' ? 'reply' : 'input'}`;
+        const { route } = message, policy = this.policyOf(route, message.member), key = JSON.stringify([route.id, message.source, message.target, message.member, message.kind === 'reply' ? 'reply' : 'input']);
         // A sampled member updates its cell at each delivery (WP6-R02); without a consuming owner it has no queue (WP6-R04).
-        const cell = message.kind === 'attribute' ? this.cells.get(`${message.target}|${message.member}`) : undefined, queued = !cell || cell.consumed;
+        const cell = message.kind === 'attribute' ? this.cells.get(`${message.target}.${message.member}`) : undefined, queued = !cell || cell.consumed;
         let queue = this.queues.get(key);
         if (!queue && queued) {
             queue = [];

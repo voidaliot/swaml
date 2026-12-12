@@ -255,8 +255,10 @@ export class OrderTracker {
     access(place: string, kind: OrderPlaceKind, who: OrderFlow, info: OrderAccess): void {
         if (this.off)
             return;
-        const list = this.places.get(place) ?? [];
-        if (!list.length) this.places.set(place, list);
+        // A sampled member's queue and value cell share a path and have independent access histories.
+        const id = kind + '\u0000' + place;
+        const list = this.places.get(id) ?? [];
+        if (!list.length) this.places.set(id, list);
         const clock = this.clock(who.flow), n = clock.get(who.flow) ?? 0;
         this.spend(list.length);
         let same: Access | undefined;
@@ -282,7 +284,7 @@ export class OrderTracker {
     }
     private report(place: string, kind: OrderPlaceKind, first: OrderAccess, second: OrderAccess): void {
         // One record per place and statement pair (in either order).
-        const key = `${place}\u0000${[first.source ?? first.activation, second.source ?? second.activation].sort().join('\u0000')}`;
+        const key = `${kind}\u0000${place}\u0000${[first.source ?? first.activation, second.source ?? second.activation].sort().join('\u0000')}`;
         if (this.keys.has(key))
             return;
         this.keys.add(key);

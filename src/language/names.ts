@@ -81,11 +81,19 @@ export function formatName(name: string, edition: NameEdition | number = SWAML_L
 export function formatQualifiedName(name: string, edition: NameEdition | number = SWAML_LANGUAGE_VERSION): string { const e = editionOf(edition); return name.split('::').map(part => formatName(part, e)).join('::'); }
 /** A name in single quotes with escapes, whatever its spelling, for example 'Pump'. */
 export function quoteName(name: string): string { return `'${name.replace(/[\\']/g, c => '\\' + c)}'`; }
-/** Source spelling of an occurrence or member path; literal indexes and basic index names (PRT-S06) stay unquoted. */
+/** Index names use decoded text except where it would collide with a literal or its escaped spelling. */
+export const indexText = (name: string): string => /^\d+$|^'/u.test(name) ? quoteName(name) : name;
+export const indexName = (text: string): string => text.startsWith("'") ? decodeQuotedName(text) : text;
+/** Source spelling of an occurrence or member path, including port family indices (PRT-S06). */
 export function formatPath(path: string, edition: NameEdition | number = SWAML_LANGUAGE_VERSION): string {
     edition = editionOf(edition);
     const colon = path.lastIndexOf('::'), head = colon < 0 ? '' : formatQualifiedName(path.slice(0, colon), edition) + '::';
-    return head + path.slice(colon < 0 ? 0 : colon + 2).split('.').map(part => { const [, name, index] = /^(.*?)((?:\[(?:\d+|[_a-zA-Z]\w*)\])?)$/.exec(part)!; return formatName(name, edition) + index; }).join('.');
+    return head + path.slice(colon < 0 ? 0 : colon + 2).split('.').map(part => {
+        const match = /^(.*?)\[([^\]]*)\]$/u.exec(part);
+        if (!match) return formatName(part, edition);
+        const index = match[2];
+        return formatName(match[1], edition) + '[' + (/^\d+$/u.test(index) ? index : formatName(indexName(index), edition)) + ']';
+    }).join('.');
 }
 /** Name services bound to one edition, for hosts that pass them as callbacks: namesFor('2.2').formatName. */
 export function namesFor(edition: NameEdition) {
@@ -105,8 +113,10 @@ export function parsePathInput(text: string): string {
             out += value[i];
             continue;
         }
+        let name = '';
         for (i++; i < value.length && value[i] !== "'"; i++)
-            out += value[i] === '\\' && i + 1 < value.length ? value[++i] : value[i];
+            name += value[i] === '\\' && i + 1 < value.length ? value[++i] : value[i];
+        out += out.trimEnd().endsWith('[') ? indexText(name) : name;
     }
     return out.replace(/\s*(::|\.|\[)\s*/g, '$1').replace(/\s*\]/g, ']');
 }

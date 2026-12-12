@@ -3,7 +3,7 @@ import type { Range } from 'vscode-languageserver';
 import type { LangiumServices } from 'langium/lsp';
 import * as a from './generated/ast.js';
 import { associatedOccurrences, associationOccurrences, associationPairs, associationTargets, isAssociationList, caseRead, conditionalType, caseTarget, isPlace, pathSteps, placeRoot, valueSteps, walkParts, type PartProblem, type Step, testCanAccess, caseCallAccess, caseCallRestriction, allowsSuspendingCall, connectionRoutes, designComponent, interfaceOnly, packageEndpoint, packageOccurrences, expressionTypes, OCCURRENCE_LIMIT, PORT_COUNT_LIMIT, PORT_ELEMENT_LIMIT, portElementCount, occurrenceCount, workspaceModels, assignable, body, compatibility, constantNumber, direction, effectiveQos, effects, endpoint, entryKey, identity, integral, isExecutable, isNode, localOperation, memberEndpoint, members, nanos, nodes, numeric, occurrences, owner, resolve, schedule, signature, typeKey, type Executable, type Node, type Structure, portMembers } from './semantic.js';
-import { MESSAGE_SPELLING, decodeQuotedName, formatName, formatPath, formatQualifiedName, nameProblem } from './names.js';
+import { MESSAGE_SPELLING, indexName, indexText, decodeQuotedName, formatName, formatPath, formatQualifiedName, nameProblem } from './names.js';
 import { staleWrite, STALE_READ_WORK_LIMIT, type StaleReadBudget, type Summary } from './stale-read.js';
 const EXPRESSION_TYPES = new Set(['ConditionalExpression', 'BinaryExpression', 'UnaryExpression', 'Literal', 'CallExpression', 'TryExpression', 'ReferenceExpression', 'RecordLiteral', 'ArrayLiteral']);
 /** Whether an expression is inside a conditional expression (WP2-S04). */
@@ -718,7 +718,7 @@ export class SwamlValidator {
             this.report(n, 'SW2002', `${name} is a single port and takes no index (PRT-D01).`, false, range);
             return false;
         }
-        const text = typeof index === 'string' ? index : a.isLiteral(index) && index.number !== undefined && !index.$cstNode?.text.includes('.') ? String(index.number) : a.isReferenceExpression(index) && !index.index && !index.selectors.length && !index.path.includes('.') && !index.path.includes('::') ? index.path : undefined;
+        let text = typeof index === 'string' ? index : a.isLiteral(index) && index.number !== undefined && !index.$cstNode?.text.includes('.') ? String(index.number) : a.isReferenceExpression(index) && !index.index && !index.selectors.length && !index.path.includes('.') && !index.path.includes('::') ? indexText(index.path) : undefined;
         if (text === undefined) {
             this.report(n, 'SW2002', `The index of port ${name} is a literal or a name: write the value into a local first (PRT-D07).`, false, typeof index === 'string' ? range : {});
             return false;
@@ -730,6 +730,7 @@ export class SwamlValidator {
             }
             return true;
         }
+        text = indexName(text);
         if (input) {
             if (env.has(text)) {
                 this.report(n, 'SW2001', `${formatName(text, MESSAGE_SPELLING)} in ${name}[${formatName(text, MESSAGE_SPELLING)}] binds the index of the element a message comes through, and ${formatName(text, MESSAGE_SPELLING)} is already visible here: name the index differently (PRT-D08).`, false, range);
@@ -1595,6 +1596,7 @@ export class SwamlValidator {
     private indexBound(n: AstNode, port: a.PortUsage, index: string | undefined, env: Env, result: Env): Env {
         const valid = this.portIndex(n, 'endpoint', port, index, env, true, 'SW2005');
         if (index !== undefined && !isLiteralIndex(index)) {
+            index = indexName(index);
             if (valid && result.has(index) && !env.has(index))
                 this.report(n, 'SW2002', `${formatName(index, MESSAGE_SPELLING)} names both the index and a value of the message (PRT-D08).`, false, this.at(n, 'endpoint'));
             // Bound also after an index error, so its uses add no unknown-name errors (review N2).
