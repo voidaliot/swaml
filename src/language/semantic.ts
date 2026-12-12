@@ -886,11 +886,42 @@ export function portElements(p: a.PortUsage): string[] {
     return size === undefined ? [p.name] : Array.from({ length: size }, (_, i) => `${p.name}[${i}]`);
 }
 /**
+ * PRT-S03 to PRT-S05. A traversal resolves both ends during family expansion and again for each
+ * concrete pair. Index the effective members of each structure once in that traversal. Keep the
+ * first declaration of each kind, just as find() does during recovery from duplicate names.
+ * The index must not outlive this synchronous pass: a rebuild can relink an unchanged usage.
+ */
+export function connectionResolver(owner: Structure) {
+    const index = new Map<Structure, { parts: Map<string, a.ComponentUsage>; ports: Map<string, a.PortUsage> }>();
+    const lookup = (structure: Structure) => {
+        let found = index.get(structure);
+        if (!found) {
+            found = { parts: new Map(), ports: new Map() };
+            for (const member of members(structure)) {
+                if (a.isComponentUsage(member) && !found.parts.has(member.name))
+                    found.parts.set(member.name, member);
+                if (a.isPortUsage(member) && !found.ports.has(member.name))
+                    found.ports.set(member.name, member);
+            }
+            index.set(structure, found);
+        }
+        return found;
+    };
+    return {
+        endpoint: (path: string) => resolveEndpoint(owner, path, lookup),
+        pairs: (link: a.Connect) => pairEnds(resolveEnd(owner, link.source, lookup), resolveEnd(owner, link.target, lookup))
+    };
+}
+type EndLookup = (structure: Structure) => { parts: ReadonlyMap<string, a.ComponentUsage>; ports: ReadonlyMap<string, a.PortUsage> };
+/**
  * The connection end at path in c, one port: an owned port or a port of an immediate child, with the literal index a
  * part family member needs and the literal index a port family element needs (PRT-S03), such as channels[0].lower,
  * lower[1] or hub.lower[0]. A family named without its index is no single end: connectionPairs expands it (PRT-S04).
  */
-export function endpoint(c: Structure, path: string): {
+export function endpoint(c: Structure, path: string) {
+    return resolveEndpoint(c, path);
+}
+function resolveEndpoint(c: Structure, path: string, lookup?: EndLookup): {
     port: a.PortUsage;
     structure: Structure;
     child: boolean;
@@ -902,7 +933,7 @@ export function endpoint(c: Structure, path: string): {
     let structure = c;
     if (parts.length === 2) {
         const match = /^(.+?)(?:\[(\d+)\])?$/.exec(parts[0]);
-        const child = match && members(c).filter(a.isComponentUsage).find(x => x.name === match[1]);
+        const child = match && (lookup ? lookup(c).parts.get(match[1]) : members(c).filter(a.isComponentUsage).find(x => x.name === match[1]));
         const size = child ? partSize(child) : undefined;
         if (!child || (size !== undefined ? match![2] === undefined || Number(match![2]) >= size : match![2] !== undefined))
             return undefined;
@@ -911,7 +942,7 @@ export function endpoint(c: Structure, path: string): {
     else if (parts.length !== 1)
         return undefined;
     const { name, index } = segment(parts.at(-1)!);
-    const port = members(structure).filter(a.isPortUsage).find(x => x.name === name);
+    const port = lookup ? lookup(structure).ports.get(name) : members(structure).filter(a.isPortUsage).find(x => x.name === name);
     if (!port)
         return undefined;
     const size = portSize(port);
@@ -927,11 +958,11 @@ export function endpoint(c: Structure, path: string): {
 export type EndProblem = { kind: 'unknown' } | { kind: 'single'; port: a.PortUsage; index: string } | { kind: 'range'; port: a.PortUsage; index: string; size: number } | { kind: 'twoFamilies'; part: string; port: string };
 /** A connection end expanded to its ports (PRT-S04): one element path, or every element of the one family it names without an index. */
 export type ExpandedEnd = { ends: string[]; port: a.PortUsage; child: boolean; family?: { name: string; size: number; kind: 'part' | 'port' } } | { problem: EndProblem };
-function expandFrom(heads: { name: string; structure: Structure; prefix: string[]; family?: { name: string; size: number } } | undefined, child: boolean, portSegment: string): ExpandedEnd {
+function expandFrom(heads: { name: string; structure: Structure; prefix: string[]; family?: { name: string; size: number } } | undefined, child: boolean, portSegment: string, lookup?: EndLookup): ExpandedEnd {
     if (!heads)
         return { problem: { kind: 'unknown' } };
     const { name, index } = segment(portSegment);
-    const port = members(heads.structure).filter(a.isPortUsage).find(x => x.name === name);
+    const port = lookup ? lookup(heads.structure).ports.get(name) : members(heads.structure).filter(a.isPortUsage).find(x => x.name === name);
     if (!port)
         return { problem: { kind: 'unknown' } };
     const size = portSize(port);
@@ -953,20 +984,23 @@ function expandFrom(heads: { name: string; structure: Structure; prefix: string[
 }
 /** Expands one end of a connection of c (PRT-S03, PRT-S04). */
 export function expandEnd(c: Structure, path: string): ExpandedEnd {
+    return resolveEnd(c, path);
+}
+function resolveEnd(c: Structure, path: string, lookup?: EndLookup): ExpandedEnd {
     const parts = path.split('.');
     if (parts.length === 1)
-        return expandFrom({ name: '', structure: c, prefix: [''] }, false, parts[0]);
+        return expandFrom({ name: '', structure: c, prefix: [''] }, false, parts[0], lookup);
     if (parts.length !== 2)
         return { problem: { kind: 'unknown' } };
     const match = /^(.+?)(?:\[(\d+)\])?$/.exec(parts[0]);
-    const child = match && members(c).filter(a.isComponentUsage).find(x => x.name === match[1]);
+    const child = match && (lookup ? lookup(c).parts.get(match[1]) : members(c).filter(a.isComponentUsage).find(x => x.name === match[1]));
     const size = child ? partSize(child) : undefined;
     // A part index keeps the 0.4 rule and message: a family member needs a literal in range, a single part none.
     if (!child || (match![2] !== undefined && (size === undefined || Number(match![2]) >= size)))
         return { problem: { kind: 'unknown' } };
     const family = size !== undefined && match![2] === undefined ? { name: child.name, size } : undefined;
     const prefix = family ? Array.from({ length: size! }, (_, i) => `${match![1]}[${i}]`) : [parts[0]];
-    return expandFrom({ name: child.name, structure: child, prefix, ...(family ? { family } : {}) }, true, parts[1]);
+    return expandFrom({ name: child.name, structure: child, prefix, ...(family ? { family } : {}) }, true, parts[1], lookup);
 }
 /** Expands one end of a package connection, occurrence.port, occurrence.port[i] or a whole port family (PRT-S03, PRT-S04). */
 export function expandPackageEnd(p: a.Package, path: string): ExpandedEnd {
@@ -1219,9 +1253,10 @@ export function sampledReadForm(e: a.ReferenceExpression, c: Structure): { port:
 export function forwardedPorts(c: Structure): Set<string> {
     // Each element of a boundary family is forwarded on its own (PRT-S04), so the set holds element paths such as lower[0].
     const result = new Set<string>();
+    const resolver = connectionResolver(c);
     for (const link of members(c).filter(a.isConnect))
-        for (const pair of connectionPairs(c, link).pairs) {
-            const l = endpoint(c, pair.source), r = endpoint(c, pair.target);
+        for (const pair of resolver.pairs(link).pairs) {
+            const l = resolver.endpoint(pair.source), r = resolver.endpoint(pair.target);
             if (l && r && l.child !== r.child)
                 result.add(l.child ? pair.target : pair.source);
         }
@@ -1509,12 +1544,13 @@ export function connectionRoutes(scope: Structure | a.Package) {
         owner?: string;
         ends: string[];
     }[] = [];
-    for (const o of occ)
+    for (const o of occ) {
+        const resolver = connectionResolver(o.structure);
         for (const link of members(o.structure).filter(a.isConnect)) {
             // A connection of whole family ends makes one route per pair (PRT-S04, PRT-S05).
             const base = o.path + '.' + (link.name ?? '@' + links.length);
-            for (const pair of connectionPairs(o.structure, link).pairs) {
-                const l = endpoint(o.structure, pair.source), r = endpoint(o.structure, pair.target);
+            for (const pair of resolver.pairs(link).pairs) {
+                const l = resolver.endpoint(pair.source), r = resolver.endpoint(pair.target);
                 if (!l || !r)
                     continue;
                 const paths = [o.path + '.' + pair.source, o.path + '.' + pair.target];
@@ -1524,6 +1560,7 @@ export function connectionRoutes(scope: Structure | a.Package) {
                     links.push({ node: link, id: pairIdentity(base, pair), owner: o.path, ends: paths });
             }
         }
+    }
     if (a.isPackage(scope))
         scope.connections.forEach((link, i) => {
             for (const pair of packageConnectionPairs(scope, link).pairs)

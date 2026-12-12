@@ -3,10 +3,10 @@ import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
 import { indexName } from '../language/names.js';
-import { connectionPairs, packageConnectionPairs, pairIdentity, portElements, portSize, endpointMatches, concreteIndex, indexBinding, segment, isLiteralIndex, expectation, type Expectation } from '../language/semantic.js';
+import { connectionResolver, packageConnectionPairs, pairIdentity, portElements, portSize, endpointMatches, concreteIndex, indexBinding, segment, isLiteralIndex, expectation, type Expectation } from '../language/semantic.js';
 import { spinningLoops, type SpinningLoop } from '../language/scheduling.js';
 import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind } from './order.js';
-import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
+import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
 export interface SimulationOptions {
@@ -977,10 +977,11 @@ class Interpreter {
                 initializing = undefined;
                 this.initializeCells(c, fake);
                 this.log('initialize', c.path, { definition: identity(c.structure) });
+                const resolver = connectionResolver(c.structure);
                 for (const [connectorIndex,l] of members(c.structure).filter(a.isConnect).entries())
                     // A connection of whole family ends is one route or alias per joined pair (PRT-S04, PRT-S05).
-                    for (const pair of connectionPairs(c.structure, l).pairs) {
-                        const left = endpoint(c.structure, pair.source)!, right = endpoint(c.structure, pair.target)!;
+                    for (const pair of resolver.pairs(l).pairs) {
+                        const left = resolver.endpoint(pair.source)!, right = resolver.endpoint(pair.target)!;
                         if (left.child !== right.child)
                             this.aliases.set(`${c.path}.${left.child ? pair.target : pair.source}`, `${c.path}.${left.child ? pair.source : pair.target}`);
                         else
