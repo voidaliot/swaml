@@ -32,4 +32,4 @@ package ClockExample {
 
 Use explicit units for time, even at zero. Counts, indexes and priorities remain integers. A name previously written `duration` must be quoted as `'duration'`. The view importer does not rewrite these values. The simulation and diagram data formats keep their nanosecond fields.
 
-On a task, `period` sets the allowed grid of periodic releases. The software schedule creates the releases. A positive `responseBound` must fit every explicit deadline and adds no simulation time. See the [complete task example](../libraries/README.md).
+On a task, `period` sets the allowed grid of periodic releases. The software schedule creates the releases. A positive `responseBound` must fit every explicit deadline and adds no simulation time. See the [task placement rules](spec/04-systems-and-conformance.md#41-deployment) for the full constraints.
