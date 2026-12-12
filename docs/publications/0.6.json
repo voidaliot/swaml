@@ -61,7 +61,7 @@
     },
     {
       "path": "docs/MIGRATION_0_6.md",
-      "sha256": "45170fc20fbdc71ac921af11f3efe5790bcbe9ce55532b078baf2fa77f2f1f2e"
+      "sha256": "58e0eecb927ec5e6f6cc545031813ba771eec995f3852bf66a41b0dcd712d0cb"
     },
     {
       "path": "docs/MIGRATION_0_5.md",
@@ -517,7 +517,7 @@
     },
     {
       "path": "docs/SWAML-0.6-Reference.md",
-      "sha256": "7ffdf00d2c3c699237bdea700fa1192d8a3fc65bc69b40f02dee6145f0f6a2ba"
+      "sha256": "af9fd3f2cf17fdc8b9e969039b01d3aed6f69fa2a0fce28fa0966d8f51773174"
     },
     {
       "path": "spec/binding.schema.json",
