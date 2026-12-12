@@ -707,7 +707,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "Replaces an inherited member, part or schedule entry instead of adding to it.",
       "usage": "component fast: Poller {\n  redefines const attribute periodMs: uint = 4;\n}",
-      "example": "(redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName] ('[' size=INT ']')?)? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');",
+      "example": "(redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName])? ('[' size=INT ']')? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');",
       "contextual": false,
       "productions": [
         "ComponentUsage",

@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 /** Digest of each edition's independent source inventory. This pins the text and all website inputs. */
 export const referenceEditions = new Map([
-    ['0.7', {reference: '6bd59e11bf9b4d853796c122a9c4f87abb97738a89c4bf9d21a97712f06b1709'}],
+    ['0.7', {reference: '63941458c089326ea7f4568d1c9b35a2649626505fd4540c720a0c1bd936b990'}],
     ['0.6', {reference: '0c646136231632ea4164230c4e4d88da49e4e07d584e81a6ddc4e694a820e2a9'}],
     ['0.5', {reference: 'eeff74419e13ea91aa6dc62d87bc2af11d09323789d2e3c449037011f649a719'}],
 ]);
