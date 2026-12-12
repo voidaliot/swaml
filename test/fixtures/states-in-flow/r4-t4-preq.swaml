@@ -17,7 +17,7 @@ package T4 {
     component t: Task {
       redefines const attribute kind: TaskKind = TaskKind.basic;
       redefines const attribute priority: uint = 20;
-      redefines const attribute periodNs: uint = 10ms;
+      redefines const attribute period: duration = 10ms;
     }
   }
   component ecu: Ecu;

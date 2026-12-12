@@ -303,7 +303,7 @@ test('VEW-M02 VEW-M03: swaml migrate prints the edition it reads, every side fil
         assert.deepEqual(JSON.parse(readFileSync(side, 'utf8')).views.map((v: SavedView) => v.name), ['overview', 'locks']);
         assert.doesNotMatch(readFileSync(source, 'utf8'), /^\s*(view|import Swaml::Views)/mu);
         const again = cli(dir, 'repo/models');
-        assert.match(again.stdout, /already swa\.ml 0\.6/u);
+        assert.match(again.stdout, /no 0\.4 views to extract/u);
     }
     finally {
         rmSync(dir, { recursive: true, force: true });

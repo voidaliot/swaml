@@ -218,7 +218,7 @@ export async function migrateCommand(args: string[]): Promise<number> {
             continue;
         }
         if (r.current)
-            console.log(`${shown(file)}: already swa.ml 0.6, nothing to migrate`);
+            console.log(`${shown(file)}: no 0.4 views to extract. Validate time values separately for 0.7.`);
         if (r.text === undefined)
             continue;
         const removed = (kind: string) => (r.removedViews ?? []).filter(x => x.kind === kind).length;

@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.6",
-  "edition": "0.6",
+  "languageVersion": "0.7",
+  "edition": "0.7",
   "style": {
     "background": "white",
     "stroke": "#171717",
@@ -13,7 +13,7 @@
     {
       "id": "package",
       "title": "Packages and imports",
-      "context": "swa.ml 0.6; Hello::Demo",
+      "context": "swa.ml 0.7; Hello::Demo",
       "syntax": "component Demo {\n    component sender: Sender;\n    component receiver: Receiver;\n    connect (sender.output, receiver.input);\n  }",
       "model": "examples/01-hello.swaml",
       "subject": "Hello::Demo",
@@ -32,9 +32,9 @@
         "package",
         "import"
       ],
-      "drawing": "docs/notation/0.6/package.svg",
-      "scene": "docs/notation/0.6/package.scene.json",
-      "raster": "docs/notation/0.6/package.png",
+      "drawing": "docs/notation/0.7/package.svg",
+      "scene": "docs/notation/0.7/package.scene.json",
+      "raster": "docs/notation/0.7/package.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -44,7 +44,7 @@
     {
       "id": "values",
       "title": "Typed copied values",
-      "context": "swa.ml 0.6; Values::Demo",
+      "context": "swa.ml 0.7; Values::Demo",
       "syntax": "component Demo {\n    attribute sum: int = 0;\n    attribute mode: Mode = Mode.idle;\n    attribute reading: Reading = {\n      value = 4.5;\n      unit = \"C\";\n    };\n    operation add(a: int, b: int) returns int {\n      return a + b;\n    }\n    operation boot() {\n      var values: int[3] =[1, 2, 3];\n      for (value: int in values) {\n        sum = add(sum, value);\n      }\n      mode = Mode.active;\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/05-values-and-flow.swaml",
       "subject": "Values::Demo",
@@ -71,11 +71,12 @@
         "uint",
         "int",
         "real",
-        "string"
+        "string",
+        "duration"
       ],
-      "drawing": "docs/notation/0.6/values.svg",
-      "scene": "docs/notation/0.6/values.scene.json",
-      "raster": "docs/notation/0.6/values.png",
+      "drawing": "docs/notation/0.7/values.svg",
+      "scene": "docs/notation/0.7/values.scene.json",
+      "raster": "docs/notation/0.7/values.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -85,7 +86,7 @@
     {
       "id": "components",
       "title": "Component definitions and usages",
-      "context": "swa.ml 0.6; Reuse::Demo",
+      "context": "swa.ml 0.7; Reuse::Demo",
       "syntax": "component Demo {\n    component left: Counter {\n      redefines attribute count: int = 10;\n    }\n    component right: Fast;\n  }",
       "model": "examples/15-component-specialization.swaml",
       "subject": "Reuse::Demo",
@@ -106,9 +107,9 @@
         "specializes",
         "redefines"
       ],
-      "drawing": "docs/notation/0.6/components.svg",
-      "scene": "docs/notation/0.6/components.scene.json",
-      "raster": "docs/notation/0.6/components.png",
+      "drawing": "docs/notation/0.7/components.svg",
+      "scene": "docs/notation/0.7/components.scene.json",
+      "raster": "docs/notation/0.7/components.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -118,7 +119,7 @@
     {
       "id": "multiplicity",
       "title": "Indexed occurrence identity",
-      "context": "swa.ml 0.6; Multiplicity::Demo",
+      "context": "swa.ml 0.7; Multiplicity::Demo",
       "syntax": "component Demo {\n    component counters: Counter[3];\n  }",
       "model": "examples/23-multiplicity.swaml",
       "subject": "Multiplicity::Demo",
@@ -129,9 +130,9 @@
       ],
       "productions": [],
       "keywords": [],
-      "drawing": "docs/notation/0.6/multiplicity.svg",
-      "scene": "docs/notation/0.6/multiplicity.scene.json",
-      "raster": "docs/notation/0.6/multiplicity.png",
+      "drawing": "docs/notation/0.7/multiplicity.svg",
+      "scene": "docs/notation/0.7/multiplicity.scene.json",
+      "raster": "docs/notation/0.7/multiplicity.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -141,7 +142,7 @@
     {
       "id": "attributes",
       "title": "Attributes and lexical locals",
-      "context": "swa.ml 0.6; Values::Demo",
+      "context": "swa.ml 0.7; Values::Demo",
       "syntax": "component Demo {\n    attribute sum: int = 0;\n    attribute mode: Mode = Mode.idle;\n    attribute reading: Reading = {\n      value = 4.5;\n      unit = \"C\";\n    };\n    operation add(a: int, b: int) returns int {\n      return a + b;\n    }\n    operation boot() {\n      var values: int[3] =[1, 2, 3];\n      for (value: int in values) {\n        sum = add(sum, value);\n      }\n      mode = Mode.active;\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/05-values-and-flow.swaml",
       "subject": "Values::Demo",
@@ -162,9 +163,9 @@
         "in",
         "out"
       ],
-      "drawing": "docs/notation/0.6/attributes.svg",
-      "scene": "docs/notation/0.6/attributes.scene.json",
-      "raster": "docs/notation/0.6/attributes.png",
+      "drawing": "docs/notation/0.7/attributes.svg",
+      "scene": "docs/notation/0.7/attributes.scene.json",
+      "raster": "docs/notation/0.7/attributes.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -174,7 +175,7 @@
     {
       "id": "ports",
       "title": "Mixed directed port members",
-      "context": "swa.ml 0.6; Mixed::Boundary",
+      "context": "swa.ml 0.7; Mixed::Boundary",
       "syntax": "port def Boundary {\n    provides attribute value: real;\n    requires event reset();\n    provides operation read() returns real;\n    requires operation acknowledge();\n  }",
       "model": "examples/27-mixed-port.swaml",
       "subject": "Mixed::Boundary",
@@ -200,9 +201,9 @@
         "event",
         "send"
       ],
-      "drawing": "docs/notation/0.6/ports.svg",
-      "scene": "docs/notation/0.6/ports.scene.json",
-      "raster": "docs/notation/0.6/ports.png",
+      "drawing": "docs/notation/0.7/ports.svg",
+      "scene": "docs/notation/0.7/ports.scene.json",
+      "raster": "docs/notation/0.7/ports.png",
       "constraints": [
         "One square boundary can contain attribute, event and operation members together.",
         "Arrowheads show data/event direction; an outward arrow means provides and inward means requires.",
@@ -215,7 +216,7 @@
     {
       "id": "connection",
       "title": "Policy-bearing connection",
-      "context": "swa.ml 0.6; Policies::Demo",
+      "context": "swa.ml 0.7; Policies::Demo",
       "syntax": "component Demo {\n    component sender: Sender;\n    component receiver: Receiver;\n    connect delivery: Small (sender.output, receiver.input);\n  }",
       "model": "examples/10-reusable-qos.swaml",
       "subject": "Policies::Demo",
@@ -234,9 +235,9 @@
         "connect",
         "qos"
       ],
-      "drawing": "docs/notation/0.6/connection.svg",
-      "scene": "docs/notation/0.6/connection.scene.json",
-      "raster": "docs/notation/0.6/connection.png",
+      "drawing": "docs/notation/0.7/connection.svg",
+      "scene": "docs/notation/0.7/connection.scene.json",
+      "raster": "docs/notation/0.7/connection.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -246,7 +247,7 @@
     {
       "id": "forwarding",
       "title": "Queue-free boundary forwarding",
-      "context": "swa.ml 0.6; Boundary::Demo",
+      "context": "swa.ml 0.7; Boundary::Demo",
       "syntax": "component Demo {\n    component source: Composite;\n    component display: Display;\n    connect (source.boundary, display.reading);\n  }",
       "model": "examples/26-boundary-forwarding.swaml",
       "subject": "Boundary::Demo",
@@ -257,9 +258,9 @@
       ],
       "productions": [],
       "keywords": [],
-      "drawing": "docs/notation/0.6/forwarding.svg",
-      "scene": "docs/notation/0.6/forwarding.scene.json",
-      "raster": "docs/notation/0.6/forwarding.png",
+      "drawing": "docs/notation/0.7/forwarding.svg",
+      "scene": "docs/notation/0.7/forwarding.scene.json",
+      "raster": "docs/notation/0.7/forwarding.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Boundary alias adds no queue, policy or message."
@@ -269,7 +270,7 @@
     {
       "id": "operations",
       "title": "Operations and nested ownership",
-      "context": "swa.ml 0.6; OperationUsage::Demo",
+      "context": "swa.ml 0.7; OperationUsage::Demo",
       "syntax": "component Demo {\n    attribute result: real = 0.0;\n    operation clamp: Clamp;\n    operation low: Clamp {\n      return lo;\n    }\n    operation boot() {\n      operation double(v: real) returns real {\n        return v * 2.0;\n      }\n      result = clamp(double(4.0), 0.0, 5.0);\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/24-operation-usage.swaml",
       "subject": "OperationUsage::Demo",
@@ -288,9 +289,9 @@
         "operation",
         "returns"
       ],
-      "drawing": "docs/notation/0.6/operations.svg",
-      "scene": "docs/notation/0.6/operations.scene.json",
-      "raster": "docs/notation/0.6/operations.png",
+      "drawing": "docs/notation/0.7/operations.svg",
+      "scene": "docs/notation/0.7/operations.scene.json",
+      "raster": "docs/notation/0.7/operations.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -300,7 +301,7 @@
     {
       "id": "calls",
       "title": "Expression calls and copied out values",
-      "context": "swa.ml 0.6; ClientServer::Client",
+      "context": "swa.ml 0.7; ClientServer::Client",
       "syntax": "component def Client {\n    reversed port api: Catalog;\n    attribute last: real = 0.0;\n    attribute changedKey: int = 0;\n    operation read() {\n      last = try(api.get(1), - 1.0);\n    }\n    operation changed(key: int) {\n      changedKey = key;\n    }\n    schedule {\n      on start read();\n      on receive api.changed(k) changed(k);\n    }\n  }",
       "model": "examples/07-client-server.swaml",
       "subject": "ClientServer::Client",
@@ -318,9 +319,9 @@
       "keywords": [
         "return"
       ],
-      "drawing": "docs/notation/0.6/calls.svg",
-      "scene": "docs/notation/0.6/calls.scene.json",
-      "raster": "docs/notation/0.6/calls.png",
+      "drawing": "docs/notation/0.7/calls.svg",
+      "scene": "docs/notation/0.7/calls.scene.json",
+      "raster": "docs/notation/0.7/calls.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -330,7 +331,7 @@
     {
       "id": "try",
       "title": "Runtime failure and lazy fallback",
-      "context": "swa.ml 0.6; ClientServer::Client",
+      "context": "swa.ml 0.7; ClientServer::Client",
       "syntax": "component def Client {\n    reversed port api: Catalog;\n    attribute last: real = 0.0;\n    attribute changedKey: int = 0;\n    operation read() {\n      last = try(api.get(1), - 1.0);\n    }\n    operation changed(key: int) {\n      changedKey = key;\n    }\n    schedule {\n      on start read();\n      on receive api.changed(k) changed(k);\n    }\n  }",
       "model": "examples/07-client-server.swaml",
       "subject": "ClientServer::Client",
@@ -349,9 +350,9 @@
         "fail",
         "assert"
       ],
-      "drawing": "docs/notation/0.6/try.svg",
-      "scene": "docs/notation/0.6/try.scene.json",
-      "raster": "docs/notation/0.6/try.png",
+      "drawing": "docs/notation/0.7/try.svg",
+      "scene": "docs/notation/0.7/try.scene.json",
+      "raster": "docs/notation/0.7/try.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -361,7 +362,7 @@
     {
       "id": "flow",
       "title": "Statements and decisions",
-      "context": "swa.ml 0.6; Values::Demo",
+      "context": "swa.ml 0.7; Values::Demo",
       "syntax": "component Demo {\n    attribute sum: int = 0;\n    attribute mode: Mode = Mode.idle;\n    attribute reading: Reading = {\n      value = 4.5;\n      unit = \"C\";\n    };\n    operation add(a: int, b: int) returns int {\n      return a + b;\n    }\n    operation boot() {\n      var values: int[3] =[1, 2, 3];\n      for (value: int in values) {\n        sum = add(sum, value);\n      }\n      mode = Mode.active;\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/05-values-and-flow.swaml",
       "subject": "Values::Demo",
@@ -381,9 +382,9 @@
         "if",
         "else"
       ],
-      "drawing": "docs/notation/0.6/flow.svg",
-      "scene": "docs/notation/0.6/flow.scene.json",
-      "raster": "docs/notation/0.6/flow.png",
+      "drawing": "docs/notation/0.7/flow.svg",
+      "scene": "docs/notation/0.7/flow.scene.json",
+      "raster": "docs/notation/0.7/flow.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -393,7 +394,7 @@
     {
       "id": "loops",
       "title": "Loops and copied iteration",
-      "context": "swa.ml 0.6; Loops::Demo",
+      "context": "swa.ml 0.7; Loops::Demo",
       "syntax": "component Demo {\n    attribute count: int = 0;\n    operation boot() {\n      while (count < 2, 3) {\n        count = count + 1;\n      }\n      until (count == 4, 5) {\n        count = count + 1;\n      }\n      for (var i: int = 0; i < 2; i = i + 1) {\n        count = count + i;\n      }\n      for (x: int in[1, 2]) {\n        count = count + x;\n      }\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/18-control-loops.swaml",
       "subject": "Loops::Demo",
@@ -414,9 +415,9 @@
         "until",
         "for"
       ],
-      "drawing": "docs/notation/0.6/loops.svg",
-      "scene": "docs/notation/0.6/loops.scene.json",
-      "raster": "docs/notation/0.6/loops.png",
+      "drawing": "docs/notation/0.7/loops.svg",
+      "scene": "docs/notation/0.7/loops.scene.json",
+      "raster": "docs/notation/0.7/loops.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -426,7 +427,7 @@
     {
       "id": "schedule",
       "title": "Schedule entry and successful chaining",
-      "context": "swa.ml 0.6; Chaining::Demo",
+      "context": "swa.ml 0.7; Chaining::Demo",
       "syntax": "component Demo {\n    attribute count: int = 0;\n    operation load() {\n      wait 1ms;\n      count = 1;\n    }\n    operation report() {\n      count = count + 1;\n    }\n    schedule {\n      on start load();\n      after load report();\n    }\n  }",
       "model": "examples/25-function-completion.swaml",
       "subject": "Chaining::Demo",
@@ -446,9 +447,9 @@
         "deadline",
         "concurrent"
       ],
-      "drawing": "docs/notation/0.6/schedule.svg",
-      "scene": "docs/notation/0.6/schedule.scene.json",
-      "raster": "docs/notation/0.6/schedule.png",
+      "drawing": "docs/notation/0.7/schedule.svg",
+      "scene": "docs/notation/0.7/schedule.scene.json",
+      "raster": "docs/notation/0.7/schedule.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -458,7 +459,7 @@
     {
       "id": "receive",
       "title": "Suspending wait and receive",
-      "context": "swa.ml 0.6; Receiving::Receiver",
+      "context": "swa.ml 0.7; Receiving::Receiver",
       "syntax": "component def Receiver {\n    reversed port input: Messages;\n    attribute last: int = 0;\n    operation work() {\n      wait 2ms;\n      on receive input.message(value) {\n        last = value;\n      } or after 1ms {\n        last = - 1;\n      }\n    }\n    schedule {\n      on start work();\n    }\n  }",
       "model": "examples/21-receive-and-try.swaml",
       "subject": "Receiving::Receiver",
@@ -477,9 +478,9 @@
         "receive",
         "or"
       ],
-      "drawing": "docs/notation/0.6/receive.svg",
-      "scene": "docs/notation/0.6/receive.scene.json",
-      "raster": "docs/notation/0.6/receive.png",
+      "drawing": "docs/notation/0.7/receive.svg",
+      "scene": "docs/notation/0.7/receive.scene.json",
+      "raster": "docs/notation/0.7/receive.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -489,7 +490,7 @@
     {
       "id": "states",
       "title": "States as steps of the flow",
-      "context": "swa.ml 0.6; States::Demo.lamp",
+      "context": "swa.ml 0.7; States::Demo.lamp",
       "syntax": "operation lamp() {\n      state Off {\n        after 2ms exit;\n      }\n      state On {\n        on entry {\n          lit = true;\n        }\n        on exit {\n          lit = false;\n        }\n        after 3ms exit;\n      }\n      state Done {\n        exit;\n      }\n    }",
       "model": "examples/04-stateful-function.swaml",
       "subject": "States::Demo.lamp",
@@ -517,9 +518,9 @@
         "on",
         "parallel"
       ],
-      "drawing": "docs/notation/0.6/states.svg",
-      "scene": "docs/notation/0.6/states.scene.json",
-      "raster": "docs/notation/0.6/states.png",
+      "drawing": "docs/notation/0.7/states.svg",
+      "scene": "docs/notation/0.7/states.scene.json",
+      "raster": "docs/notation/0.7/states.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -529,7 +530,7 @@
     {
       "id": "deployment",
       "title": "Platform Nodes and placement",
-      "context": "swa.ml 0.6; Placement::Demo",
+      "context": "swa.ml 0.7; Placement::Demo",
       "syntax": "component Demo {\n    component workers: Worker[3];\n  }",
       "model": "examples/22-platform-deployment.swaml",
       "subject": "Placement::Demo",
@@ -546,9 +547,9 @@
         "deployment",
         "deploy"
       ],
-      "drawing": "docs/notation/0.6/deployment.svg",
-      "scene": "docs/notation/0.6/deployment.scene.json",
-      "raster": "docs/notation/0.6/deployment.png",
+      "drawing": "docs/notation/0.7/deployment.svg",
+      "scene": "docs/notation/0.7/deployment.scene.json",
+      "raster": "docs/notation/0.7/deployment.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -558,7 +559,7 @@
     {
       "id": "requirements",
       "title": "Requirements and package intent links",
-      "context": "swa.ml 0.6; Traceability::Delivery",
+      "context": "swa.ml 0.7; Traceability::Delivery",
       "syntax": "requirement Delivery {\n    /** One named routed message reaches the receiver. */\n    attribute description: string = \"Deliver startup message\";\n  }",
       "model": "examples/16-requirements-and-views.swaml",
       "subject": "Traceability::Delivery",
@@ -578,9 +579,9 @@
         "verify",
         "by"
       ],
-      "drawing": "docs/notation/0.6/requirements.svg",
-      "scene": "docs/notation/0.6/requirements.scene.json",
-      "raster": "docs/notation/0.6/requirements.png",
+      "drawing": "docs/notation/0.7/requirements.svg",
+      "scene": "docs/notation/0.7/requirements.scene.json",
+      "raster": "docs/notation/0.7/requirements.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -590,7 +591,7 @@
     {
       "id": "cases",
       "title": "Use cases, tests and associations",
-      "context": "swa.ml 0.6; Cash Machine::Withdraw cash",
+      "context": "swa.ml 0.7; Cash Machine::Withdraw cash",
       "syntax": "use case 'Withdraw cash' of atm {\n    /** The customer inserts a card, asks for cash and receives it. */\n    send customer.panel.cardInserted(\"4711\");\n    send customer.panel.cashRequested(100);\n    on receive customer.panel.cashDispensed(amount) {\n      assert amount == 100;\n    } or after 2s {\n      fail \"no cash dispensed\";\n    }\n  }",
       "model": "examples/28-use-cases.swaml",
       "subject": "Cash Machine::Withdraw cash",
@@ -610,9 +611,9 @@
         "associate",
         "of"
       ],
-      "drawing": "docs/notation/0.6/cases.svg",
-      "scene": "docs/notation/0.6/cases.scene.json",
-      "raster": "docs/notation/0.6/cases.png",
+      "drawing": "docs/notation/0.7/cases.svg",
+      "scene": "docs/notation/0.7/cases.scene.json",
+      "raster": "docs/notation/0.7/cases.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -622,7 +623,7 @@
     {
       "id": "scripts",
       "title": "Executable case scripts",
-      "context": "swa.ml 0.6; AtmTests::Bank refusal",
+      "context": "swa.ml 0.7; AtmTests::Bank refusal",
       "syntax": "test 'Bank refusal' of atm {\n    /** The bank refuses: the machine refuses the customer and pays nothing. */\n    send customer.panel.amount(100);\n    send customer.panel.cashRequested();\n    on receive bank.link.authorize(amount) {\n      assert amount == 100;\n      return false;\n    } or after 1s {\n      fail \"no authorization request\";\n    }\n    on receive customer.panel.refused() {\n    } or after 1s {\n      fail \"not refused\";\n    }\n    assert atm.dispenser.count == 0;\n  }",
       "model": "examples/29-executable-cases.swaml",
       "subject": "AtmTests::Bank refusal",
@@ -640,9 +641,9 @@
         "from",
         "within"
       ],
-      "drawing": "docs/notation/0.6/scripts.svg",
-      "scene": "docs/notation/0.6/scripts.scene.json",
-      "raster": "docs/notation/0.6/scripts.png",
+      "drawing": "docs/notation/0.7/scripts.svg",
+      "scene": "docs/notation/0.7/scripts.scene.json",
+      "raster": "docs/notation/0.7/scripts.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -652,7 +653,7 @@
     {
       "id": "timing",
       "title": "Declared and observed timing",
-      "context": "swa.ml 0.6; Timing::Demo.sample",
+      "context": "swa.ml 0.7; Timing::Demo.sample",
       "syntax": "operation sample() {\n      wait 1ms;\n      count = count + 1;\n    }",
       "model": "examples/17-function-timing.swaml",
       "subject": "Timing::Demo.sample",
@@ -662,9 +663,9 @@
       ],
       "productions": [],
       "keywords": [],
-      "drawing": "docs/notation/0.6/timing.svg",
-      "scene": "docs/notation/0.6/timing.scene.json",
-      "raster": "docs/notation/0.6/timing.png",
+      "drawing": "docs/notation/0.7/timing.svg",
+      "scene": "docs/notation/0.7/timing.scene.json",
+      "raster": "docs/notation/0.7/timing.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -674,7 +675,7 @@
     {
       "id": "documentation",
       "title": "Owned documentation and lexical notes",
-      "context": "swa.ml 0.6; Traceability::Delivery",
+      "context": "swa.ml 0.7; Traceability::Delivery",
       "syntax": "requirement Delivery {\n    /** One named routed message reaches the receiver. */\n    attribute description: string = \"Deliver startup message\";\n  }",
       "model": "examples/16-requirements-and-views.swaml",
       "subject": "Traceability::Delivery",
@@ -688,9 +689,9 @@
         "DOC_COMMENT"
       ],
       "keywords": [],
-      "drawing": "docs/notation/0.6/documentation.svg",
-      "scene": "docs/notation/0.6/documentation.scene.json",
-      "raster": "docs/notation/0.6/documentation.png",
+      "drawing": "docs/notation/0.7/documentation.svg",
+      "scene": "docs/notation/0.7/documentation.scene.json",
+      "raster": "docs/notation/0.7/documentation.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -700,7 +701,7 @@
     {
       "id": "expressions",
       "title": "Typed expressions and operators",
-      "context": "swa.ml 0.6; Values::Demo",
+      "context": "swa.ml 0.7; Values::Demo",
       "syntax": "component Demo {\n    attribute sum: int = 0;\n    attribute mode: Mode = Mode.idle;\n    attribute reading: Reading = {\n      value = 4.5;\n      unit = \"C\";\n    };\n    operation add(a: int, b: int) returns int {\n      return a + b;\n    }\n    operation boot() {\n      var values: int[3] =[1, 2, 3];\n      for (value: int in values) {\n        sum = add(sum, value);\n      }\n      mode = Mode.active;\n    }\n    schedule {\n      on start boot();\n    }\n  }",
       "model": "examples/05-values-and-flow.swaml",
       "subject": "Values::Demo",
@@ -733,9 +734,9 @@
         "true",
         "false"
       ],
-      "drawing": "docs/notation/0.6/expressions.svg",
-      "scene": "docs/notation/0.6/expressions.scene.json",
-      "raster": "docs/notation/0.6/expressions.png",
+      "drawing": "docs/notation/0.7/expressions.svg",
+      "scene": "docs/notation/0.7/expressions.scene.json",
+      "raster": "docs/notation/0.7/expressions.png",
       "constraints": [
         "Preserve owned source and distinct definition/occurrence identities.",
         "Drawing is a projection; it does not add execution semantics."
@@ -745,7 +746,7 @@
     {
       "id": "lexical",
       "title": "Lexical and path spelling",
-      "context": "swa.ml 0.6; Hello::Demo",
+      "context": "swa.ml 0.7; Hello::Demo",
       "syntax": "component Demo {\n    component sender: Sender;\n    component receiver: Receiver;\n    connect (sender.output, receiver.input);\n  }",
       "model": "examples/01-hello.swaml",
       "subject": "Hello::Demo",
@@ -773,9 +774,9 @@
         "ms",
         "s"
       ],
-      "drawing": "docs/notation/0.6/lexical.svg",
-      "scene": "docs/notation/0.6/lexical.scene.json",
-      "raster": "docs/notation/0.6/lexical.png",
+      "drawing": "docs/notation/0.7/lexical.svg",
+      "scene": "docs/notation/0.7/lexical.scene.json",
+      "raster": "docs/notation/0.7/lexical.png",
       "constraints": [
         "Text-only spelling; show as a source caption without invented semantic nodes.",
         "Drawing is a projection; it does not add execution semantics."
@@ -1626,6 +1627,13 @@
           "deployment"
         ],
         "rationale": "Shown in the source caption/compartment for platform nodes and placement."
+      },
+      {
+        "term": "duration",
+        "concepts": [
+          "values"
+        ],
+        "rationale": "Shown in the source caption/compartment for typed copied values."
       },
       {
         "term": "else",

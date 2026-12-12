@@ -14,7 +14,7 @@ const productions=[...new Map(rawProductions.map(p=>[p.name,{name:p.name,text:ra
 const keywords=[...new Set([...grammar.matchAll(/'([A-Za-z]\w*)'/g)].map(m=>m[1]))].sort((a,b)=>a.localeCompare(b));
 const groups=[
  ['package','Packages and imports',['Model','Package','Import','QualifiedName'],['package','import'],'01-hello','Hello::Demo','namespace'],
- ['values','Typed copied values',['DataType','Field','EnumType','TypeRef','ValueType','RecordLiteral','FieldValue','ArrayLiteral'],['datatype','enum','bool','byte','uint','int','real','string'],'05-values-and-flow','Values::Demo','value'],
+ ['values','Typed copied values',['DataType','Field','EnumType','TypeRef','ValueType','RecordLiteral','FieldValue','ArrayLiteral'],['datatype','enum','bool','byte','uint','int','real','string','duration'],'05-values-and-flow','Values::Demo','value'],
  ['components','Component definitions and usages',['ComponentDef','ComponentUsage','ComponentMember','Element'],['component','def','specializes','redefines'],'15-component-specialization','Reuse::Demo','component'],
  ['multiplicity','Indexed occurrence identity',[],[],'23-multiplicity','Multiplicity::Demo','multiplicity'],
  ['attributes','Attributes and lexical locals',['Attribute','LocalVariable','Argument'],['attribute','const','var','in','out'],'05-values-and-flow','Values::Demo','attribute'],
@@ -56,7 +56,7 @@ const wp2Semantic={
 // Productions WP4 changes (durations as values, WP4-G01 to WP4-G04).
 const wp4Semantic={
  PolicySetting:'PolicySetting: a named QoS setting with one expression value (WP4-G01); requestTimeout, maxLatency and maxAge are duration literals in nanoseconds and the other settings are not durations (WP4-S02). It preserves ownership, order and source provenance.',
- Literal:'Literal: a number, text, bool or duration literal; a duration literal is a uint value in nanoseconds (WP4-S01). It preserves types and source provenance.',
+ Literal:'Literal: a number, text, bool or duration literal; a duration literal has type duration (DUR-S01). It preserves types and source provenance.',
  Wait:'Wait: a suspension for a literal duration or for a computed integral duration evaluated when the statement starts waiting (WP4-S03); it preserves statement order, occurrence identity and source provenance.',
  Receive:'Receive: a suspension until one of its branches takes input, with an optional timeout that is a literal or a computed integral duration evaluated when the statement starts waiting (WP4-S03); it preserves branch order, occurrence identity and source provenance.',
  ScheduleEntry:'ScheduleEntry: a release trigger and its operation; a period or deadline is a literal or an expression of the constant sublanguage with one value per expanded occurrence (WP4-S04 to WP4-S07). It preserves entry order, trigger identity, occurrence identity and source provenance.',

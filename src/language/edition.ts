@@ -1,16 +1,16 @@
 /**
  * The swa.ml edition this host selects. It is never inferred from source; files are headerless. From release 0.4.0 the
- * edition is the MAJOR.MINOR of the release number (docs/RELEASE_NUMBERS.md): release 0.6.0 and its patch releases
- * implement the edition 0.6.
+ * edition is the MAJOR.MINOR of the release number (docs/RELEASE_NUMBERS.md): release 0.7.0 and its patch releases
+ * implement the edition 0.7.
  */
-export const SWAML_LANGUAGE_VERSION = '0.6' as const;
+export const SWAML_LANGUAGE_VERSION = '0.7' as const;
 /** The execution profile of the reference interpreter for this edition. */
-export const SWAML_REFERENCE_PROFILE = 'swaml-reference/0.6' as const;
+export const SWAML_REFERENCE_PROFILE = 'swaml-reference/0.7' as const;
 /**
  * The reference implementation package revision (package.json), reported as the language server identity. From release
- * 0.3.3 on it is the release number (docs/RELEASE_NUMBERS.md); 0.6.0 implements the 0.6 language.
+ * 0.3.3 on it is the release number (docs/RELEASE_NUMBERS.md); 0.7.0 implements the 0.7 language.
  */
-export const SWAML_IMPLEMENTATION_VERSION = '0.6.0' as const;
+export const SWAML_IMPLEMENTATION_VERSION = '0.7.0' as const;
 
 /**
  * The position of an edition in the order the editions were published, for comparisons such as "before 3.0". The
@@ -29,7 +29,7 @@ export function editionRank(edition: string): number {
 
 export function languageVersionHint(version: string | undefined): string {
     if (!version) return '';
-    if (version === '0.5') return ' The same model source works in 0.6. Use --language-version 0.6.';
-    if (version === '0.4') return ' Move source views to diagram files with swaml migrate, then use --language-version 0.6.';
-    return ' This host accepts only --language-version 0.6.';
+    if (version === '0.5' || version === '0.6') return ' Use duration for times and now(), and period and responseBound on Task. Then use --language-version 0.7.';
+    if (version === '0.4') return ' Move source views to diagram files with swaml migrate. Check time values separately before using --language-version 0.7.';
+    return ' This host accepts only --language-version 0.7.';
 }

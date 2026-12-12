@@ -57,13 +57,13 @@ function rpc() { const p = spawn(process.execPath, [fileURLToPath(new URL('../..
     else
         notifications.push(m);
 } }); const send = (m: unknown) => { const text = JSON.stringify(m); p.stdin.write(`Content-Length: ${Buffer.byteLength(text)}\r\n\r\n${text}`); }; const request = (method: string, params: unknown) => new Promise<any>((resolve, reject) => { const n = ++id, t = setTimeout(() => reject(Error('LSP request timed out: ' + method)), 8000); pending.set(n, m => { clearTimeout(t); resolve(m); }); send({ jsonrpc: '2.0', id: n, method, params }); }); return { p, send, request, notifications }; }
-test('LSP advertises 0.6 and rejects unsupported parser selection, 0.6.0, 0.4 and 3.0 to 3.2 with a hint', async () => { for (const version of ['0.6', '0.5', '0.6.0', '0.4', '3.2', '3.1', '3.0', '2.2', '2.0', '1.4']) {
+test('LSP advertises 0.7 and rejects unsupported parser selection, 0.7.0, 0.4 and 3.0 to 3.2 with a hint', async () => { for (const version of ['0.7', '0.6', '0.5', '0.7.0', '0.4', '3.2', '3.1', '3.0', '2.2', '2.0', '1.4']) {
     const r = rpc();
     try {
         const result = await r.request('initialize', { processId: null, rootUri: null, capabilities: {}, initializationOptions: { languageVersion: version } });
-        if (version === '0.6') {
+        if (version === '0.7') {
             assert.equal(result.result.serverInfo.version, JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version);
-            assert.deepEqual(result.result.capabilities.experimental.swaml, { languageVersion: '0.6', profile: 'swaml-reference/0.6' });
+            assert.deepEqual(result.result.capabilities.experimental.swaml, { languageVersion: '0.7', profile: 'swaml-reference/0.7' });
             await r.request('shutdown', null);
             r.send({ jsonrpc: '2.0', method: 'exit' });
         }
@@ -76,12 +76,13 @@ test('LSP advertises 0.6 and rejects unsupported parser selection, 0.6.0, 0.4 an
         r.p.kill();
     }
 } });
-test('language version hints distinguish unchanged models and the view importer', () => {
-    assert.match(languageVersionHint('0.5'), /same model source/);
+test('language version hints distinguish typed durations and the view importer', () => {
+    assert.match(languageVersionHint('0.6'), /responseBound/);
+    assert.match(languageVersionHint('0.5'), /duration/);
     assert.match(languageVersionHint('0.4'), /swaml migrate/);
     assert.doesNotMatch(languageVersionHint('3.2'), /migrate/);
 });
-test('CLI emits structured diagnostics and distinct invocation errors', () => { const run = (args: string[]) => spawnSync(process.execPath, [main, ...args], { encoding: 'utf8', timeout: 10000 }); const good = run(['--json', 'examples/01-hello.swaml']); assert.equal(good.status, 0); assert.equal(JSON.parse(good.stdout).languageVersion, '0.6'); const bad = run(['--json', 'examples/invalid/bypass-port.swaml']); assert.equal(bad.status, 1); const diagnostics = JSON.parse(bad.stdout).diagnostics; assert.ok(diagnostics.some((d: any) => d.code === 'SW2002' && d.range && d.data.declaration)); assert.equal(run(['--language-version', '1.4', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.0', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.2', 'examples/01-hello.swaml']).status, 2); const previous = run(['--language-version', '3.2', 'examples/01-hello.swaml']); assert.equal(previous.status, 2); assert.match(previous.stderr, /--language-version 0\.6/u); assert.equal(run(['--language-version', '3.1', 'examples/01-hello.swaml']).status, 2); const release = run(['--language-version', '0.6.0', 'examples/01-hello.swaml']); assert.equal(release.status, 2); assert.match(release.stderr, /--language-version 0\.6/u); assert.equal(run(['--language-version', '0.6', 'examples/01-hello.swaml']).status, 0); assert.equal(run([]).status, 2); });
+test('CLI emits structured diagnostics and distinct invocation errors', () => { const run = (args: string[]) => spawnSync(process.execPath, [main, ...args], { encoding: 'utf8', timeout: 10000 }); const good = run(['--json', 'examples/01-hello.swaml']); assert.equal(good.status, 0); assert.equal(JSON.parse(good.stdout).languageVersion, '0.7'); const bad = run(['--json', 'examples/invalid/bypass-port.swaml']); assert.equal(bad.status, 1); const diagnostics = JSON.parse(bad.stdout).diagnostics; assert.ok(diagnostics.some((d: any) => d.code === 'SW2002' && d.range && d.data.declaration)); assert.equal(run(['--language-version', '1.4', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.0', 'examples/01-hello.swaml']).status, 2); assert.equal(run(['--language-version', '2.2', 'examples/01-hello.swaml']).status, 2); const previous = run(['--language-version', '3.2', 'examples/01-hello.swaml']); assert.equal(previous.status, 2); assert.match(previous.stderr, /--language-version 0\.7/u); assert.equal(run(['--language-version', '3.1', 'examples/01-hello.swaml']).status, 2); const release = run(['--language-version', '0.7.0', 'examples/01-hello.swaml']); assert.equal(release.status, 2); assert.match(release.stderr, /--language-version 0\.7/u); assert.equal(run(['--language-version', '0.7', 'examples/01-hello.swaml']).status, 0); assert.equal(run([]).status, 2); });
 test('the shipped standard library is itself linked and validated', async () => { const { shared } = createSwamlServices(EmptyFileSystem), docs = shared.workspace.LangiumDocuments.all.toArray(); await shared.workspace.DocumentBuilder.build(docs, { validation: true }); assert.deepEqual(docs.flatMap(d => d.diagnostics?.filter(x => x.severity === 1) ?? []), []); });
 test('adding a newly ambiguous imported declaration revalidates negative lookups', async () => { const rawSources: [
     string,

@@ -94,6 +94,11 @@
       "example": "deployment OnVehicle of Demo on Vehicle {\n  deploy on ecu;\n}",
       "model": "package Example { import Swaml::Platform; component def Worker { attribute count: int = 0; operation boot() { count = count + 1; } schedule { on start boot(); } } component Demo { component worker: Worker; } component def Ecu specializes Node { } component Vehicle: Platform { component ecu: Ecu; } $EXAMPLE }"
     },
+    "duration": {
+      "summary": "Stores an interval or elapsed simulation time in ns, us, ms or s.",
+      "example": "const attribute period: duration = 10ms;",
+      "model": "package Example { component Sensor { $EXAMPLE } }"
+    },
     "else": {
       "summary": "Gives what happens when the if condition is false, as a block, another if or the second value of a conditional expression.",
       "example": "if (ok) {\n  count = count + 1;\n} else {\n  fail \"Not ok\";\n}",

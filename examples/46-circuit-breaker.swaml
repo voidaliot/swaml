@@ -31,7 +31,7 @@ package CircuitBreaker {
     attribute written: uint = 0;
     attribute shedArrivals: uint = 0;
     attribute trips: uint = 0;
-    attribute halfOpenAtNs: uint = 0;
+    attribute halfOpenAtNs: duration = 0ms;
     operation write(t: uint) {
       var ok: bool = try(store.put(t), false);
       if (ok) {
@@ -92,7 +92,7 @@ package CircuitBreaker {
       wait 5ms;
     }
     wait 1ms;
-    assert breaker.trips == 1 and breaker.shedArrivals == 4 and breaker.halfOpenAtNs == 31000000;
+    assert breaker.trips == 1 and breaker.shedArrivals == 4 and breaker.halfOpenAtNs == 31ms;
     assert store.puts == 3;
     store.setDown(false);
     send feed.out.accepted(7);
@@ -113,6 +113,6 @@ package CircuitBreaker {
     wait 20ms;
     send feed.out.accepted(3);
     wait 25ms;
-    assert breaker.trips == 2 and breaker.halfOpenAtNs == 56000000 and store.puts == 4;
+    assert breaker.trips == 2 and breaker.halfOpenAtNs == 56ms and store.puts == 4;
   }
 }

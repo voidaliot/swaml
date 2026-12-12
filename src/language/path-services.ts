@@ -2,7 +2,7 @@ import { AstUtils, CstUtils, GrammarUtils, EmptyFileSystem, type AstNode, type C
 import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesProvider } from 'langium/lsp';
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
-import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
+import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, originalPart, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
 import { indexName, indexText, decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
@@ -385,8 +385,8 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
             return undefined;
         // Renaming an addition renames the part it adds to, with every addition and redefinition of that part (3.2, ADD-M02).
         let target = selected.symbol.node as Node;
-        for (let t = a.isComponentUsage(target) ? additionTarget(target) : undefined; t; t = additionTarget(t))
-            target = t as Node;
+        if (a.isComponentUsage(target))
+            target = originalPart(target) as Node;
         const family = new Set([target === selected.symbol.node ? selected.symbol.key : index.find(r => r.declaration && r.symbol.node === target)?.symbol.key ?? selected.symbol.key]), structure = container(target);
         if (structure && target.$container === structure)
             for (const m of models)

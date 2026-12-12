@@ -5,7 +5,7 @@
 # model context when opened, never part of the examples workspace. Loaded together they make every name ambiguous.
 /test/fixtures/
 # The library sources are built into the language core; an editor that also loads these files sees every Swaml::*
-# package twice (the 3.0 file is an older copy of the built-in packages).
+# package twice. Open a library definition through Go to Definition instead.
 /libraries/
 # Each tutorial step is a complete model that repeats the package of the step before it: open one file at a time.
 # The example gate validates every file under examples/tutorial/ on its own.

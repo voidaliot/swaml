@@ -92,7 +92,7 @@ test('WP6-G02 an unfinished member policy projects, validates, indexes and build
 test('WP6-S02 WP6-D04 an initial value is assignable to the member type and pure (the initializer messages)', async () => {
     assert.deepEqual(await errors('package Test { port def P { provides attribute a: bool = 3; } }'), [['SW2002', 'Expected bool, received int.']]);
     assert.deepEqual(await errors('package Test { operation def f() returns int { return 1; } port def P { provides attribute a: int = f() + 1; } }'), []);
-    assert.deepEqual(await errors('package Test { import Swaml::Time; port def P { provides attribute a: uint = now(); } }'), [['SW2006', 'Initializer of a must be pure; now() reads state.']]);
+    assert.deepEqual(await errors('package Test { import Swaml::Time; port def P { provides attribute a: duration = now(); } }'), [['SW2006', 'Initializer of a must be pure; now() reads state.']]);
     assert.deepEqual(await errors('package Test { component def C { port p { provides attribute a: int = x; } } }'), [['SW2002', 'Unknown local value x; nested operations never capture enclosing locals and component attributes are private.']]);
     // Reported once where the member is declared, not once per port usage.
     assert.equal((await errors('package Test { port def P { provides attribute a: bool = 3; } component def A { port x: P; port y: P; } }')).filter(([c]) => c === 'SW2002').length, 1);

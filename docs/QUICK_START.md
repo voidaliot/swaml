@@ -1,4 +1,4 @@
-# Quick start: swa.ml 0.6
+# Quick start: swa.ml 0.7
 
 Read a model in this order: components, attributes, ports, operations, schedule, connections. A def defines a reusable type/body; a usage creates a distinct occurrence. Every value has an explicit type. Every cross-component message has an owned port and explicit route.
 

@@ -32,11 +32,11 @@ test('SCH-R01 dispatches each simultaneous release once and resumes every waitin
 const main = fileURLToPath(new URL('../../src/cli/main.js', import.meta.url));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Observation = { kind: string; [field: string]: any };
-type TaskSpec = { kind?: 'basic' | 'extended' | 'isr'; priority?: number; periodNs?: string; preemptive?: boolean };
+type TaskSpec = { kind?: 'basic' | 'extended' | 'isr'; priority?: number; period?: string; preemptive?: boolean };
 const task = (name: string, t: TaskSpec = {}) => `component ${name}: Task { ${[
     t.kind && `redefines const attribute kind: TaskKind = TaskKind.${t.kind};`,
     t.priority !== undefined && `redefines const attribute priority: uint = ${t.priority};`,
-    t.periodNs && `redefines const attribute periodNs: uint = ${t.periodNs};`,
+    t.period && `redefines const attribute period: duration = ${t.period};`,
     t.preemptive !== undefined && `redefines const attribute preemptive: bool = ${t.preemptive};`].filter(Boolean).join(' ')} }`;
 /** Package Test: the given component defs and root Demo, a Board with the given members and deployment D of Demo on it. */
 const model = (defs: string, demo: string, board: string, deploys?: string) => `package Test {
@@ -71,7 +71,7 @@ const nestDefs = `
   component def Y { reversed port inp: P; port out: P; operation a(v: int) { send out.e(v); } schedule { on receive inp.e(v) a(v); } }
   component def Z { reversed port inp: P; attribute got: int = 0; operation b(v: int) { got = v; } schedule { on receive inp.e(v) b(v); } }`;
 const nestDemo = 'component x: X; component y: Y; component z: Z; connect (x.out, y.inp); connect (y.out, z.inp);';
-const lockBoard = `${task('low', { priority: 1, periodNs: '10ms' })} ${task('mid', { priority: 5 })} ${task('high', { priority: 9 })}`;
+const lockBoard = `${task('low', { priority: 1, period: '10ms' })} ${task('mid', { priority: 5 })} ${task('high', { priority: 9 })}`;
 
 test('SCH-R02 a preemptor never takes the lock the preempted activation holds: C (low) holds X, A (mid) preempts C, B (high) on X waits: A, C, B', async () => {
     const r = await run(model(lockDefs, lockDemo, lockBoard, 'deploy x on low; deploy x.b on high; deploy y on mid;'));
@@ -96,7 +96,7 @@ test('SCH-R02 a preemptor that waits gives the Core back, and a ready activation
   component def B { reversed port inp: P; port toD: P; operation go(v: int) { send toD.e(v); wait 1ms; } schedule { on receive inp.e(v) go(v); } }
   component def Dm { reversed port inp: P; attribute seen: int = -1; operation go(v: int) { seen = v; } schedule { on receive inp.e(v) go(v); } }`;
     const demo = 'component a: A; component b: B; component d: Dm; connect (a.toB, b.inp); connect (b.toD, d.inp);';
-    const board = `${task('low', { priority: 1, periodNs: '10ms' })} ${task('mid', { priority: 5 })} ${task('high', { kind: 'extended', priority: 9 })}`;
+    const board = `${task('low', { priority: 1, period: '10ms' })} ${task('mid', { priority: 5 })} ${task('high', { kind: 'extended', priority: 9 })}`;
     const r = await run(model(defs, demo, board, 'deploy a on low; deploy b on high; deploy d on mid;'));
     // B preempts A at its send; D, released by B, waits while B runs; B waits 1 ms, and D (priority 5) runs before A
     // (priority 1) continues; B ends at 1 ms.
@@ -111,7 +111,7 @@ test('SCH-R02 an ISR preempts a non-preemptive Task; a basic Task of higher prio
   component def A { port toB: P; attribute log: int = 0; operation run() { send toB.e(1); log = log * 10 + 1; } schedule { on every 10ms run(); } }
   component def B { reversed port inp: P; operation go(v: int) { } schedule { on receive inp.e(v) go(v); } }`;
     const demo = 'component a: A; component b: B; connect (a.toB, b.inp);';
-    const board = (b: TaskSpec) => `${task('low', { priority: 1, periodNs: '10ms', preemptive: false })} ${task('other', b)}`;
+    const board = (b: TaskSpec) => `${task('low', { priority: 1, period: '10ms', preemptive: false })} ${task('other', b)}`;
     const isr = await run(model(defs, demo, board({ kind: 'isr', priority: 9 }), 'deploy a on low; deploy b on other;'));
     assert.deepEqual(completions(isr), ['Demo.b.go', 'Demo.a.run']);
     assert.deepEqual(preempts(isr), ['Demo.b.go over Demo.a.run']);
@@ -119,7 +119,7 @@ test('SCH-R02 an ISR preempts a non-preemptive Task; a basic Task of higher prio
     assert.deepEqual(completions(basic), ['Demo.a.run', 'Demo.b.go']);
     assert.deepEqual(preempts(basic), []);
     // Only a higher priority preempts, also for an ISR: a preemptive Task is not preempted by a lower one.
-    const lower = await run(model(defs, demo, `${task('low', { priority: 2, periodNs: '10ms' })} ${task('other', { kind: 'isr', priority: 1 })}`, 'deploy a on low; deploy b on other;'));
+    const lower = await run(model(defs, demo, `${task('low', { priority: 2, period: '10ms' })} ${task('other', { kind: 'isr', priority: 1 })}`, 'deploy a on low; deploy b on other;'));
     assert.deepEqual(completions(lower), ['Demo.a.run', 'Demo.b.go']);
     assert.deepEqual(preempts(lower), []);
 });
@@ -130,7 +130,7 @@ test('SCH-R02 an activation of the occurrence whose lock the running one holds w
     operation a() { send out.e(1); log = log * 10 + 1; log = log * 10 + 3; }
     operation b(v: int) { log = log * 10 + 2; }
     schedule { on every 10ms a(); on receive inp.e(v) b(v); } }`;
-    const r = await run(model(defs, 'component x: X; connect (x.out, x.inp);', `${task('low', { priority: 1, periodNs: '10ms' })} ${task('isr', { kind: 'isr', priority: 9 })}`, 'deploy x on low; deploy x.b on isr;'));
+    const r = await run(model(defs, 'component x: X; connect (x.out, x.inp);', `${task('low', { priority: 1, period: '10ms' })} ${task('isr', { kind: 'isr', priority: 9 })}`, 'deploy x on low; deploy x.b on isr;'));
     assert.equal(r.stores['Demo.x'].log, 132);
     assert.deepEqual(preempts(r), []);
 });
@@ -139,7 +139,7 @@ test('SCH-R04 the parts of an activation on a Task run one at a time until they 
     const defs = (parts: string) => `component def W { attribute trail: int = 0; operation run() { parallel ${parts} } schedule { on every 10ms run(); } }`;
     const plain = '{ trail = trail * 10 + 1; trail = trail * 10 + 2; } { trail = trail * 10 + 3; trail = trail * 10 + 4; }';
     const waiting = '{ trail = trail * 10 + 1; wait 1ms; trail = trail * 10 + 2; } { trail = trail * 10 + 3; trail = trail * 10 + 4; trail = trail * 10 + 5; }';
-    const tasked = (parts: string) => run(model(defs(parts), 'component w: W;', task('t', { kind: 'extended', priority: 1, periodNs: '10ms' }), 'deploy w on t;'));
+    const tasked = (parts: string) => run(model(defs(parts), 'component w: W;', task('t', { kind: 'extended', priority: 1, period: '10ms' }), 'deploy w on t;'));
     const unplaced = (parts: string) => run(model(defs(parts), 'component w: W;', 'component n: Process;'));
     assert.equal((await tasked(plain)).stores['Demo.w'].trail, 1234);
     assert.equal((await unplaced(plain)).stores['Demo.w'].trail, 1324);
@@ -156,7 +156,7 @@ test('SCH-R04 a part on a Task waits for the Core like its activation: a higher 
     operation run() { parallel { trail = trail * 10 + 1; send out.e(1); trail = trail * 10 + 2; } { trail = trail * 10 + 3; } }
     schedule { on every 10ms run(); } }
   component def H { reversed port inp: P; attribute at: int = 0; operation go(v: int) { at = v; } schedule { on receive inp.e(v) go(v); } }`;
-    const r = await run(model(defs, 'component w: W; component h: H; connect (w.out, h.inp);', `${task('t', { priority: 1, periodNs: '10ms' })} ${task('ev', { priority: 9 })}`, 'deploy w on t; deploy h on ev;'));
+    const r = await run(model(defs, 'component w: W; component h: H; connect (w.out, h.inp);', `${task('t', { priority: 1, period: '10ms' })} ${task('ev', { priority: 9 })}`, 'deploy w on t; deploy h on ev;'));
     assert.equal(r.stores['Demo.w'].trail, 123);
     const writes = trace(r).filter(o => o.kind === 'write').map(o => o.subject);
     assert.deepEqual(writes, ['Demo.w.trail', 'Demo.h.at', 'Demo.w.trail', 'Demo.w.trail']);
@@ -170,7 +170,7 @@ const probe = (low: TaskSpec = {}, high: TaskSpec = {}) => model(`
     operation c() { send out.e(1); log = log * 10 + 1; log = log * 10 + 2; } schedule { on every 10ms c(); } }
   component def Z { reversed port inp: P; attribute seen: int = -1; operation b(v: int) { seen = v; } schedule { on receive inp.e(v) b(v); } }`,
     'component x: X; component z: Z; connect (x.out, z.inp);',
-    `${task('low', { priority: 1, periodNs: '10ms', ...low })} ${task('high', { priority: 9, ...high })}`, 'deploy x on low; deploy z on high;');
+    `${task('low', { priority: 1, period: '10ms', ...low })} ${task('high', { priority: 9, ...high })}`, 'deploy x on low; deploy z on high;');
 
 test('SCH-R02 (review H4): the probe preempts at the send in 0.5; preemptive = false on the lower Task keeps the 0.4 order; an isr still preempts', async () => {
     const r = await run(probe());
@@ -195,7 +195,7 @@ test('SCH-R02 (review H4): swaml migrate notes each Core where 0.5 can preempt, 
             writeFileSync(join(dir, name), text);
             const r = spawnSync(process.execPath, [main, 'migrate', name], { cwd: dir, encoding: 'utf8', timeout: 60000 });
             assert.equal(r.status, 0, r.stdout + r.stderr);
-            assert.match(r.stdout, new RegExp(`^${name.replace('.', '\\.')}: already swa\\.ml 0\\.6`, 'mu'));
+            assert.match(r.stdout, new RegExp(`^${name.replace('.', '\\.')}: no 0\\.4 views to extract`, 'mu'));
             if (note) {
                 const m = note.exec(r.stdout);
                 assert.ok(m, r.stdout);
@@ -242,7 +242,7 @@ test('SCH-R02 (review H4): the Tasks of a Core are gathered over every deploymen
         const two = model(`
   component def X { attribute n: int = 0; operation c() { n = n + 1; } schedule { on every 10ms c(); } }
   component A { component x: X; }
-  component B { component z: X; }`, '', `${task('low', { priority: 1, periodNs: '10ms' })} ${task('high', { priority: 9, periodNs: '10ms' })}`)
+  component B { component z: X; }`, '', `${task('low', { priority: 1, period: '10ms' })} ${task('high', { priority: 9, period: '10ms' })}`)
             .replace(/\n\}$/u, '\n  deployment D1 of A on hw { deploy x on low; }\n  deployment D2 of B on hw { deploy z on high; }\n}');
         // A 0.4 file whose views migrate removes above the Tasks: positions and the line inside the note are the file's.
         const views = probe().replace('  import Swaml::Os;\n', '  import Swaml::Os;\n  import Swaml::Views;\n  view overview: General of Demo;\n');
@@ -438,7 +438,7 @@ test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file wi
         writeFileSync(join(dir, 'spin.swaml'), text);
         const r = spawnSync(process.execPath, [main, 'migrate', 'spin.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
         assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.6/mu);
+        assert.match(r.stdout, /^spin\.swaml: no 0\.4 views to extract/mu);
         const loopLine = text.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
         // A loop with an empty body that holds its flow unplaced did so in 0.4 too: SW2026 warns, migrate notes nothing.
         writeFileSync(join(dir, 'empty.swaml'), text.replace(/while \(not flag\) \{[^}]*\}/u, 'while (not flag) { }'));

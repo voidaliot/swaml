@@ -12,7 +12,7 @@ package TurnSignalFlasher {
     reversed port stalk: StalkState;
     attribute lamp: bool = false;
     attribute flashes: uint = 0;
-    attribute lastFlashNs: uint = 0;
+    attribute lastFlashNs: duration = 0ms;
     operation flash() {
       while (true) {
         state idle {
@@ -59,7 +59,7 @@ package TurnSignalFlasher {
     wait 50ms;
     assert not flasher.lamp and flasher.flashes == 1;
     wait 120ms;
-    assert flasher.lamp and flasher.flashes == 3 and flasher.lastFlashNs == 170000000;
+    assert flasher.lamp and flasher.flashes == 3 and flasher.lastFlashNs == 170ms;
   }
   test 'Neutral turns the lamp off at the next release' of flasher {
     /** Lit at 10 ms; the stalk returns at 25 ms. The release at 30 ms leaves blinking from lit, and its on exit turns the lamp off. */

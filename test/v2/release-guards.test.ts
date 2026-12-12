@@ -86,7 +86,7 @@ test('WP7-S02 WP7-D02 a release guard is bool, pure or reads state, in the scope
     const helpers = 'operation ready() returns bool { return awake and runs < 10; } operation bump() returns bool { runs = runs + 1; return true; } operation shout() returns bool { send inp2.go(1); return true; } operation slow() returns bool { wait 1ms; return true; } operation par(x: int) { got = x; }';
     const port = 'optional port inp2: M;';
     // Valid: attributes, a reading helper, now(), a sampled port member and a receive binding.
-    await valid(model(`${port} ${helpers}`, 'on every 10ms slot() if (ready() and now() >= 0 and mode.current != PowerMode.sleep); on receive inp.go(v) take(v) if (v % 2 == 0 and awake);'));
+    await valid(model(`${port} ${helpers}`, 'on every 10ms slot() if (ready() and now() >= 0ms and mode.current != PowerMode.sleep); on receive inp.go(v) take(v) if (v % 2 == 0 and awake);'));
     const cases: [string, string[][]][] = [
         ['on every 10ms slot() if (runs);', [['SW2007', 'Release guard must be bool, found uint.']]],
         ['on every 10ms slot() if (1 + 2);', [['SW2007', 'Release guard must be bool, found int.']]],
@@ -126,7 +126,7 @@ test('WP7-D03 (SW2020) a release guard that folds to false is reported at the gu
     assert.deepEqual(await guardWarnings(model('const attribute view: bool = false;', 'on receive inp.go(v) take(v) if (view); after take next() if (false);')),
         [[dead("'view'", 'on receive inp.go take', 'take'), 'view'], [dead('false', 'after take next', 'next'), 'false']]);
     // A guard that is true, that cannot fold or that reads state: no diagnostic.
-    for (const guard of ['true', 'not off', 'awake', 'off and awake', 'now() >= 0', 'limit == 2'])
+    for (const guard of ['true', 'not off', 'awake', 'off and awake', 'now() >= 0ms', 'limit == 2'])
         assert.deepEqual(await guardWarnings(model('const attribute off: bool = false; const attribute limit: int = 2;', `on every 10ms slot() if (${guard});`)), [], guard);
     // A const that a specialization or usage redefines folds per occurrence: not reported, and the redefinition decides the run.
     const redefined = (more: string) => model('const attribute off: bool = false;', 'on every 10ms slot() if (off);', more);
@@ -281,7 +281,7 @@ const at = (trace: Observation[], subject: string, ...which: string[]) => trace.
 const line = (trace: Observation[], subject: string) => at(trace, subject, 'complete', 'skip').map(x => x.join(' '));
 
 test('WP7-R02 WP7-R05 WP7-T01 a false guard skips: no operation runs, skip names the entry, the lock is released and the grid stays on kD', async () => {
-    const r = await runClocked('', 'on every 10ms slot() if (now() % 30ms != 0); on every 10ms toggle();', 61_000_000);
+    const r = await runClocked('', 'on every 10ms slot() if (now() % 30ms != 0ms); on every 10ms toggle();', 61_000_000);
     assert.deepEqual(line(r.trace, 'c.slot'), ['10 complete', '20 complete', '30 skip', '40 complete', '50 complete', '60 skip']);
     // Every release stays on the grid 10 ms, 20 ms, ... whatever the guard results.
     assert.deepEqual(at(r.trace, 'c.slot', 'release').map(([t]) => t), [10, 20, 30, 40, 50, 60]);
@@ -309,7 +309,7 @@ test('WP7-R02 the deadline armed at a skipped release is cancelled; an armed dea
 });
 
 test('WP7-R03 a skip counts as a successful whole completion for after successors, which apply their own guards', async () => {
-    const r = await runClocked('', 'on every 10ms slot() if (now() % 20ms != 0); after slot next() if (now() % 30ms != 0); after next last();', 61_000_000);
+    const r = await runClocked('', 'on every 10ms slot() if (now() % 20ms != 0ms); after slot next() if (now() % 30ms != 0ms); after next last();', 61_000_000);
     assert.deepEqual(line(r.trace, 'c.slot'), ['10 complete', '20 skip', '30 complete', '40 skip', '50 complete', '60 skip']);
     assert.deepEqual(line(r.trace, 'c.next'), ['10 complete', '20 complete', '30 skip', '40 complete', '50 complete', '60 skip']);
     assert.deepEqual([r.stores.c.runs, r.stores.c.nexts, r.stores.c.lasts], [3, 4, 6]);
@@ -445,7 +445,7 @@ test('WP7-R07 a skipped release neither fails nor completes a case; a failing gu
   import Swaml::Time;
   component def C { attribute runs: uint = 0;
     operation slot() { runs = runs + 1; }
-    schedule { on every 10ms slot() if (now() % 30ms != 0); }
+    schedule { on every 10ms slot() if (now() % 30ms != 0ms); }
   }
   component c: C;
   test 'Skips pass' of c { wait 35ms; assert c.runs == 2; }
@@ -470,7 +470,7 @@ test('WP7-M01 projection shows release guards on their entries and Timing marks 
     const node = projectModel([m]).nodes.find(n => n.id === 'Test::C')!;
     assert.deepEqual(node.schedule!.map(e => [e.trigger, e.guard]), [['every', 'awake and runs < 3'], ['after slot', undefined], ['receive inp.go', 'v > 0']]);
     assert.ok(!('guard' in node.schedule![1]));
-    const r = await runClocked('', 'on every 10ms slot() if (now() % 20ms != 0);', 21_000_000);
+    const r = await runClocked('', 'on every 10ms slot() if (now() % 20ms != 0ms);', 21_000_000);
     const timing = projectOperationTiming(r);
     const skip = kinds(r.trace, 'skip')[0];
     assert.ok(timing.markers.some(o => o.kind === 'skip' && o.activation === skip.activation));
@@ -479,10 +479,10 @@ test('WP7-M01 projection shows release guards on their entries and Timing marks 
 
 test('WP7-M03 the formatter prints a release guard between the operation call and deadline', async () => {
     const services = createSwamlServices(EmptyFileSystem);
-    const source = clocked('', 'on every 10ms slot()if(now()% 30ms!=0)deadline 2ms;\n      after slot   next( )  if ( runs>1 ) ;');
+    const source = clocked('', 'on every 10ms slot()if(now()% 30ms!=0ms)deadline 2ms;\n      after slot   next( )  if ( runs>1 ) ;');
     const doc = await parseHelper<Model>(services.Swaml)(source);
     const formatted = formatDocument(doc as never);
-    assert.match(formatted, /on every 10ms slot\(\) if \(now\(\) % 30ms != 0\) deadline 2ms;/u);
+    assert.match(formatted, /on every 10ms slot\(\) if \(now\(\) % 30ms != 0ms\) deadline 2ms;/u);
     assert.match(formatted, /after slot next\(\) if \(runs > 1\);/u);
     const again = await parseHelper<Model>(services.Swaml)(formatted);
     assert.equal(formatDocument(again as never), formatted, 'idempotent');

@@ -409,7 +409,7 @@ test('T4 (section 9): a waiting machine needs an extended Task; a periodic machi
   component def Ecu specializes Node {
     component t: Task {
       redefines const attribute kind: TaskKind = TaskKind.${task};
-      redefines const attribute priority: uint = 20;${entry.includes('every') ? '\n      redefines const attribute periodNs: uint = 10ms;' : ''}
+      redefines const attribute priority: uint = 20;${entry.includes('every') ? '\n      redefines const attribute period: duration = 10ms;' : ''}
     }
   }
   component ecu: Ecu;

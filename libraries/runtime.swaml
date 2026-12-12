@@ -14,10 +14,10 @@ package Swaml::Text {
 }
 package Swaml::Time {
   /** The logical clock of the reference run (swa.ml 3.0). */
-  operation def now() returns uint { /** Host intrinsic: the logical time of the evaluating step in nanoseconds since the run epoch; reads state. */ }
+  operation def now() returns duration { /** Host intrinsic: elapsed time since the simulation started; reads state. */ }
 }
 package Swaml::Os {
-  /** Cores and operating-system tasks of a deployment platform (swa.ml 3.0). The values are design decisions checked statically (T1 to T7); costs and budgets belong to a target binding. With zero-cost steps a run orders equal-time work by priority and in-task position. From swa.ml 0.5 a higher Task runs between two statements of a lower one when the lower Task is preemptive or the higher one is an isr (SCH-R02); otherwise an activation runs on its Core until it waits or ends before the next one of that Core starts. Response times belong to the target and its binding: responseNs has no runtime effect. */
+  /** Cores and operating-system tasks of a deployment platform (swa.ml 3.0). The values are design decisions checked statically (T1 to T7); costs and budgets belong to a target binding. With zero-cost steps a run orders equal-time work by priority and in-task position. From swa.ml 0.5 a higher Task runs between two statements of a lower one when the lower Task is preemptive or the higher one is an isr (SCH-R02); otherwise an activation runs on its Core until it waits or ends before the next one of that Core starts. Response times belong to the target and its binding: responseBound has no runtime effect. */
   import Swaml::Platform;
   enum TaskKind {
     basic,
@@ -31,8 +31,8 @@ package Swaml::Os {
     /** An operating-system task: kind, priority (higher first, unique per Core), preemptability, period and response bound. */
     const attribute kind: TaskKind = TaskKind.basic;
     const attribute priority: uint = 0;
-    const attribute preemptive: bool = true;
-    const attribute periodNs: uint = 0 /** 0: event-activated. */;
-    const attribute responseNs: uint = 0 /** Response bound of an event-activated task or ISR; 0: none. */;
+    const attribute preemptive: bool = true /** Allow a higher-priority ordinary task to interrupt this task between statements. A higher-priority ISR may still interrupt. */;
+    const attribute period: duration = 0ms /** Positive values constrain periodic entries to multiples of this interval. Zero leaves the schedule unrestricted. */;
+    const attribute responseBound: duration = 0ms /** A positive bound must fit each explicit deadline. Zero disables the bound. This adds no simulation time. */;
   }
 }

@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-12
 
+- A nested component can declare a family inline, as in `component cells[2] { }`. Use `redefines component cells[2] { … }` for a replacement and `component cells { … }` to extend every inherited member of that family.
+
+- Time values have the new `duration` type. The simulation clock returns elapsed time. Write comparisons such as `now() >= 10ms` and use an explicit unit for time constants, including `0ms`.
+- On `Swaml::Os::Task`, use `period` and `responseBound` of type `duration`. Nanosecond counts in trace and diagram data are unchanged.
 - Resolving many connections in one component now indexes effective parts and ports once per traversal. This reduces the time to validate, project and simulate large structures while preserving route order and family indices.
 
 ## 0.6.0 — 2026-12-12

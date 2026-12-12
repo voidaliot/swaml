@@ -394,9 +394,10 @@ test('ADD-S05 an addition on a part family adds to every element, each with its 
     for (const i of [0, 1, 2])
         assert.deepEqual(run.stores[`pack.cells[${i}]`], { v: 1, w: 2 });
     assert.equal(runCase([r.model], 'Fam::Every cell', { untilNs: 20_000_000 }).result, 'pass');
-    // One index is not a name: an addition cannot address one element.
+    // A written count describes the whole family. It must match, even for an untyped addition.
     const indexed = await parse(`package Fam { component def Cell { } component def Pack { component cells: Cell[3]; } component pack: Pack { component cells[1] { } } }`);
-    assert.ok(indexed.doc.parseResult.parserErrors.length > 0);
+    assert.deepEqual(indexed.doc.parseResult.parserErrors, []);
+    assert.ok(indexed.errors.some(error => error.code === 'SW2003' && String(error.message).includes('cells[3]')));
 });
 
 // ---------------------------------------------------------------- ADD-R01: order
@@ -508,6 +509,22 @@ test('ADD-M02 renaming a part renames its additions, and renaming an addition re
         const edits = (edit?.documentChanges ?? []).flatMap(c => 'edits' in c ? c.edits : []);
         assert.equal(edits.length, 2, at);
         assert.ok(edits.every(e => 'newText' in e && e.newText === 'input'));
+    }
+});
+
+test('ADD-M02 rename from any inline replacement or addition includes the entire family', async () => {
+    const source = `package Test {
+        component def Base { component cells[2] { attribute x: int = 0; } }
+        component def Mid specializes Base { redefines component cells[2] { attribute y: int = 1; } }
+        component Demo: Mid { component cells { attribute z: int = 2; } }
+        component Other { component cells {} }
+    }`;
+    const offsets = [...source.matchAll(/cells/g)].map(m => m.index!).slice(0, 3);
+    for (const offset of offsets) {
+        const s = await workspace([source]), doc = s.docs[0];
+        const edit = await s.Swaml.lsp.RenameProvider!.rename(doc, { textDocument: { uri: doc.uri.toString() }, position: doc.textDocument.positionAt(offset), newName: 'slots' });
+        const edits = (edit?.documentChanges ?? []).flatMap(c => 'edits' in c ? c.edits : []);
+        assert.deepEqual(edits.map(e => doc.textDocument.offsetAt(e.range.start)).sort((a,b) => a-b), offsets);
     }
 });
 

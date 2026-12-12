@@ -1,10 +1,10 @@
-# swa.ml 0.6
+# swa.ml 0.7
 
 **Software Architecture Modeling Language.** Readable source for software structure, typed communication and executable behavior.
 
-[Release 0.6.0](docs/RELEASE_0_6_0.md) · [Reference](docs/SWAML-0.6-Reference.md) · [Opening older models](docs/MIGRATION_0_6.md)
+[Reference](docs/SWAML-0.7-Reference.md) · [Updating time values](docs/MIGRATION_0_7.md) · [Standard library and task modeling](libraries/README.md) · [Release 0.7.0](docs/RELEASE_0_7_0.md)
 
-swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion.
+swa.ml 0.7 gives time values their own type. See [the duration guide](docs/MIGRATION_0_7.md) for the changes from 0.6.
 
 ```swaml
 package CounterReadme {

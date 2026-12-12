@@ -4,7 +4,7 @@ package StartupChecks {
     attribute cableChecked: bool = false;
     attribute gridChecked: bool = false;
     attribute ready: bool = false;
-    attribute readyAtNs: uint = 0;
+    attribute readyAtNs: duration = 0ms;
     operation startUp() {
       parallel {
         var settleMs: uint = 3;
@@ -27,6 +27,6 @@ package StartupChecks {
     wait 4ms;
     assert station.cableChecked and not station.gridChecked and not station.ready;
     wait 2ms;
-    assert station.gridChecked and station.ready and station.readyAtNs == 5000000;
+    assert station.gridChecked and station.ready and station.readyAtNs == 5ms;
   }
 }

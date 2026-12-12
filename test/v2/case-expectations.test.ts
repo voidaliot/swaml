@@ -237,7 +237,7 @@ test('EXP-T01 a run whose script has no expect statement records no expect obser
 });
 
 test('EXP-G01 the formatter writes expect on one line, with within spaced before a computed deadline', async () => {
-    const r = await valid(shop('var d: uint = 1ms;\n    expect   m.controller.wd.alive( true )from tick to m.monitor within(d * 2);'));
+    const r = await valid(shop('var d: duration = 1ms;\n    expect   m.controller.wd.alive( true )from tick to m.monitor within(d * 2);'));
     assert.match(formatDocument(r.doc), /\n {4}expect m\.controller\.wd\.alive\(true\) from tick to m\.monitor within \(d \* 2\);\n/);
     // A name within keeps its call spelling, as in 0.4 (review S6): only the word of an expectation is spaced.
     const named = await valid('package P { component def C { attribute v: int = 0; operation within(x: int) returns int { return x; } operation go() { v = within(3); } schedule { on start go(); } } }');

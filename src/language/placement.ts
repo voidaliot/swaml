@@ -33,8 +33,8 @@ export interface OsTask {
     kind?: TaskKindName;
     priority?: bigint;
     preemptive?: boolean;
-    periodNs?: bigint;
-    responseNs?: bigint;
+    period?: bigint;
+    responseBound?: bigint;
     /** Attributes whose effective value is not a constant of the right kind (WP8-D11). */
     problems: { attribute: string; node?: AstNode; tooLarge?: boolean }[];
 }
@@ -258,13 +258,19 @@ function planEntries(software: Occurrence[], softwareAt: Map<string, Occurrence>
 export function predecessors(plan: DeploymentPlan, e: EntryPlacement): EntryPlacement[] {
     return e.entry.kind === 'after' ? (plan.byOccurrence.get(e.occurrence) ?? []).filter(x => x.entry.operation === e.entry.predecessor) : [];
 }
-const TASK_ATTRIBUTES =['kind', 'priority', 'preemptive', 'periodNs', 'responseNs'] as const;
-function taskAttributes(s: Structure): Pick<OsTask, 'kind' | 'priority' | 'preemptive' | 'periodNs' | 'responseNs'> {
+const TASK_ATTRIBUTES =['kind', 'priority', 'preemptive', 'period', 'responseBound'] as const;
+function taskAttributes(s: Structure): Pick<OsTask, 'kind' | 'priority' | 'preemptive' | 'period' | 'responseBound'> {
     const value = (name: string) => members(s).filter(a.isAttribute).find(x => x.name === name);
-    const uint = (name: string) => { const x = value(name); const v = x?.constant && x.value ? constantValue(x.value, s).value : undefined; return typeof v === 'bigint' && v >= 0n && v <= BigInt(Number.MAX_SAFE_INTEGER) ? v : undefined; };
+    const amount = (name: 'priority' | 'period' | 'responseBound') => {
+        const x = value(name);
+        const count = name === 'priority';
+        if (!x?.constant || !x.value || x.type?.primitive !== (count ? 'uint' : 'duration')) return undefined;
+        const v = constantValue(x.value, s, count ? 'count' : 'duration').value;
+        return typeof v === 'bigint' && v >= 0n && v <= BigInt(Number.MAX_SAFE_INTEGER) ? v : undefined;
+    };
     const flag = value('preemptive'), preemptive = flag?.constant && flag.value ? constantValue(flag.value, s).value : undefined;
     const kindAttribute = value('kind'), kind = kindAttribute?.constant && kindAttribute.value ? taskKind(kindAttribute.value, s, new Set()) : undefined;
-    return { kind, priority: uint('priority'), preemptive: typeof preemptive === 'boolean' ? preemptive : undefined, periodNs: uint('periodNs'), responseNs: uint('responseNs') };
+    return { kind, priority: amount('priority'), preemptive: typeof preemptive === 'boolean' ? preemptive : undefined, period: amount('period'), responseBound: amount('responseBound') };
 }
 /** The TaskKind literal an effective const initializer denotes: TaskKind.isr, a const attribute holding one, or a constant conditional. */
 function taskKind(e: a.Expression, s: Structure, seen: Set<a.Attribute>): TaskKindName | undefined {

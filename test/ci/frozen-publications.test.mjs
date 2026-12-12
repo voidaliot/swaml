@@ -34,8 +34,8 @@ async function scratch(t, editions) {
 
 test('published editions and their frozen workspace copies are unchanged', async () => {
     const {pinned, copies, exceptions} = await checkFrozenPublications(repository);
-    assert.equal(pinned, 47);
-    assert.equal(copies, 685);
+    assert.equal(pinned, 48);
+    assert.equal(copies, 688);
     assert.equal(exceptions, 39);
 });
 

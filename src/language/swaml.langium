@@ -8,13 +8,13 @@ Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operati
 DataType: 'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';
 Field: name=Name ':' type=TypeRef documentation=Documentation? ';';
 EnumType: 'enum' name=Name '{' documentation=Documentation? literals+=Name (',' literals+=Name)* '}';
-TypeRef: (primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;
+TypeRef: (primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;
 type ValueType = DataType | EnumType;
 Argument: (direction=('in'|'out'))? name=Name ':' type=TypeRef;
 ComponentDef: 'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';
 // 0.4 (INL-S01): a usage with a body and no definition inside a component is an inline part, or an addition when an
-// inherited part has its name (ADD-S01). A count follows only a definition (INL-S02, INL-D02).
-ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName] ('[' size=INT ']')?)? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');
+// inherited part has its name (ADD-S01). Counts apply to typed and inline parts (INL-S02).
+ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=[ComponentDef:QualifiedName])? ('[' size=INT ']')? (';' | '{' documentation=Documentation? members+=ComponentMember* '}');
 ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationUsage | Connect | Schedule;
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
 PortDef: 'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';
