@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 /** Digest of each edition's independent source inventory. This pins the text and all website inputs. */
 export const referenceEditions = new Map([
-    ['0.5', {reference: 'b6d5bdb87d209f847442062f89b73bd116d1e855e870455b422e44df2aec729b'}],
+    ['0.5', {reference: 'eeff74419e13ea91aa6dc62d87bc2af11d09323789d2e3c449037011f649a719'}],
 ]);
 
 /** SHA-256 of output/pdf/SWAML-<edition>-Specification.{pdf,manifest.json,sha256}. */

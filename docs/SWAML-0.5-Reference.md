@@ -1,6 +1,6 @@
 # swa.ml 0.5 — Complete language reference
 
-Complete reference of swa.ml 0.5, unreleased until its publication tag exists. Its chapters are the maintained specification chapters and guides; the 3.0 release notes and migration guide describe the changes from 2.2, the 3.1 release notes the addition to 3.0, the 3.2 release notes the addition to 3.1, and the 0.4.0 release notes and migration guide the changes from 3.2; sources quoted in the notes of earlier editions are shown as text, since they use forms that 0.4 removed. Headerless parser 0.5; profile swaml-reference/0.5. Published PDFs and frozen release references, including the 2.0 reference under history/2.0.0, are unchanged. No compatibility parser is included: 2.2 state machines are rewritten by swaml migrate.
+Complete reference of swa.ml 0.5, unreleased until its publication tag exists. Its chapters are the maintained specification chapters and guides; the 3.0 release notes and migration guide describe the changes from 2.2, the 3.1 release notes the addition to 3.0, the 3.2 release notes the addition to 3.1, the 0.4.0 release notes and migration guide the changes from 3.2, and the 0.5.0 release notes and migration guide the changes from 0.4. Earlier editions may use forms removed in later ones. Headerless parser 0.5; profile swaml-reference/0.5. Published PDFs and frozen release references, including the 2.0 reference under history/2.0.0, are unchanged. No compatibility parser is included: 2.2 state machines are rewritten by swaml migrate.
 
 ## Contents
 
@@ -207,11 +207,13 @@ Continue with the [usage guide](USER_GUIDE.md), [complete examples](../examples)
 
 <a id="chapter-3"></a>
 
-# swa.ml 0.4 usage guide
+# swa.ml 0.5 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 0.4, the edition of release 0.4.0, which follows 3.2: the 3.0 language with `parallel` (3.1), additive usages (3.2), states that rest, inline parts and fewer words (0.4; [release notes](RELEASE_0_4_0.md)). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 0.4 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.2, 3.1, 3.0, 2.2 and 2.1 references remain frozen; a 3.2 source, and a 2.2 source with a state machine, is rewritten with [swaml migrate](TOOLING.md#migrating-32-sources-to-04).
+This guide covers [swa.ml 0.5](RELEASE_0_5_0.md). The editor stores saved views in diagram files. The language now defines when other tasks may run between statements and supports indexed port families and case expectations. For an existing model, follow the [0.5 migration guide](MIGRATION_0_5.md) and review any scheduling notes from [swaml migrate](TOOLING.md#migrating-04-sources-to-05).
+
+To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.5 model.swaml`. Files have no language header. The host and the installed package select the edition.
 
 ## A first model
 
@@ -2392,7 +2394,7 @@ A conforming reference trace records enough identity and order to reconstruct ob
 
 <a id="chapter-14"></a>
 
-# swa.ml 0.4 graphical notation
+# swa.ml 0.5 graphical notation
 
 Original monochrome swa.ml notation uses thin rules, explicit labels and owned compartments. It does not claim OMG notation conformance. [The canonical catalog](GRAPHICAL_CATALOG.md) pairs every concept with context, source subject, drawing and constraints. [Worked diagrams](GRAPHICAL_EXAMPLES.md) retain source-backed model subjects. spec/notation.json covers every grammar/type family and every keyword, including a text-only rationale for lexical spelling.
 

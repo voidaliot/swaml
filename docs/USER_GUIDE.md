@@ -1,8 +1,10 @@
-# swa.ml 0.4 usage guide
+# swa.ml 0.5 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide describes swa.ml 0.4, the edition of release 0.4.0, which follows 3.2: the 3.0 language with `parallel` (3.1), additive usages (3.2), states that rest, inline parts and fewer words (0.4; [release notes](RELEASE_0_4_0.md)). For repository validation use Node.js 26.12.0 from .node-version and npm 10.2.3+, then run npm ci and npm run build. Validate with node out/src/cli/main.js model.swaml; --language-version 0.4 names the edition explicitly. Files are headerless; the host and exact package revision select the edition. The published 3.2, 3.1, 3.0, 2.2 and 2.1 references remain frozen; a 3.2 source, and a 2.2 source with a state machine, is rewritten with [swaml migrate](TOOLING.md#migrating-32-sources-to-04).
+This guide covers [swa.ml 0.5](RELEASE_0_5_0.md). The editor stores saved views in diagram files. The language now defines when other tasks may run between statements and supports indexed port families and case expectations. For an existing model, follow the [0.5 migration guide](MIGRATION_0_5.md) and review any scheduling notes from [swaml migrate](TOOLING.md#migrating-04-sources-to-05).
+
+To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.5 model.swaml`. Files have no language header. The host and the installed package select the edition.
 
 ## A first model
 
