@@ -76,9 +76,9 @@ test('WP3-L03 Swaml::Time declares now() returns uint as a host intrinsic', () =
     assert.equal(libraryIntrinsic(time[0]), 'now');
     assert.equal(isClockRead(time[0]), true);
 });
-test('WP3-M01 the packages are the versioned source libraries/swaml-3.0.swaml, a separate built-in document; intrinsic bodies are documentation only', () => {
-    assert.equal(STANDARD_LIBRARY_3_0, read('libraries/swaml-3.0.swaml'));
-    assert.equal(STANDARD_LIBRARY, read('libraries/swaml-2.0.swaml'));
+test('WP3-M01 the two library sources retain their built-in identities and document intrinsic bodies', () => {
+    assert.equal(STANDARD_LIBRARY_3_0, read('libraries/runtime.swaml'));
+    assert.equal(STANDARD_LIBRARY, read('libraries/foundation.swaml'));
     assert.deepEqual(library().map(d => d.uri.toString()), ['builtin:/swaml-2.0.swaml', 'builtin:/swaml-3.0.swaml']);
     const docs = library();
     assert.deepEqual((docs[1].parseResult.value as a.Model).packages.map(p => p.name), ['Swaml::Numeric', 'Swaml::Text', 'Swaml::Time', 'Swaml::Os']);
@@ -146,7 +146,7 @@ test('WP3-M01 a run lists the 3.0 library document among its sources only when t
 // ---------------------------------------------------------------- Swaml::Math unchanged, ambiguity
 
 test('WP3-L04 built-in operations and library packages', () => {
-    assert.doesNotMatch(read('libraries/swaml-2.0.swaml'), /package Swaml::Views/u);
+    assert.doesNotMatch(read('libraries/foundation.swaml'), /package Swaml::Views/u);
     const ops = [...libraryOperations().keys()];
     assert.deepEqual(ops.filter(k => k.startsWith('Swaml::Math::')), ['abs', 'min', 'max', 'floor', 'round', 'trunc', 'length', 'concat'].map(n => 'Swaml::Math::' + n));
     assert.deepEqual(ops.filter(k => k.startsWith('Swaml::Platform::')), []);
@@ -290,7 +290,7 @@ test('WP3-L04 the index exports of the built-in 3.0 document follow the visible 
     assert.deepEqual(exported(), ['Swaml::Numeric', 'Swaml::Os', 'Swaml::Text', 'Swaml::Time']);
 });
 test('WP3-M01 a library copy may differ only by a byte order mark, line ends and trailing whitespace (review R3)', async () => {
-    const text = read('libraries/swaml-3.0.swaml');
+    const text = read('libraries/runtime.swaml');
     for (const copy of ['﻿' + text, text.replaceAll('\n', '\r\n'), text + '\n\n  ', text.trimEnd()]) {
         assert.equal(isLibraryCopy(copy), true);
         assert.deepEqual((await parse(copy)).errors.map(e => e.code), ['SW2001', 'SW2001', 'SW2001', 'SW2001']);
@@ -312,11 +312,11 @@ test('WP3-L04 a call and a reference ambiguous with a library operation list the
     assert.deepEqual(r.errors.map(e => e.relatedInformation?.map(x => x.message)), [['Declaration App::now', 'Declaration Swaml::Time::now'], ['Declaration App::now', 'Declaration Swaml::Time::now']]);
 });
 test('WP3-M01 a byte-equal copy of a library document is a duplicate, hides nothing and needs no return paths for its intrinsics', async () => {
-    const copy = await parse(read('libraries/swaml-3.0.swaml'));
+    const copy = await parse(read('libraries/runtime.swaml'));
     assert.deepEqual(copy.errors.map(e => [e.code, e.message]), [['SW2001', 'Duplicate package Swaml::Numeric.'], ['SW2001', 'Duplicate package Swaml::Text.'], ['SW2001', 'Duplicate package Swaml::Time.'], ['SW2001', 'Duplicate package Swaml::Os.']]);
-    const copy20 = await parse(read('libraries/swaml-2.0.swaml'));
+    const copy20 = await parse(read('libraries/foundation.swaml'));
     assert.ok(copy20.errors.every(e => e.code === 'SW2001' && String(e.message).startsWith('Duplicate package')), JSON.stringify(copy20.errors.map(e => e.message)));
-    const changed = await parse(read('libraries/swaml-3.0.swaml') + '// a note\n');
+    const changed = await parse(read('libraries/runtime.swaml') + '// a note\n');
     assert.deepEqual(changed.errors.map(e => e.code), ['SW2006', 'SW2006', 'SW2006', 'SW2006'], 'a changed copy is user source that hides the library');
 });
 
