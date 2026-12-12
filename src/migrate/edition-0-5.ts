@@ -2,7 +2,7 @@
 /**
  * swaml migrate, 0.4 to 0.5 (docs/MIGRATION_0_5.md, ADR 0030): views leave the language. Every view of a 0.4 source,
  * read with the kept 0.4 grammar, is removed from the text and returned as a saved view (spec/saved-view.schema.json)
- * for the host to write into the editor's diagram side file; every import of Swaml::Views and every view def are removed
+ * for the host to write into the editor's diagram side file; every obsolete import of Swaml::Views and every view def are removed
  * too. Portable: no host I/O. Every rewrite removes text of the source, so comments, layout and every other token are
  * kept. Nothing else in a 0.4 source changes meaning in 0.5 by its text: the scheduling rule of 0.5 (ADR 0031) orders some
  * runs differently, which no text can keep, and the release notes name those runs.
@@ -32,6 +32,11 @@ function filterText(filter: any, source: string): string {
     return out;
 }
 /** A parse result of either grammar. */
+// A copy of the old built-in package contains only view definitions.
+// Preserve even an empty user-defined package in a current project.
+export const isProjectViews = (pkg: {name: string; elements: { $type: string }[]}) =>
+    pkg.name === 'Swaml::Views' && (!pkg.elements.length || pkg.elements.some(e => e.$type !== 'ViewDef'));
+
 export type Parsed = { value: any; lexerErrors: unknown[]; parserErrors: unknown[] };
 let kept: Promise<(text: string) => Parsed> | undefined;
 /** The parser of the kept 0.4 grammar (test/fixtures/compatibility-0-4/swaml-0.4.langium), built once per process. */
@@ -84,15 +89,16 @@ function lineRange(text: string, start: number, end: number): Edit {
  * as saved views. The source must parse with the kept 0.4 grammar; a source that does not is returned unchanged with
  * nothing removed (the caller reports the syntax error).
  */
-export async function migrateTo0_5(source: string): Promise<Edition05Migration> {
+export async function migrateTo0_5(source: string, projectDeclaresViews = false): Promise<Edition05Migration> {
     const parsed = (await parser0_4())(source);
     const identity: Edition05Migration = { text: source, views: [], removed: [], toSource: offset => offset };
     if (parsed.lexerErrors.length || parsed.parserErrors.length)
         return identity;
     const edits: Edit[] = [], views: SavedView[] = [], removed: RemovedViewItem[] = [];
+    const preserveImports = projectDeclaresViews || parsed.value.packages.some(isProjectViews);
     for (const pkg of parsed.value.packages ?? []) {
         for (const i of pkg.imports ?? [])
-            if (i.namespace === 'Swaml::Views') {
+            if (i.namespace === 'Swaml::Views' && !preserveImports) {
                 removed.push({ kind: 'import', offset: i.$cstNode.offset });
                 edits.push(lineRange(source, i.$cstNode.offset, i.$cstNode.end));
             }

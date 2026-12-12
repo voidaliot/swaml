@@ -1,6 +1,6 @@
 // States-in-flow package 1 mutation check (SIF-G01: release guards written if (g), else if): applies one mutation at a
 // time, runs the package's unit tests (one-word-conditions, release-guards, formatter, nesting-limits), then the example cases and the
-// extended 2.2 sets, records killed or survived, and restores the file byte for byte.
+// current behavior checks, records killed or survived, and restores the file byte for byte.
 //
 // A mutation of src/language/swaml.langium rebuilds (npm run build) before and after it; every other mutation edits the
 // BUILD OUTPUT (out/) in place. Never run it beside other work on the same checkout (other tests, probes, a watch build
@@ -65,8 +65,8 @@ for (const [id, what, file, from, to] of MUTATIONS.filter(m => !ONLY || ONLY.inc
         const all = process.argv.includes('--all');
         const unit = built && node(['--test', 'out/test/v2/one-word-conditions.test.js', 'out/test/v2/release-guards.test.js', 'out/test/v2/formatter.test.js', 'out/test/v2/nesting-limits.test.js']);
         const cases = built && (unit || all) ? node(['scripts/check-simulations.mjs']) : true;
-        const extended = built && (unit && cases || all) ? node(['scripts/compatibility-2-2-extended.mjs']) : true;
-        rows.push([id, what, !built || !unit || !cases || !extended ? 'killed' : 'SURVIVED', [!built && 'build', built && !unit && 'unit tests', !cases && 'example cases', !extended && 'extended 2.2 sets'].filter(Boolean).join(', ')]);
+        const extended = built && (unit && cases || all) ? node(['scripts/check-behavior.mjs']) : true;
+        rows.push([id, what, !built || !unit || !cases || !extended ? 'killed' : 'SURVIVED', [!built && 'build', built && !unit && 'unit tests', !cases && 'example cases', !extended && 'current behavior checks'].filter(Boolean).join(', ')]);
     }
     finally {
         writeFileSync(path, original);

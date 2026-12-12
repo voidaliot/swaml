@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 — 2026-12-12
+
+- swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. The 0.4 view importer remains available. Older conversions stay in the published 0.5.0 tools. See the [release notes](docs/RELEASE_0_6_0.md) and [upgrade guide](docs/MIGRATION_0_6.md).
+
 ## 0.5.0 — 2026-12-12
 
 ### Language

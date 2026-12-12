@@ -1,6 +1,6 @@
-# swa.ml 0.5 reference simulation
+# swa.ml 0.6 reference simulation
 
-The portable interpreter selects **swaml-reference/0.5** (a 0.4 model read through `swaml migrate` keeps its 0.4 verdicts, final stores, identities and observation counts, apart from the differences chapter 8 E29 names; a 3.2 model read through `swaml migrate --from 3.2` keeps its 3.2 results apart from the differences E25 and E29 name; a 2.2 model without a state machine, read the same way, keeps its 2.2 results and trace) and requires linked, validated source. All activation comes from ordinary source schedules/ports/routes, including authored test drivers. [Execution semantics](spec/06-execution-contract.md) is normative; this guide covers the reference host.
+The portable interpreter selects **swaml-reference/0.6**. swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. [Release notes](RELEASE_0_6_0.md) · [Upgrade guide](MIGRATION_0_6.md).
 
 ```sh
 npm ci
@@ -37,7 +37,7 @@ Outcome failure-observed includes caught expression failures as well as failed a
 A use case or test with statements is a script ([behavior](spec/03-behavior.md), [case runs](spec/06-execution-contract.md)). swaml test runs the cases of the supplied sources:
 
 ```text
-swaml test [--language-version 0.5] [--package P] [--case Package::Case|Case] [--json] [--options options.json | --until-ns N] file.swaml [more files...]
+swaml test [--language-version 0.6] [--package P] [--case Package::Case|Case] [--json] [--options options.json | --until-ns N] file.swaml [more files...]
 ```
 
 Each case with statements runs in its own fresh run of its package. The default horizon is 10 s of logical time (untilNs 10000000000); the run stops earlier when the script completes or fails. The script is one serial activation released at 0 ns after every on start entry. Both case kinds may call operations of the exact primary subject, including its own port communication, receive and wait behavior; the actual frame uses the subject's context, releases its lock while suspended and restores the caller context on return or failure. This remains a local call, with no new schedule release or implicit transport timeout. The script also acts at the ports of its associated interface-only occurrences. Input that reaches an actor port before the script waits for it is retained under the connection's policy and attributes keep their latest value. A request to an actor port waits until an on call branch answers it or the caller's request times out; a later branch in the same case cannot run while blocked in a synchronous subject call. A test additionally reads private attributes and calls eligible helpers of explicitly associated same-package roots and single parts. Those extra helper calls cannot communicate or suspend. Associations do not create occurrences or alter the whole-package run.

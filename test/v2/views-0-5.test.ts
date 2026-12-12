@@ -10,10 +10,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse, valid } from './helpers.js';
-import { isBasicName, formatName, reservedWords, RETIRED_IN_0_5, CONTEXTUAL_RETIRED_IN_0_5 } from '../../src/language/names.js';
+import { isBasicName, formatName, reservedWords } from '../../src/language/names.js';
 import { REMOVED_FORM_HINT } from '../../src/language/swaml-document-builder.js';
 import { parseViewFilter, readSavedViews, selectView, viewProblems, ViewFilterError, SAVED_VIEW_SCHEMA, type SavedView } from '../../src/language/presentation.js';
-import { migrateFile, migrateTo0_5, sideFilePath, sideFileWithViews, SIDE_FILE_VERSION } from '../../src/migrate/index.js';
+import { declaresViewsPackage, migrateFile, migrateTo0_5, sideFilePath, sideFileWithViews, SIDE_FILE_VERSION } from '../../src/migrate/index.js';
 import { SIDE_FILE_FOLDER, SIDE_FILE_ROOT_MARKERS } from '../../src/migrate/side-file.js';
 import { sideFileRoot } from '../../src/cli/migrate.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
@@ -67,13 +67,10 @@ test('VEW-G01: view and the other view words are ordinary names in every positio
 }
 package view { component name { } }`);
     assert.deepEqual(r.errors, []);
-    for (const word of [...RETIRED_IN_0_5, ...CONTEXTUAL_RETIRED_IN_0_5]) {
+    for (const word of ['include','recursive','where','view','kind','name','path']) {
         assert.ok(isBasicName(word) && !reservedWords().has(word), word);
         assert.equal(formatName(word), word);
     }
-    // In a 0.4 workspace include, recursive and where still need quotes.
-    for (const word of RETIRED_IN_0_5)
-        assert.equal(formatName(word, '0.4'), `'${word}'`);
 });
 
 // ---------------------------------------------------------------- the saved-view helper (non-normative, chapter 4.3)
@@ -149,17 +146,13 @@ test('VEW-M01: migrateTo0_5 removes the views and the import, keeps comments and
     const r = await valid(m.text);
     assert.deepEqual(m.views.map(v => selectView(v, [r.model]).map(s => s.path)), [['Door::Demo'], ['Door::Demo.front.lock', 'Door::Demo.rear door.lock', 'Door::Demo.rear door']]);
 });
-test('VEW-M02: migrateFile reads 0.4 by default, 3.2 when the file parses only as 3.2, and refuses 3.2 with from 0.4', async () => {
+test('VEW-M02: only 0.4 views are converted, current text and older syntax are never rewritten', async () => {
     const current = await migrateFile('package P { component Demo { } }');
     assert.deepEqual([current.current, current.text], [true, undefined]);
     const v04 = await migrateFile(old04);
     assert.deepEqual([v04.edition, v04.views?.length, v04.removedViews?.map(x => [x.kind, x.line])], ['0.4', 2, [['import', 2], ['view', 6], ['view', 7]]]);
-    // A 3.2 source with a view goes to 0.4 and then to 0.5 in one run.
     const old32 = 'package P {\n  import Swaml::Views;\n  component Demo { attribute r: R = record R { v = 1; }; }\n  datatype R { v: int; }\n  view o: General of Demo;\n}\n';
-    const both = await migrateFile(old32);
-    assert.deepEqual([both.edition, both.forms?.map(f => f.form), both.views?.map(v => v.name), both.text], ['3.2', ['record'], ['o'], 'package P {\n  component Demo { attribute r: R = { v = 1; }; }\n  datatype R { v: int; }\n}\n']);
-    assert.deepEqual((await migrateFile(old32, [], '3.2')).views?.map(v => v.name), ['o']);
-    const refused = await migrateFile(old32, [], '0.4');
+    const refused = await migrateFile(old32);
     assert.match(refused.refused[0].reason, /^syntax error that the 0\.4 grammar reports: /u);
     assert.equal(refused.refused[0].line, 3);
     // A migrated text that does not validate is reported at positions of the file.
@@ -177,19 +170,20 @@ test('VEW-M03: a new side file is version 13 with the editor\'s defaults; the pa
     assert.ok(made.text.endsWith('}\n') && made.created);
     assert.equal(sideFilePath('examples\\door.swaml'), `${SIDE_FILE_FOLDER}/examples/door.swaml.json`);
 });
-test('VEW-M03: version 12 becomes 13, older or missing versions are kept, newer files and broken JSON are refused, other keys kept', () => {
+test('VEW-M03: version 12 becomes 13, older or missing versions are refused, newer files and broken JSON are refused, other keys kept', () => {
     const view: SavedView = { package: 'P', name: 'o', kind: 'General', of: 'Demo' };
     const merge = (file: unknown) => sideFileWithViews(typeof file === 'string' ? file : JSON.stringify(file), [view]);
     const v12 = merge({ version: 12, anchors: { 'P::Demo': { gv: { zoom: 2 } } }, extra: [1] });
     assert.ok(v12.ok);
     assert.deepEqual(JSON.parse(v12.text), { version: 13, anchors: { 'P::Demo': { gv: { zoom: 2 } } }, extra: [1], views: [{ ...view, schema: SAVED_VIEW_SCHEMA }] });
     assert.deepEqual(v12.version, { before: 12, after: 13 });
+    for (const blank of ['', '   ']) assert.equal(merge(blank).ok, false);
     for (const old of [5, 11]) {
         const r = merge({ version: old, anchors: {} });
-        assert.ok(r.ok && JSON.parse(r.text).version === old, String(old));
+        assert.equal(r.ok, false);
     }
     const none = merge({ anchors: {} });
-    assert.ok(none.ok && !('version' in JSON.parse(none.text)));
+    assert.equal(none.ok, false);
     assert.deepEqual(merge({ version: 14, anchors: {} }), { ok: false, reason: 'it has version 14, written by a newer editor; this swaml writes version 13 and older files only' });
     assert.deepEqual(merge('{ "version": 12,'), { ok: false, reason: (merge('{ "version": 12,') as { reason: string }).reason });
     assert.match((merge('{ "version": 12,') as { reason: string }).reason, /^it is not valid JSON/u);
@@ -300,7 +294,7 @@ test('VEW-M02 VEW-M03: swaml migrate prints the edition it reads, every side fil
         writeFileSync(source, old04);
         const dry = cli(dir, 'repo/models');
         assert.equal(dry.status, 0, dry.stdout + dry.stderr);
-        assert.match(dry.stdout, /^Reading the files as swa\.ml 0\.4 \(the default; pass --from 3\.2 for the sources of release 0\.3\.3 and older\)\.$/mu);
+        assert.match(dry.stdout, /^Reading the files as swa\.ml 0\.4 \(views only\)\.$/mu);
         assert.ok(dry.stdout.includes(`repo/${sideFilePath('models/door.swaml')}: would write 2 saved view(s) of repo/models/door.swaml (a new file, version 13)`), dry.stdout);
         assert.ok(!existsSync(side) && readFileSync(source, 'utf8') === old04);
         const written = cli(dir, '--write', 'repo/models/door.swaml');
@@ -309,7 +303,7 @@ test('VEW-M02 VEW-M03: swaml migrate prints the edition it reads, every side fil
         assert.deepEqual(JSON.parse(readFileSync(side, 'utf8')).views.map((v: SavedView) => v.name), ['overview', 'locks']);
         assert.doesNotMatch(readFileSync(source, 'utf8'), /^\s*(view|import Swaml::Views)/mu);
         const again = cli(dir, 'repo/models');
-        assert.match(again.stdout, /already swa\.ml 0\.5/u);
+        assert.match(again.stdout, /already swa\.ml 0\.6/u);
     }
     finally {
         rmSync(dir, { recursive: true, force: true });
@@ -374,38 +368,29 @@ test('VEW-M03: a side file that cannot take the views stops the whole run; nothi
         rmSync(dir, { recursive: true, force: true });
     }
 });
-test('VEW-M02: with no --from, files that parse only as 3.2 beside files that also parse as 3.2 and 0.4 are refused; --from decides', () => {
+test('VEW-M02: a real Swaml::Views package in the project owns its imports', async () => {
+    const declaration = 'package Swaml::Views { component def Custom {} }';
+    const user = 'package User { import Swaml::Views; component Root: Custom; }';
+    assert.equal(await declaresViewsPackage([declaration]), true);
+    assert.equal(await declaresViewsPackage(['package Swaml::Views { view def General; }']), false);
+    const obsolete = await migrateFile('package User { import Swaml::Views; component Root {} }');
+    assert.equal(obsolete.removedViews?.[0].kind, 'import');
+    assert.doesNotMatch(obsolete.text!, /Swaml::Views/);
+    await assert.rejects(Reflect.apply(migrateFile, null, [user, [], '3.2']), /Only 0.4 views/);
+    assert.equal((await migrateFile(declaration + '\n' + user)).current, true);
     const dir = tree();
     try {
-        // 3.2 only (record), and ambiguous (a state with nothing to look at: 3.2 passes through it, 0.4 rests there).
-        writeFileSync(join(dir, 'repo', 'models', 'a.swaml'), 'package A { datatype R { v: int; } component Demo { attribute r: R = record R { v = 1; }; } }\n');
-        writeFileSync(join(dir, 'repo', 'models', 'b.swaml'), 'package B { component Demo { attribute n: int = 0; operation run() { state S { on entry { n = 1; } } n = 2; } schedule { on start run(); } } }\n');
-        const mixed = cli(dir, 'repo/models');
-        assert.equal(mixed.status, 1);
-        assert.match(mixed.stdout, /no single edition\. 1 file\(s\) parse only as swa\.ml 3\.2 or 2\.2 \(repo\/models\/a\.swaml\), while 1 file\(s\) also parse as 0\.4 or 0\.5 \(repo\/models\/b\.swaml\)/u);
-        assert.match(mixed.stdout, /Pass --from 3\.2 when the files are sources of release 0\.3\.3 or older/u);
-        // A file that both readings migrate alike is no reason to refuse: a 3.2-only file beside it migrates as 3.2.
-        const alike = tree();
-        try {
-            writeFileSync(join(alike, 'repo', 'models', 'a.swaml'), 'package A { datatype R { v: int; } component Demo { attribute r: R = record R { v = 1; }; } }\n');
-            writeFileSync(join(alike, 'repo', 'models', 'plain.swaml'), 'package P { component Demo { attribute n: int = 0; } }\n');
-            const r = cli(alike, 'repo/models');
-            assert.equal(r.status, 0, r.stdout);
-            assert.doesNotMatch(r.stdout, /no single edition/u);
+        const path = join(dir, 'repo', 'models', 'user.swaml');
+        writeFileSync(path, user);
+        writeFileSync(join(dir, 'repo', 'models', 'library.swaml'), declaration);
+        const result = cli(dir, '--write', 'repo/models');
+        assert.equal(result.status, 0, result.stdout);
+        assert.equal(readFileSync(path, 'utf8'), user);
+        for (const args of [['--from', '3.2'], ['--allow-timer-ties']]) {
+            assert.equal(cli(dir, '--write', ...args, 'repo/models').status, 2);
+            assert.equal(readFileSync(path, 'utf8'), user);
         }
-        finally {
-            rmSync(alike, { recursive: true, force: true });
-        }
-        const old = cli(dir, '--from', '3.2', 'repo/models');
-        assert.equal(old.status, 0, old.stdout);
-        assert.match(old.stdout, /^Reading the files as swa\.ml 3\.2 \(--from 3\.2/mu);
-        assert.match(old.stdout, /b\.swaml: exit; added to 1 state\(s\)/u);
-        const as04 = cli(dir, '--from', '0.4', 'repo/models');
-        assert.equal(as04.status, 1);
-        assert.match(as04.stdout, /a\.swaml:1:\d+ refused: syntax error that the 0\.4 grammar reports/u);
-        assert.equal(cli(dir, '--from', '2.2', 'repo/models').status, 2);
-    }
-    finally {
-        rmSync(dir, { recursive: true, force: true });
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
     }
 });

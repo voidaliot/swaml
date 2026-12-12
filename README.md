@@ -1,20 +1,10 @@
-# swa.ml 0.5
+# swa.ml 0.6
 
 **Software Architecture Modeling Language.** Readable source for software structure, typed communication and executable behavior.
 
-When migrating a 3.2 interruptible wait, check simultaneous arrivals. A 0.4 state timer wins at expiry even when a delivery could interrupt the old wait. A message arriving before entry can also be retained. The migrator refuses the conversion by default. Only use `swaml migrate --allow-timer-ties` after reviewing both differences. Inspect the dry run before adding `--write`.
+[Release 0.6.0](docs/RELEASE_0_6_0.md) · [Reference](docs/SWAML-0.6-Reference.md) · [Opening older models](docs/MIGRATION_0_6.md)
 
-**swa.ml 0.5** is the edition of release **0.5.0**. [Read the reference](docs/SWAML-0.5-Reference.md), [check what changed](docs/RELEASE_0_5_0.md) or [migrate existing models](docs/MIGRATION_0_5.md). Port families model repeated interfaces. A case can check a message between parts of its subject with `expect`.
-
-Views leave the language and are kept as saved views in the editor's diagram side file, and the language states what may run between two statements (every statement is a step, a higher Task preempts a lower preemptive one, the parts of an activation on a Task run one at a time, and a run lists equal-time accesses whose order it chose, not every kind of them). `swaml migrate` moves the views of 0.4 sources and notes where a run can change ([0.5.0 release notes](docs/RELEASE_0_5_0.md), [migration guide](docs/MIGRATION_0_5.md)).
-
-The previous edition, **swa.ml 3.2** (28 November 2026), makes usages additive: a part written again without `redefines`, in an instance or a specialising definition, adds to the part it inherits, its operations, attributes, ports, parts and schedule entries included, and nothing is dropped; replacing stays possible with `redefines`, also before a schedule entry. Two warnings point to statements after a state that is never left (SW2022) and to a schedule entry that is ignored because an inherited one already has its trigger and operation (SW2023). Every valid 3.1 source keeps its meaning ([3.2 release notes](docs/RELEASE_3_2.md), [ADR 0028](docs/decisions/0028-additive-usages.md), [complete 3.2 reference](docs/SWAML-3.2-Reference.md)). Release **0.3.3** (1 December 2026) is the 3.2 language unchanged, with editor help for every keyword ([0.3.3 release notes](docs/RELEASE_0_3_3.md)); the published 3.2 host is implementation 4.2.0.
-
-The previous edition, **swa.ml 3.1** (28 November 2026), adds one contextual word, `parallel`: two or more blocks that run at the same time as parts of an operation, in the flow or as the parts of a state; every 3.0 source keeps its meaning ([3.1 release notes](docs/RELEASE_3_1.md), [ADR 0027](docs/decisions/0027-parallel.md), [complete 3.1 reference](docs/SWAML-3.1-Reference.md)). The published 3.1 host is implementation 4.1.0.
-
-Before it, **swa.ml 3.0** (19 November 2026) is a major edition: states are steps of the flow (`state s { … }` with `on entry`, event lines, `exit;` and `to S;`, parent states and periodic machines released `on every P`), `if` is the one word for conditions, and 3.0 adds places, the whole-expression conditional, contextual words, association lists, the `Swaml::Numeric`, `Swaml::Text`, `Swaml::Time` and `Swaml::Os` libraries, durations as values, sampled reads, member policies, release guards and task placement ([3.0 release notes](docs/RELEASE_3_0.md)). Valid 2.2 models without a state machine keep their meaning; `swaml migrate` rewrites 2.2 state machines ([migration guide](docs/MIGRATION_3_0.md)). The published 3.0 host is implementation 4.0.0; the published 2.2 host is implementation 3.1.0.
-
-The edition before that, swa.ml 2.2, used the concrete syntax of 2.1 and added normal primary-subject calls in both use cases and tests, plus explicit associated-component access for tests; see the [2.2 release notes](docs/RELEASE_2_2.md) and [complete 2.2 reference](docs/SWAML-2.2-Reference.md). swa.ml 3.0 retains one component concept, one operation concept and the package execution context. Hosts select an edition and an exact implementation revision. All published books, PDFs, manifests, checksums and figures retain their original bytes. See the [3.0 release notes](docs/RELEASE_3_0.md) and [complete 3.0 reference](docs/SWAML-3.0-Reference.md).
+swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion.
 
 ```swaml
 package CounterReadme {

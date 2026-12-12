@@ -1,6 +1,6 @@
 # 9. Formal semantics
 
-Normative schemas of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
+Normative schemas of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md). These constrain implementations without claiming a mechanically proved metatheory.
 
 ## 9.1 Domains
 

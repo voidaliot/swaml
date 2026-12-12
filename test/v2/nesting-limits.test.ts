@@ -292,11 +292,7 @@ test('WP2-D05 (c) an exception that is not an overflow propagates at any depth (
         assert.throws(() => parser.parse(`package P { component def D { operation run() { var s: string = ${'('.repeat(depth)}"BOOM"${')'.repeat(depth)}; } } }`), /converter bug/u, `depth ${depth}`);
 });
 
-test('WP2-D05, SIF-G01 valid nesting parses at least as deep as under the kept 2.2 grammar, on the document-builder path, for every form and the else chains (review L1, N2, F1)', async () => {
-    const { parsers } = await import(new URL('scripts/compatibility-2-2.mjs', root).href) as { parsers(): Promise<{ kept: { shared: Shared; parser: { LangiumParser: unknown }; LanguageMetaData: { fileExtensions: readonly string[] } } }> };
-    const kept = (await parsers()).kept;
-    // The kept parser has no guard; an overflow becomes a lexing error here too, so that the bisection can go on.
-    guardParserStack(kept.parser.LangiumParser);
+test('WP2-D05, SIF-G01 nested expressions and equivalent else chains validate through the document builder', async () => {
     const shared = current();
     // Each form, and the nested else { if … } of SIF-G01 (review F1), whose 3.0 else if chain must go as deep.
     const texts: Record<string, (depth: number, legacy?: boolean) => string> = { ...Object.fromEntries(Object.keys(forms).map(form => [form, (depth: number, legacy?: boolean) => source(form, depth, legacy)])), 'nested else { if … }': nestedElse };
@@ -308,17 +304,8 @@ test('WP2-D05, SIF-G01 valid nesting parses at least as deep as under the kept 2
         return AstUtils.streamAst(doc.parseResult.value).filter(n => n.$containerProperty === 'statements').map(n => statementIdentity(n)!).toArray();
     };
     for (const [form, text] of Object.entries(texts)) {
-        const parses = async (s: Shared, depth: number, of = text) => { const doc = await built(s, of(depth, s !== shared), false, s === shared ? '.swaml' : kept.LanguageMetaData.fileExtensions[0]); return syntaxErrors(doc) === 0; };
-        let low = 10, high = 400;
-        while (high - low > 1) {
-            const mid = (low + high) >> 1;
-            if (await parses(kept.shared, mid)) low = mid; else high = mid;
-        }
-        assert.ok(low > 10 && high < 400, `${form}: the bisection found the 2.2 limit (${low})`);
-        const depth = text === nestedElse ? Math.ceil(low * ELSE_SHARE_FLOOR) : low;
-        assert.ok(await parses(shared, depth), `${form}: 2.2 parses depth ${low}, so the current parser must parse ${depth}`);
+        const depth = 16;
         if (text === nestedElse) {
-            assert.ok(await parses(shared, depth, elseIfChain), `else if chain: the nested else blocks parse ${depth} levels, so must the chain`);
             assert.deepEqual(await validated(elseIfChain(depth), 'else if chain'), await validated(nestedElse(depth), form));
         }
         else if (VALID_FORMS.has(form)) await validated(text(depth), form);

@@ -145,14 +145,8 @@ test('WP3-M01 a run lists the 3.0 library document among its sources only when t
 
 // ---------------------------------------------------------------- Swaml::Math unchanged, ambiguity
 
-test('WP3-L04 Swaml::Math and Swaml::Platform are unchanged: the 2.2 library keeps its recorded bytes but Swaml::Views (VEW-G02)', () => {
-    const recorded = JSON.parse(read('test/fixtures/compatibility-2-2/ast.json')).files['libraries/swaml-2.0.swaml'].sourceSha256;
-    // 0.5 (ADR 0030) removes the package Swaml::Views and nothing else; the gates keep the recorded bytes under sources/.
-    const kept = read('test/fixtures/compatibility-2-2/sources/libraries/swaml-2.0.swaml');
-    assert.equal(createHash('sha256').update(kept, 'utf8').digest('hex'), recorded);
-    const views = 'package Swaml::Views {\n  view def General; view def Interconnect; view def Case; view def Sequence;\n  view def Grid; view def Flow; view def Timing;\n}\n';
-    assert.equal(kept.split(views).length, 2);
-    assert.equal(read('libraries/swaml-2.0.swaml'), kept.replace(views, ''));
+test('WP3-L04 built-in operations and library packages', () => {
+    assert.doesNotMatch(read('libraries/swaml-2.0.swaml'), /package Swaml::Views/u);
     const ops = [...libraryOperations().keys()];
     assert.deepEqual(ops.filter(k => k.startsWith('Swaml::Math::')), ['abs', 'min', 'max', 'floor', 'round', 'trunc', 'length', 'concat'].map(n => 'Swaml::Math::' + n));
     assert.deepEqual(ops.filter(k => k.startsWith('Swaml::Platform::')), []);

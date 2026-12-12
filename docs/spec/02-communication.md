@@ -1,6 +1,6 @@
 # 2. Ports and communication
 
-Normative chapter of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md).
 
 ## 2.1 Directed port members
 
@@ -117,7 +117,7 @@ Default is atMostOnce, fifo, capacity 16, reject, requestTimeout 1s, without lat
 
 | ID | Rule |
 | --- | --- |
-| KWR-S04 | **No idempotent operations (0.4).** A connection or member route with `atLeastOnce` delivery may carry any provided operation. A request may then be delivered, and served, more than once; a model that needs a repeated request to be harmless says so in its behaviour, for example with a schedule entry that remembers what it served. Up to 3.2 such an operation had to be marked `idempotent` (SW2013), a declaration the language never checked against the behaviour. `swaml migrate` drops the mark. |
+| KWR-S04 | **No idempotent operations (0.4).** A connection or member route with `atLeastOnce` delivery may carry any provided operation. A request may then be delivered, and served, more than once; a model that needs a repeated request to be harmless says so in its behaviour, for example with a schedule entry that remembers what it served. Up to 3.2 such an operation had to be marked `idempotent` (SW2013), a declaration the language never checked against the behaviour. |
 
 Policy buffering applies to events and requests. Attribute members keep only the latest pending value independently of capacity and overflow. fifo preserves order within its queue. Unordered allows other orders, although the deterministic reference interpreter chooses insertion order. Overflow rejects the offer with a runtime failure or discards the selected oldest/newest message observably. Age discards are observable; latency assumptions are contract obligations. A backend identifies delivery and failure assumptions explicitly.
 

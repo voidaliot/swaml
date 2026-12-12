@@ -1,10 +1,10 @@
-# swa.ml 0.5 usage guide
+# swa.ml 0.6 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-This guide covers [swa.ml 0.5](RELEASE_0_5_0.md). The editor stores saved views in diagram files. The language now defines when other tasks may run between statements and supports indexed port families and case expectations. For an existing model, follow the [0.5 migration guide](MIGRATION_0_5.md) and review any scheduling notes from [swaml migrate](TOOLING.md#migrating-04-sources-to-05).
+swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. See the [upgrade guide](MIGRATION_0_6.md).
 
-To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.5 model.swaml`. Files have no language header. The host and the installed package select the edition.
+To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.6 model.swaml`. Files have no language header. The host and the installed package select the edition.
 
 ## A first model
 
@@ -141,7 +141,7 @@ while tests first; until tests after its body. An optional limit, `while (c, n)`
 
 ## Receive and interrupt
 
-[Receive statements](../examples/21-receive-and-try.swaml) wait for one of several explicitly bound inputs or a timeout, keeping early input queued. To cancel work when a message arrives, write the work as a [state](../examples/19-interruptible-function.swaml) whose event line names the message and leaves it: leaving cancels what waits in the state and keeps committed effects. 0.4 has no interrupt regions; `swaml migrate` rewrites a 3.2 `interruptible` region as such a state where that keeps its meaning ([migration guide](MIGRATION_0_4.md)).
+[Receive statements](../examples/21-receive-and-try.swaml) wait for one of several explicitly bound inputs or a timeout, keeping early input queued. To cancel work when a message arrives, write the work as a [state](../examples/19-interruptible-function.swaml) whose event line names the message and leaves it: leaving cancels what waits in the state and keeps committed effects.
 
 ## Model behaviour over time with states
 
@@ -408,7 +408,7 @@ package LongPress {
 }
 ```
 
-A press that begins and ends between two releases is never seen. The [interior light](../examples/54-interior-light.swaml), [window auto-up](../examples/55-window-auto-up.swaml), [cooling fan](../examples/56-cooling-fan.swaml) and [turn signal flasher](../examples/57-turn-signal-flasher.swaml) examples show these forms in full; [the state example](../examples/04-stateful-function.swaml) completes when its flow reaches its end. The end of a waiting machine's flow completes it once and releases its `after` dependents; a waiting state does not. A 2.2 state machine (`initial`, `final`, ordered transitions with `when`) is a syntax error from 3.0 on, whose message names `swaml migrate`, which rewrites it ([tooling](TOOLING.md#migrating-22-state-machines)).
+A press that begins and ends between two releases is never seen. The [interior light](../examples/54-interior-light.swaml), [window auto-up](../examples/55-window-auto-up.swaml), [cooling fan](../examples/56-cooling-fan.swaml) and [turn signal flasher](../examples/57-turn-signal-flasher.swaml) examples show these forms in full; [the state example](../examples/04-stateful-function.swaml) completes when its flow reaches its end. The end of a waiting machine's flow completes it once and releases its `after` dependents; a waiting state does not.
 
 ## Run parts at the same time with parallel
 

@@ -1,5 +1,5 @@
 import { AstUtils, CstUtils, type AstNode, type Reference } from 'langium';
-import { indexText, indexName, decodeQuotedName, formatName, type NameEdition } from './names.js';
+import { indexText, indexName, decodeQuotedName, formatName, type MESSAGE_SPELLING } from './names.js';
 import * as a from './generated/ast.js';
 import { STANDARD_LIBRARY, STANDARD_LIBRARY_3_0 } from './standard-library.js';
 /** Shared semantic algorithms have no filesystem or host dependencies. */
@@ -677,16 +677,14 @@ const NAME_WORDS = new Set(['reversed', 'to', 'times', 'name', 'kind', 'path', '
  * and names in canonical spelling, one space between tokens except none after ( [ . :: and none before ) ] , . ::,
  * none before the index [ of a value and the argument list ( of a call or try, and none inside a duration literal
  * (1ms). A parenthesized subexpression and an array literal are spaced like any operand: a * (b + c), [1, 2].
- * Messages and projections show this text; it keeps the unit of a literal (deadline (3ms) shows 3ms). With an
- * edition, every name is spelled for that edition instead, so a message can quote names as 2.2 does
- * (MESSAGE_SPELLING): a contextual word written unquoted in 3.0, such as view, is shown 'view'.
+ * Messages and projections show this text; it keeps the unit of a literal (deadline (3ms) shows 3ms). Diagnostic text may quote additional names.
  */
-export function displayText(e: a.Expression, edition?: NameEdition): string {
+export function displayText(e: a.Expression, style?: typeof MESSAGE_SPELLING): string {
     const leaves = e.$cstNode ? CstUtils.flattenCst(e.$cstNode).filter(n => !n.hidden).toArray() : [];
     let text = '';
     leaves.forEach((leaf, i) => {
-        const type = leaf.tokenType.name, word = edition !== undefined && !a.isDuration(leaf.astNode) && (type === 'ID' || type === leaf.text && NAME_WORDS.has(leaf.text));
-        const image = type === 'UNRESTRICTED_NAME' ? formatName(decodeQuotedName(leaf.text), edition) : word ? formatName(leaf.text, edition) : type === 'INT' ? String(Number(leaf.text)) : leaf.text;
+        const type = leaf.tokenType.name, word = style !== undefined && !a.isDuration(leaf.astNode) && (type === 'ID' || type === leaf.text && NAME_WORDS.has(leaf.text));
+        const image = type === 'UNRESTRICTED_NAME' ? formatName(decodeQuotedName(leaf.text), style) : word ? formatName(leaf.text, style) : type === 'INT' ? String(Number(leaf.text)) : leaf.text;
         const previous = leaves[i - 1];
         const glued = !previous || ['(', '[', '.', '::'].includes(previous.text) || [')', ']', ',', '.', '::'].includes(leaf.text)
             || a.isDuration(leaf.astNode) && previous.astNode === leaf.astNode

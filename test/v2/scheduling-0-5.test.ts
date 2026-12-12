@@ -195,7 +195,7 @@ test('SCH-R02 (review H4): swaml migrate notes each Core where 0.5 can preempt, 
             writeFileSync(join(dir, name), text);
             const r = spawnSync(process.execPath, [main, 'migrate', name], { cwd: dir, encoding: 'utf8', timeout: 60000 });
             assert.equal(r.status, 0, r.stdout + r.stderr);
-            assert.match(r.stdout, new RegExp(`^${name.replace('.', '\\.')}: already swa\\.ml 0\\.5`, 'mu'));
+            assert.match(r.stdout, new RegExp(`^${name.replace('.', '\\.')}: already swa\\.ml 0\\.6`, 'mu'));
             if (note) {
                 const m = note.exec(r.stdout);
                 assert.ok(m, r.stdout);
@@ -438,7 +438,7 @@ test('SCH-D01 (review S4): swaml migrate notes each such loop, also in a file wi
         writeFileSync(join(dir, 'spin.swaml'), text);
         const r = spawnSync(process.execPath, [main, 'migrate', 'spin.swaml'], { cwd: dir, encoding: 'utf8', timeout: 60000 });
         assert.equal(r.status, 0, r.stdout + r.stderr);
-        assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.5/mu);
+        assert.match(r.stdout, /^spin\.swaml: already swa\.ml 0\.6/mu);
         const loopLine = text.split('\n').findIndex(l => l.includes('while (not flag)')) + 1;
         // A loop with an empty body that holds its flow unplaced did so in 0.4 too: SW2026 warns, migrate notes nothing.
         writeFileSync(join(dir, 'empty.swaml'), text.replace(/while \(not flag\) \{[^}]*\}/u, 'while (not flag) { }'));

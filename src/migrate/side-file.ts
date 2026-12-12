@@ -8,9 +8,8 @@
  * from version 13, its saved views under `views` (spec/saved-view.schema.json). The merge:
  *
  * - no file: a new file {version 13, structuredDefaults "inherited", anchors {}, views}, as the editor creates one;
- * - version 12: version becomes 13 (12 and 13 differ only by views), views are added;
- * - version 1 to 11, or no version (read as 1): the version is kept and views are added; the editor migrates the anchors
- *   of such a file when it next writes it and then writes 13 (views are read at every version);
+ * - older or unversioned layouts: refused without modification. Use editor 0.23.0 to upgrade them first.
+ * - version 12 becomes 13 and keeps the existing anchors.
  * - version above 13 (a newer editor), text that is not a JSON object, or a views member that is not an array: refused;
  * - every other key and every anchor is kept as it is, in its order; a saved view with the package and name of a new one
  *   is replaced in place (a view with another schema version under that identity is refused), others are kept.
@@ -47,7 +46,7 @@ const identityOf = (v: { package?: unknown; name?: unknown }) => `${String(v.pac
  */
 export function sideFileWithViews(existing: string | undefined, views: readonly SavedView[]): SideFileUpdate {
     const entries = views.map(v => ({ ...v, schema: SAVED_VIEW_SCHEMA }));
-    if (existing === undefined || !existing.trim()) {
+    if (existing === undefined) {
         const file = { version: SIDE_FILE_VERSION, structuredDefaults: 'inherited', anchors: {}, views: entries };
         return { ok: true, text: JSON.stringify(file, null, 2) + '\n', created: true, version: { after: SIDE_FILE_VERSION }, added: entries.map(identityOf), replaced: [] };
     }
@@ -63,6 +62,8 @@ export function sideFileWithViews(existing: string | undefined, views: readonly 
     const record = file as Record<string, unknown>, before = typeof record.version === 'number' ? record.version : undefined;
     if (before !== undefined && before > SIDE_FILE_VERSION)
         return { ok: false, reason: `it has version ${before}, written by a newer editor; this swaml writes version ${SIDE_FILE_VERSION} and older files only` };
+    if (before !== 12 && before !== SIDE_FILE_VERSION)
+        return { ok: false, reason: 'older or invalid layout version. Save the diagram with editor 0.23.0 first' };
     if (record.views !== undefined && !Array.isArray(record.views))
         return { ok: false, reason: 'its views member is not a JSON array' };
     const list = [...(record.views as unknown[] | undefined) ?? []], added: string[] = [], replaced: string[] = [];
@@ -79,8 +80,7 @@ export function sideFileWithViews(existing: string | undefined, views: readonly 
         list[at] = entry;
         replaced.push(id);
     }
-    // A file without a numeric version is read by the editor as version 1, so it keeps that (no version is added).
-    const after = before === 12 ? SIDE_FILE_VERSION : before;
+    const after = SIDE_FILE_VERSION;
     // Keys keep their order; version and views are set where they stand (views is appended when new).
     const next: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(record))

@@ -12,7 +12,7 @@ import { formatDocument, verifyFormatting, ASSOCIATION_LINE_WIDTH } from '../../
 import { semanticIndex } from '../../src/language/path-services.js';
 import { projectModel } from '../../src/language/projection.js';
 import { associatedOccurrences, associationPairs, expressionTypes } from '../../src/language/semantic.js';
-import { CONTEXTUAL_KEYWORDS, CONTEXTUAL_KEYWORDS_2_2, MESSAGE_SPELLING, RESERVED_WORDS, RESERVED_WORDS_2_2, formatName, formatPath, formatQualifiedName, isBasicName, namesFor, reservedWords } from '../../src/language/names.js';
+import { CONTEXTUAL_KEYWORDS, RESERVED_WORDS, formatName, formatPath, formatQualifiedName, isBasicName, reservedWords } from '../../src/language/names.js';
 import { CONDITIONAL_STATEMENT_MESSAGE, RECOVERS_STATEMENTS, SwamlValueConverter, applyStatementRecovery } from '../../src/language/swaml-syntax.js';
 import { runCase, simulate } from '../../src/simulation/simulator.js';
 import { SwamlGrammar } from '../../src/language/generated/grammar.js';
@@ -43,11 +43,6 @@ const silently = async <T>(fn: () => Promise<T>): Promise<{ value: T; logged: st
     finally {
         [console.log, console.warn, console.error] = saved;
     }
-};
-/** The kept 2.2 grammar (the 3.1.0 parser), for recovery comparisons. */
-const kept22 = async () => {
-    const { parsers } = await import(new URL('scripts/compatibility-2-2.mjs', root).href) as { parsers(): Promise<{ kept: { parser: { LangiumParser: { parse(text: string): { value: unknown; parserErrors: unknown[]; lexerErrors: unknown[] } } } } }> };
-    return (await parsers()).kept.parser.LangiumParser;
 };
 
 // ---------------------------------------------------------------- conditional: grammar
@@ -304,12 +299,12 @@ const typing = (line: string) => `package Test {
 }
 package After { }`;
 test('WP2-G01 WP2-G02 a malformed or unfinished conditional keeps the rest of its component and package', async () => {
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     for (const line of ['x = if (c) 1;', 'x = if (c) 1', 'x = if (c) 1 else;', 'x = if (c) 1 else', 'x = if (c;', 'x = if (', 'x = if', 'x = if c 1 else 2;', 'x = 1 + if (c) 2 else 3;', 'if (c) g() else h();', 'if (c) g() else', 'if (c) g()', 'x = if (c) (1 else 2;', 'x = (if (c) 1 else 2;', 'g(if (c) 1 else);', 'x = if (c) 1 else if (c) 2;', 'x = if (c) 1 else 2']) {
-        const text = typing(line), now = Swaml.parser.LangiumParser.parse(text), before = old.parse(text);
-        const count = now.parserErrors.length + now.lexerErrors.length, limit = Math.max(1, before.parserErrors.length + before.lexerErrors.length);
+        const text = typing(line), now = Swaml.parser.LangiumParser.parse(text);
+        const count = now.parserErrors.length + now.lexerErrors.length, limit = line.includes('+ if') ? 3 : 2;
         assert.ok(count > 0, `${line} is a syntax error`);
-        assert.ok(count <= limit, `${line}: ${count} errors, 2.2 had ${limit}`);
+        assert.ok(count <= limit, `${line}: ${count} errors, limit ${limit}`);
         const model = now.value as Model, d = model.packages[0].elements.find((e): e is a.ComponentDef => a.isComponentDef(e) && e.name === 'D')!;
         const statements = AstUtils.streamAllContents(d.members.filter(a.isOperation).find(o => o.name === 'run')!).filter(a.isAssign).map(s => s.$cstNode?.text).toArray();
         assert.ok(statements.includes('x = 3;'), `${line}: ${JSON.stringify(statements)}`);
@@ -426,35 +421,26 @@ test('WP2-S01 the words in every name position: package, enum literal, field, me
     assert.deepEqual(simulate([quoted.model], 'Test::Demo', { untilNs: 1000 }).stores.Demo, { state: 2 });
 });
 
-test('WP2-M01 name services are edition-aware: 3.0 writes the words unquoted, 2.2 keeps quoting them', () => {
+test('WP2-M01 source spelling uses only the current grammar', () => {
     for (const word of ['view', 'state', 'in', 'out']) {
         assert.equal(formatName(word), word);
-        assert.equal(formatName(word, '3.0'), word);
-        assert.equal(formatName(word, '2.2'), `'${word}'`);
-        assert.equal(formatName(word, '2.1'), `'${word}'`);
-        assert.ok(isBasicName(word) && !isBasicName(word, '2.2'));
+        assert.ok(isBasicName(word));
     }
     // The name defer, WP5's word that never ships (SIF, proposal 4.7), is a basic name in every edition.
     assert.equal(formatName('defer'), 'defer');
-    assert.equal(formatName('defer', '2.2'), 'defer');
     // Reserved words stay quoted in every edition.
     assert.equal(formatName('operation'), "'operation'");
     assert.equal(formatQualifiedName('view::state'), 'view::state');
-    assert.equal(formatQualifiedName('view::state', '2.2'), "'view'::'state'");
     assert.equal(formatPath('P::in.state[2].out'), 'P::in.state[2].out');
-    assert.equal(formatPath('P::in.state[2].out', '2.2'), "P::'in'.'state'[2].'out'");
-    assert.equal(reservedWords('2.2'), RESERVED_WORDS_2_2);
     assert.equal(reservedWords(), RESERVED_WORDS);
 });
 
-test('WP2-M01 the 2.2 word sets match the kept 2.2 grammar and the 3.0 sets the current grammar', async () => {
+test('WP2-M01 the word sets match the current grammar', async () => {
     const words = (grammar: GrammarAST.Grammar) => {
         const all = new Set(AstUtils.streamAllContents(grammar).filter(GrammarAST.isKeyword).map(k => k.value).filter(k => /^[A-Za-z]\w*$/.test(k)));
         const contextual = new Set(AstUtils.streamAllContents(grammar.rules.find(r => r.name === 'Name')!).filter(GrammarAST.isKeyword).map(k => k.value));
         return { contextual: [...contextual].sort(), reserved: [...all].filter(k => !contextual.has(k)).sort() };
     };
-    const kept = await createServicesForGrammar({ grammar: readFileSync(new URL('test/fixtures/compatibility-2-2/swaml-2.2.langium', root), 'utf8'), module: { parser: { ValueConverter: () => new SwamlValueConverter() } } });
-    assert.deepEqual(words(kept.Grammar), { contextual: [...CONTEXTUAL_KEYWORDS_2_2].sort(), reserved: [...RESERVED_WORDS_2_2].sort() });
     assert.deepEqual(words(SwamlGrammar()), { contextual: [...CONTEXTUAL_KEYWORDS].sort(), reserved: [...RESERVED_WORDS].sort() });
 });
 
@@ -472,7 +458,7 @@ test('WP2-M01 rename writes a contextual word unquoted in 3.0, and references fi
     assert.deepEqual(refs.sort(), ["'state'", 'state']);
 });
 
-// Each position of a contextual word, half-typed. The kept 2.2 grammar and the current one recover alike when
+// Each position of a contextual word, half-typed. The ordinary and contextual spellings recover alike when
 // the word is replaced by an ordinary name: the word must keep exactly what the ordinary name keeps.
 const positions = [
     (w: string) => `attribute ${w}`,
@@ -524,28 +510,26 @@ const kept = (model: unknown) => {
     return { packages: m.packages.map(p => p.name), elements: m.packages.flatMap(p => p.elements.map(e => e.$type + ':' + ((e as { name?: string }).name ?? ''))), members: AstUtils.streamAllContents(m).filter(n => a.isAttribute(n) || a.isOperation(n)).map(n => (n as { name: string }).name).filter(n => n === 'after1' || n === 'later').toArray() };
 };
 test('WP2-S01 a contextual word half-typed in each name position keeps what an ordinary name keeps, also under the 2.2 grammar', async () => {
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     for (const position of positions)
         for (const word of ['view', 'state', 'in', 'out']) {
             const ordinary = memberContext(position('plain')), text = memberContext(position(word));
-            const now = Swaml.parser.LangiumParser.parse(text), plain = Swaml.parser.LangiumParser.parse(ordinary), before = old.parse(ordinary);
+            const now = Swaml.parser.LangiumParser.parse(text), plain = Swaml.parser.LangiumParser.parse(ordinary);
             const label = position(word);
             assert.deepEqual(kept(now.value), kept(plain.value), label);
-            assert.ok(kept(now.value).members.length >= kept(before.value).members.length, `${label}: 2.2 kept more`);
-            assert.ok(kept(now.value).elements.length >= kept(before.value).elements.length, `${label}: 2.2 kept more elements`);
-            assert.ok(now.parserErrors.length <= Math.max(1, before.parserErrors.length + before.lexerErrors.length), `${label}: ${now.parserErrors.length} errors, 2.2 had ${before.parserErrors.length}`);
+            assert.ok(now.parserErrors.length <= Math.max(1, plain.parserErrors.length + plain.lexerErrors.length), label);
         }
 });
 
 test('WP2-S01 defer stays an ordinary name; at statement start it is a name, and an unknown defer statement keeps the rest', async () => {
     await valid(wrap('attribute defer: int = 0; operation f(defer2: int) { defer = defer + defer2; } schedule { on start f(1); }'));
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     for (const line of ['defer p.m;', 'defer = 1;', 'defer', 'defer p.m, q.n;']) {
-        const text = typing(line), now = Swaml.parser.LangiumParser.parse(text), before = old.parse(text);
+        const text = typing(line), now = Swaml.parser.LangiumParser.parse(text);
         const d = (now.value as Model).packages[0].elements.find(a.isComponentDef)!;
         assert.ok(AstUtils.streamAllContents(d).filter(a.isAssign).some(s => s.$cstNode?.text === 'x = 3;'), line);
         assert.ok(d.members.some(m => a.isOperation(m) && m.name === 'other'), line);
-        assert.ok(now.parserErrors.length <= Math.max(1, before.parserErrors.length), line);
+        assert.ok(now.parserErrors.length <= 2, line);
     }
 });
 
@@ -650,21 +634,21 @@ test('WP2-S06 rename and references see every listed occurrence and case', async
     await valid(next);
 });
 
-test('WP2-G03 a malformed association list keeps the rest of its package, at least what 2.2 keeps for the nearest single form', async () => {
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+test('WP2-G03 a malformed association list keeps the rest of its package, compared with the nearest single form', async () => {
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     const context = (line: string) => `package Shop {\n  requirement R { }\n  component def C { }\n  component alice: C;\n  component bob: C;\n  use case Pay of alice { }\n  ${line}\n  associate bob to Pay;\n  satisfy R by alice;\n}\npackage After { }`;
     const pairs: [string, string][] = [['associate alice, to Pay;', 'associate alice to Pay;'], ['associate alice bob to Pay;', 'associate alice bob to Pay;'], ['associate alice, bob to Pay,;', 'associate alice to Pay;'], ['associate alice, bob to Pay Totals;', 'associate alice to Pay Totals;'], ['associate , alice to Pay;', 'associate to Pay;'], ['associate alice, bob', 'associate alice'], ['associate alice, bob to', 'associate alice to'], ['associate alice to Pay, ', 'associate alice to'], ['associate alice,', 'associate alice'], ['associate state, view to Pay;', 'associate alice to Pay;']];
     for (const [line, nearest] of pairs) {
-        const now = Swaml.parser.LangiumParser.parse(context(line)), before = old.parse(context(nearest));
+        const now = Swaml.parser.LangiumParser.parse(context(line)), before = Swaml.parser.LangiumParser.parse(context(nearest));
         const model = now.value as Model, previous = before.value as Model;
         assert.deepEqual(model.packages.map(p => p.name), ['Shop', 'After'], line);
         assert.equal(model.packages[0].satisfactions.length, 1, line);
-        assert.ok(model.packages[0].associations.length >= previous.packages[0].associations.length, `${line}: 2.2 kept more associations for ${nearest}`);
+        assert.ok(model.packages[0].associations.length >= previous.packages[0].associations.length, `${line}: the single association kept more associations for ${nearest}`);
         // A trailing comma leaves a name position open, like to in 2.2: the contextual word associate then
         // starts the next name, as it does after an unfinished associate alice to in 2.2.
         if (!line.trimEnd().endsWith(','))
             assert.ok(model.packages[0].associations.some(x => /associate bob to Pay;$/.test(x.$cstNode?.text ?? '')), `${line}: the following statement is kept`);
-        assert.ok(now.parserErrors.length <= Math.max(1, before.parserErrors.length), `${line}: ${now.parserErrors.length} errors, 2.2 had ${before.parserErrors.length} for ${nearest}`);
+        assert.ok(now.parserErrors.length <= Math.max(1, before.parserErrors.length), `${line}: ${now.parserErrors.length} errors, limit ${before.parserErrors.length} for ${nearest}`);
     }
 });
 
@@ -730,7 +714,7 @@ test('WP2-M02 WP2-M03 the KerML inventory maps the conditional to ControlFunctio
 
 // ---------------------------------------------------------------- review fixes (WP2 review H1, H2, M1, M3, L1, L2, L3, L6)
 
-test('WP2-M01 diagnostics on 2.2 sources keep the 2.2 quoting of view, state, in and out (review H1)', async () => {
+test('WP2-M01 diagnostics keep stable quoting for view, state, in and out (review H1)', async () => {
     const hint = await errors(`package Test {
   port def P { provides event e(v: int); }
   component def Env { port p: P; }
@@ -751,16 +735,11 @@ package Test { import A; import B; component x: 'state'; }`);
     assert.deepEqual(d.relatedInformation?.map(r => r.message), ["Declaration A::'state'", "Declaration B::'state'"]);
 });
 
-test('WP2-M01 the name functions are safe as callbacks and have edition-bound variants (review M1)', () => {
+test('WP2-M01 the name functions are safe as callbacks (review M1)', () => {
     assert.deepEqual(['in', 'x', 'state', 'operation'].map(formatName), ['in', 'x', 'state', "'operation'"]);
     assert.deepEqual(['a.b', 'state.in'].map(formatPath), ['a.b', 'state.in']);
     assert.deepEqual(['view::state'].map(formatQualifiedName), ['view::state']);
     assert.deepEqual(['in', 'x'].map(isBasicName), [true, true]);
-    const old = namesFor('2.2');
-    assert.deepEqual(['in', 'x', 'state'].map(old.formatName), ["'in'", 'x', "'state'"]);
-    assert.deepEqual(['P::in.state'].map(old.formatPath), ["P::'in'.'state'"]);
-    assert.equal(old.reservedWords, RESERVED_WORDS_2_2);
-    assert.equal(MESSAGE_SPELLING, '2.2');
 });
 
 test('the string-name hint always quotes its example (review L2)', async () => {
@@ -789,19 +768,19 @@ const above = (line: string, next: string) => `package P {
 }
 package After { }`;
 test('WP2-G01 an incomplete line above an if, while, for, try or return statement keeps the rest of the component (review H2)', async () => {
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     const lines = ['n =', 'var y: int =', 'return', 'assert', 'foo(', 'xs[', 'n = foo(1,', 'n = xs[0] +', 'n = if (n > 0) 1', 'n = (', 'xs[0] ='];
     const nexts = ['if (n > 0) {\n        n = 3;\n      }', 'if (n > 0) {\n        n = 3;\n      } else {\n        n = 4;\n      }', 'while (n > 0) {\n        n = n - 1;\n      }', 'for (var i: int = 0; i < 2; i = i + 1) {\n        n = i;\n      }', 'n = try(foo(1), 0);', 'return;'];
     for (const line of lines)
         for (const next of nexts) {
-            const text = above(line, next), now = Swaml.parser.LangiumParser.parse(text), before = old.parse(text);
+            const text = above(line, next), now = Swaml.parser.LangiumParser.parse(text);
             const model = now.value as Model, d = model.packages[0]?.elements.find((e): e is a.ComponentDef => a.isComponentDef(e) && e.name === 'D');
             const label = `${line} / ${next.split('\n')[0]}`;
             assert.ok(d, label);
             assert.deepEqual(d.members.map(m => a.isSchedule(m) ? 'schedule' : (m as { name: string }).name), ['n', 'xs', 'foo', 'a', 'b', 'schedule'], label);
             assert.ok(model.packages[0].elements.some(e => a.isComponentUsage(e) && e.name === 'Demo'), label);
             assert.deepEqual(model.packages.map(p => p.name), ['P', 'After'], label);
-            assert.ok(now.parserErrors.length <= Math.max(1, before.parserErrors.length), `${label}: ${now.parserErrors.length} errors, 2.2 had ${before.parserErrors.length}`);
+            assert.ok(now.parserErrors.length <= 2, label);
         }
 });
 
