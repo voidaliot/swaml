@@ -17,7 +17,9 @@ const keywords = JSON.parse(readFileSync(new URL('spec/keywords.json', root), 'u
 const word = (keyword: string) => new RegExp(`(^|[^A-Za-z_'"])${keyword}($|[^A-Za-z0-9_'"])`);
 
 test('every keyword has its own plain summary', () => {
-    assert.equal(keywords.length, 80);
+    // 0.5 retires the seven view words view, include, recursive, where, name, kind and path (ADR 0030) and adds expect,
+    // from and within (ADR 0033).
+    assert.equal(keywords.length, 76);
     const seen = new Map<string, string>();
     for (const entry of keywords) {
         const summary = entry.summary ?? '';

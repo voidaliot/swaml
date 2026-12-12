@@ -2,9 +2,8 @@ import { AstUtils, CstUtils, GrammarUtils, EmptyFileSystem, type AstNode, type C
 import type { LangiumServices, RenameProvider, DefinitionProvider, ReferencesProvider } from 'langium/lsp';
 import type { DefinitionParams, Location, LocationLink, Range, ReferenceParams, RenameParams, TextDocumentPositionParams, WorkspaceEdit, TextEdit } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
-import { viewCandidates, selectView } from './presentation.js';
-import { additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
-import { decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
+import { expectation, indexBinding, isLiteralIndex, segment, additionTarget, recordTypes, structureBase, body, flowStates, caseRead, caseTarget, container, endpoint, isExecutable, isPlace, placeRoot, localOperation, memberEndpoint, members, nodes, owner, packageEndpoint, portMembers, resolve, sampledReadForm, signature, packageOccurrences, type Node, type Structure } from './semantic.js';
+import { indexName, indexText, decodeQuotedName, formatName, formatQualifiedName, nameProblem, parseNameInput } from './names.js';
 export interface SemanticSymbol {
     key: string;
     node: AstNode;
@@ -20,7 +19,7 @@ export interface SemanticReference {
     uri: string;
     range: Range;
     declaration: boolean;
-    /** The reference is spelled inside a string literal, such as a view filter path. */
+    /** The reference is spelled inside a string literal. */
     literal?: boolean;
 }
 const property = (n: AstNode, p: string, i?: number): CstNode | undefined => GrammarUtils.findNodeForProperty(n.$cstNode, p as never, i);
@@ -40,12 +39,30 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         return symbol;
     };
     const symbol = (n: AstNode | undefined, p = 'name', i?: number) => n && byNode.get(n)?.find(s => s.property === p && s.index === i);
+    /** The name token of a port element index p[k] inside an endpoint or call path, the first one. */
+    const indexLeaf = (n: AstNode, p: string, name: string): LeafCstNode | undefined => {
+        const leaves = property(n, p) ? CstUtils.flattenCst(property(n, p)!).filter(l => !l.hidden).toArray() : [];
+        return leaves.find((l, i) => decoded(l) === name && leaves[i - 1]?.text === '[');
+    };
+    /** Declares the element index an input binds (PRT-S07) as a symbol of its own, property endpointIndex. */
+    function indexSymbol(n: Node, name: string): void {
+        const leaf = indexLeaf(n, 'endpoint', name);
+        if (!leaf)
+            return;
+        const uri = AstUtils.getDocument(n).uri.toString(), symbol: SemanticSymbol = { key: `${uri}#${leaf.offset}`, node: n, name, property: 'endpointIndex', uri, range: leaf.range };
+        symbols.push(symbol);
+        byNode.set(n, [...(byNode.get(n) ?? []), symbol]);
+        refs.push({ symbol, uri, range: leaf.range, declaration: true });
+    }
     for (const model of models)
         for (const n of nodes(model)) {
             if (n.name && !a.isPolicySetting(n) && !a.isFieldValue(n))
                 make(n, 'name', n.name, undefined, n.type);
             if (a.isEnumType(n))
                 n.literals.forEach((v, i) => make(n, 'literals', v, i));
+            // 0.5 (PRT-S07): on receive p[k].m(…) declares k, the element index, inside its endpoint.
+            if ((a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isEventLine(n)) && n.endpoint && indexBinding(n.endpoint) !== undefined)
+                indexSymbol(n, indexBinding(n.endpoint)!);
             if (a.isScheduleEntry(n) || a.isReceiveBranch(n) || a.isEventLine(n))
                 n.bindings.forEach((v, i) => { const c = container(n), script = owner(n, a.isScenario), scripted = script && n.endpoint ? caseTarget(script, n.endpoint) : undefined, ep = scripted?.kind === 'port' ? scripted : c && n.endpoint && memberEndpoint(c, n.endpoint); make(n, 'bindings', v, i, ep ? ep.member.kind === 'attribute' ? ep.member.type : ep.member.parameters[i]?.type : undefined); });
         }
@@ -55,9 +72,9 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         if (logical !== undefined && !literal) {
             // Map decoded logical offsets to tokens. A quoted name is replaced as a whole token.
             let at = 0;
-            const parts = leaves.map(leaf => { const value = decoded(leaf), part = { leaf, from: at, to: at + value.length }; at += value.length; return part; });
+            const parts = leaves.map((leaf, i) => { const value = leaves[i - 1]?.text === '[' && leaf.tokenType.name === 'UNRESTRICTED_NAME' ? indexText(decoded(leaf)) : decoded(leaf), part = { leaf, value, from: at, to: at + value.length }; at += value.length; return part; });
             const end = start + (length ?? logical.length), first = parts.find(p => p.from <= start && start < p.to), last = parts.find(p => p.from < end && end <= p.to);
-            if (parts.map(p => decoded(p.leaf)).join('') === logical && first && last) {
+            if (parts.map(p => p.value).join('') === logical && first && last) {
                 const quoted = (leaf: LeafCstNode) => leaf.tokenType.name === 'UNRESTRICTED_NAME';
                 const from = quoted(first.leaf) ? first.leaf.offset : first.leaf.offset + start - first.from, to = quoted(last.leaf) ? last.leaf.end : last.leaf.offset + end - last.from;
                 start = from - cst.offset;
@@ -85,6 +102,8 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
             }
             if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.bindings.includes(name))
                 return symbol(p, 'bindings', p.bindings.indexOf(name));
+            if ((a.isScheduleEntry(p) || a.isReceiveBranch(p) || a.isEventLine(p) && !!p.body && isWithin(origin, p.body)) && p.endpoint && indexBinding(p.endpoint) === name)
+                return symbol(p, 'endpointIndex');
             if (a.isForEach(p) && isWithin(origin, p.body) && p.variable.name === name)
                 return symbol(p.variable);
             if (a.isFor(p) && !isWithin(origin, p.initializer) && p.initializer.name === name)
@@ -100,7 +119,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         return c && symbol(members(c).find(x => a.isAttribute(x) && x.name === name));
     };
     const childNode = (parent: Node, part: string): Node | undefined => {
-        const name = part.replace(/\[\d+\]$/, '');
+        const name = part.replace(/\[[^\]]*\]$/, '');
         if (a.isComponentDef(parent) || a.isComponentUsage(parent))
             return members(parent).find(m => (m as Node).name === name) as Node;
         if (isExecutable(parent))
@@ -122,7 +141,7 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         const parts = path.split('.');
         let current = start, pos = offset;
         for (let i = 0; i < parts.length; i++) {
-            const part = parts[i], name = part.replace(/\[\d+\]$/, '');
+            const part = parts[i], name = part.replace(/\[[^\]]*\]$/, '');
             if (!current) {
                 const decl = resolve(n, name, models);
                 current = decl as Node | undefined;
@@ -145,6 +164,10 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 current = childNode(current, part);
                 if (current)
                     add(n, cst, symbol(current), pos, name.length, path);
+                // 0.5 (PRT-S06): a name index of a port element in an output reads a visible value; an input's declares a binding.
+                const index = segment(part).index;
+                if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
+                    add(n, cst, valueSymbol(n, indexName(index)), pos + name.length + 1, index.length, path);
             }
             pos += part.length + 1;
         }
@@ -156,9 +179,12 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         for (let i = 0; cst && current && i < parts.length; i++) {
             if (i)
                 current = childNode(current, parts[i]);
-            // A part family segment such as twins[0] names the part; its literal index is not part of the name (WP1-S06).
+            // A part family segment such as twins[0] names the part; its index is not part of the name (WP1-S06, PRT-S10).
             if (current)
-                add(n, cst, symbol(current), pos, parts[i].replace(/\[\d+\]$/, '').length, path);
+                add(n, cst, symbol(current), pos, parts[i].replace(/\[[^\]]*\]$/, '').length, path);
+            const index = segment(parts[i]).index;
+            if (a.isPortUsage(current) && index !== undefined && !isLiteralIndex(index) && (a.isSend(n) || a.isCallExpression(n)))
+                add(n, cst, valueSymbol(n, indexName(index)), pos + parts[i].length - index.length - 1, index.length, path);
             pos += parts[i].length + 1;
         }
     };
@@ -197,10 +223,10 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
         const form = c && sampledReadForm(n, c);
         if (!form)
             return;
-        const port = n.path.split('.')[0], steps = fieldSteps(n, cst);
+        const port = n.path.split('.')[0], steps = fieldSteps(n, cst), at = form.element ? 1 : 0;
         add(n, cst, symbol(form.port), 0, port.length, n.path);
-        (steps[0] as { mark: (s: SemanticSymbol | undefined) => void }).mark(symbol(form.member));
-        fieldRefs(form.member.type, steps.slice(1));
+        (steps[at] as { mark?: (s: SemanticSymbol | undefined) => void }).mark?.(symbol(form.member));
+        fieldRefs(form.member.type, steps.slice(at + 1));
     };
     for (const model of models)
         for (const n of nodes(model)) {
@@ -229,6 +255,15 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 add(n, property(n, 'operation'), symbol(members(c).filter(isExecutable).find(x => x.name === n.operation)));
                 if (n.predecessor)
                     add(n, property(n, 'predecessor'), symbol(members(c).filter(isExecutable).find(x => x.name === n.predecessor)));
+            }
+            // 0.5 (EXP-S01): the sender and the receiver start at the case's subject; from names an operation of the sender.
+            if (a.isExpect(n) && script) {
+                if (n.sender)
+                    scriptRefs(n, 'sender', n.sender, script);
+                if (n.receiver)
+                    scriptRefs(n, 'receiver', n.receiver, script);
+                if (n.operation)
+                    add(n, property(n, 'operation'), symbol(expectation(n).expectation?.operation));
             }
             if (a.isCallExpression(n)) {
                 if (n.target.includes('.') && c)
@@ -309,21 +344,6 @@ export function semanticIndex(models: readonly a.Model[]): SemanticReference[] {
                 const op = owner(n, isExecutable);
                 add(n, property(n, 'target'), symbol(op && flowStates(op).find(s => s.name === n.target)));
             }
-            if (a.isView(n) && n.subject)
-                pathRefs(n, 'subject', n.subject);
-            if (a.isFilterComparison(n) && n.field === 'path')
-                pathRefs(n, 'value', n.value, undefined, 1);
-            if (a.isFilterComparison(n) && n.field === 'name') {
-                const v = owner(n, a.isView), selection = owner(n, a.isViewSelection);
-                if (v && selection) {
-                    const candidates = selectView({ ...v, subject: undefined, selections: [{ ...selection, filter: undefined }] }, models).filter(x => x.name === n.value);
-                    const targets = new Set(candidates.map(c => c.node));
-                    if (targets.size === 1)
-                        add(n, property(n, 'value'), symbol([...targets][0]), 1, n.value.length);
-                }
-            }
-            if (a.isViewSelection(n))
-                pathRefs(n, 'subject', n.subject);
             if (a.isSatisfaction(n))
                 pathRefs(n, 'design', n.design);
             if (a.isQosPolicy(n) && n.base)
@@ -393,9 +413,6 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
                 list.push({ range: r.range, newText: spelling(r) });
             changes.set(r.uri, list);
         }
-        const renamedNodes = new Set(index.filter(r => r.declaration && family.has(r.symbol.key)).map(r => r.symbol.node));
-        const pathChanges = viewCandidates(models).filter(s => renamedNodes.has(s.node)).map(s => { const suffix = /\[\d+\]$/.exec(s.path)?.[0] ?? ''; return { before: s.path, after: s.path.slice(0, s.path.length - selected.symbol.name.length - suffix.length) + newName + suffix }; }).sort((a, b) => b.before.length - a.before.length);
-        const expectedPath = (path: string) => { const change = pathChanges.find(c => path === c.before || path.startsWith(c.before + '.') || path.startsWith(c.before + '::')); return change ? change.after + path.slice(change.before.length) : path; };
         const snapshots = documents.map(d => ({ d, version: d.textDocument.version, text: d.textDocument.getText() }));
         const { createSwamlServices } = await import('./swaml-module.js');
         const trial = createSwamlServices(EmptyFileSystem), proposed = [];
@@ -430,12 +447,6 @@ export class SwamlPathServices implements RenameProvider, DefinitionProvider, Re
         const trialIndex = semanticIndex(trial.shared.workspace.LangiumDocuments.all.map(d => d.parseResult.value).filter(a.isModel).toArray());
         if (JSON.stringify(bindings(index, true)) !== JSON.stringify(bindings(trialIndex, false)))
             return undefined;
-        for (const snapshot of snapshots) {
-            const before = nodes(snapshot.d.parseResult.value).filter(a.isView), after = nodes(proposed.find(d => d.uri.toString() === snapshot.d.uri.toString())!.parseResult.value).filter(a.isView);
-            for (let i = 0; i < before.length; i++)
-                if (JSON.stringify(selectView(before[i], models).map(s => expectedPath(s.path))) !== JSON.stringify(selectView(after[i], trialModels).map(s => s.path)))
-                    return undefined;
-        }
         return { documentChanges: [...changes].map(([uri, edits]) => ({ textDocument: { uri, version: documents.find(d => d.uri.toString() === uri)?.textDocument.version ?? null }, edits })) };
     }
 }

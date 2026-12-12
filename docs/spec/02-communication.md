@@ -1,12 +1,12 @@
 # 2. Ports and communication
 
-Normative chapter of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md).
 
 ## 2.1 Directed port members
 
 A port def owns named provides/requires attribute, event and operation members. An attribute carries one typed value, an event has copied in parameters, and an operation has in/out parameters and an optional returns result; without returns it has no result. From 0.4 no member is marked idempotent (KWR-S04). Interfaces, interface kinds, versions, roles and separate signals do not exist.
 
-A component uses port p: Definition; or an inline port body. reversed flips every member direction. optional is a prefix that waives that port's closure requirement; it does not waive required ports elsewhere on a forwarding chain. A provided attribute/event is emitted by this side; a provided operation is implemented by this side. Requires means the opposite.
+A component uses port p: Definition; or an inline port body. From 0.5 a port written with a definition may have a count, port lower: Link[2];, which makes it a port family of separate element ports (section 2.3, PRT-S01). reversed flips every member direction. optional is a prefix that waives that port's closure requirement; it does not waive required ports elsewhere on a forwarding chain. A provided attribute/event is emitted by this side; a provided operation is implemented by this side. Requires means the opposite.
 
 Every provided attribute/event MUST have syntactic operation emission provenance. Every required event and provided operation, and every required attribute that is not sampled (section 2.6), MUST have exactly one owner: a schedule entry, the event lines of one operation with states (chapter 3.6), or one receive statement (0.4 has no interrupt regions, KWR-G01). Several event lines on the member in that one operation, in one state or in several, are one owner. A sampled required attribute has zero or one consuming owner; sampling is not ownership. A forwarded boundary is never also locally handled or emitted. An interface-only component (section 1.2) is exempt from these provenance and owner rules.
 
@@ -38,6 +38,67 @@ A connect may also be a package member. Each end of a package connection is occu
 Boundary-to-child endpoints derive forwarding when same-direction compatibility holds. Forwarding has no queue or policy; a policy is an error. Each boundary and child port is forwarded at most once. Other endpoints derive a connection using opposite-direction compatibility. Invalid endpoints report the applicable compatibility failures. Self connections and duplicate endpoint pairs, including duplicates after forwarding resolution, are errors.
 
 Closure is checked per package. Every nonoptional port of every occurrence of the package's top-level occurrences MUST resolve through any forwarding aliases to a connection: inside its component as before or, for a port of a top-level occurrence, through package connections. Closure inside a component is unchanged. A required attribute or operation has exactly one peer after forwarding. Event-only required ports permit multiple peers. A connector owns its queue identities per expanded occurrence, direction and member; sharing a named policy never shares queues. Distinct connections remain independent under fanout. Partial fanout effects committed before a failed offer remain committed.
+
+### Port families (0.5)
+
+A port may have a count, as a part has one ([ADR 0032](../decisions/0032-port-counts.md), issue #84). Each element of a port family is a port of its own, so a component that talks to every element of a part family has one port per element without writing one, and one `connect` joins them element to element ([example 66](../../examples/66-port-families.swaml)):
+
+```swaml
+package Channels {
+  port def Link {
+    provides event frame(seq: uint);
+    requires event ack(seq: uint);
+  }
+  component def Adapter {
+    port lower: Link;
+    attribute seq: uint = 0;
+    operation transmit() {
+      seq = seq + 1;
+      send lower.frame(seq);
+    }
+    operation confirmed(n: uint) {
+    }
+    schedule {
+      on every 10ms transmit();
+      on receive lower.ack(n) confirmed(n);
+    }
+  }
+  component def Hub {
+    reversed port lower: Link[2];
+    attribute frames: uint[2] = [0, 0];
+    operation take(channel: uint, seq: uint) {
+      frames[channel] = frames[channel] + 1;
+      send lower[channel].ack(seq);
+    }
+    schedule {
+      on receive lower[k].frame(seq) take(k, seq);
+    }
+  }
+  component Station {
+    component channels: Adapter[2];
+    component hub: Hub;
+    connect radio (channels.lower, hub.lower);
+  }
+}
+```
+
+| ID | Rule |
+| --- | --- |
+| PRT-S01 | **Count.** `port p: D[n];` declares a port family of n element ports, also with `redefines`, `optional` and `reversed`, in a definition, a part or an instance; a boundary port may be a family. The count is a positive literal, as a part's (a count that is not a positive safe integer is SW2004, and one above the reference validation limit of 10000 ports is SW2013 `The count of port {port} exceeds the reference validation limit of 10000 ports (PRT-S01).`, as expanded occurrences have one; an expanded top-level occurrence whose port families have more than 100000 elements in all, counted over its expanded parts, is SW2013 `Expanded root exceeds the reference validation limit of 100000 port family elements (PRT-S01).` at the occurrence and is not expanded). A port written with a body takes none (grammar). |
+| PRT-S02 | **Elements.** `p[0]` to `p[n-1]` are separate ports of every occurrence: each has its own connections, routes, queues, sample cells (WP6-R01), owners, closure and peer rule (a port that requires attributes or operations needs one peer, per element). `optional` makes every element optional and `reversed` reverses every element. The family name alone names no port. So a boundary family may forward some elements and sample others: sampling an element that is forwarded is SW2005 `{port}.{member} cannot be sampled: {port}[i] is a forwarded boundary.` (WP6-S08), also for a name index whose family has a forwarded element, since the name may select it. |
+| PRT-S03 | **Structure names an element by a literal.** A connection end, of a component or of a package, names an element as a part family member is named: `hub.lower[1]`, `lower[0]`, `channels[0].lower`, `radio.lower[1]`. An index on a single port, an index outside the count and a name as index are SW2002 (PRT-D01, PRT-D02). |
+| PRT-S04 | **Whole ends.** A connection end written without the index of one family stands for every element of it in index order: a port family (`hub.lower`) or the port of a part family (`channels.lower`). An end that leaves out the index of both a part family and a port family is an error (PRT-D03). Two whole ends of the same count join element i to element i; a whole end and a single port join every element to that port; whole ends of different counts are an error (PRT-D04), with no default pairing and no every-to-every. Each joined pair is a connection, or a forwarding, of its own under every rule of this section: compatibility, policies and member policies, duplicates, a port forwarded at most once, the peer rule and closure. So a whole family forwarded to a single port forwards that port more than once (SW2004). A finding of one pair of several names the pair's two ends after the connection (PRT-D05); a compatibility finding shared by every pair is reported once. |
+| PRT-S05 | **Identities.** A port element is `occurrence.port[i]` wherever a port has an identity: sample cells, run and trace port fields, the projection and diagram keys (PRT-T01, PRT-M01). Each joined pair of a connection of whole ends is a route whose identity is the connection's own followed by the element index of the family end, `radio[1]`, `@connect2[0]`, `@package1[1]`; a connection between two single ports, the only kind 0.4 has, keeps its 0.4 identity. A binding file (`swaml-binding/1`) names element routes the same way, without a schema change (WP8-M03). |
+| PRT-S06 | **Behaviour names an element.** A send, a request and a sampled read at a family name the element, `send lower[0].frame(f);`, `lower[k].read()`, `lower[k].rssi`, by a literal or by a name of a visible integral local, parameter or binding; an expression is written into a local first, so an endpoint stays a path (PRT-D07). A literal outside the count is SW2002 (PRT-D02). The family name without an index is an error in every behaviour position (PRT-D06): a send to every element is a loop that says so. |
+| PRT-S07 | **Inputs bind the index.** In an input position, a schedule `on receive`, a receive branch or a state's event line, the index is a literal, for one element, or a name, for every element: `on receive lower[k].frame(f) take(k, f);` binds `k`, a read-only `uint`, to the index of the element the message came through, as the trigger binds `f` to a value. The name is always a new binding: a name already visible there, an attribute, a constant, a parameter, a local or a binding of the same trigger, is an error (PRT-D08), never a filter by its value and never a shadow. Triggers that differ only in the name of a bound index are the same trigger (WP4-S07). |
+| PRT-S08 | **Owners and emissions per element.** An input with a bound index owns its member on every element, one with a literal on that element; every element member still needs exactly one owner (chapter 2.1), so `on receive lower[k].frame(f)` and `on receive lower[0].frame(f)` in one component are two owners of `lower[0].frame` (SW2005). A send with a literal emits on that element and a send with a name on every element, for the emission provenance rule of chapter 2.1. |
+| PRT-S09 | **Redefinition keeps the count.** A `redefines port` with another count, or with a count where the inherited port has none, or none where it has one, is the redefinition error SW2003 `Redefinition of {name} must preserve category, signature and type.`: inherited behaviour names the elements. |
+| PRT-S10 | **Case scripts.** A case script sends at, calls and receives from an element of an actor's port family by the same rules, `send panel.keys[1].press();`, `on receive panel.lamps[k].show(v) { … }`, and an expectation names an element of a subject part's port by a literal (EXP-S02). |
+| PRT-R01 | **An index read at run time.** A name index of a send, request or sampled read is read when the statement runs; a value outside the count is the runtime failure `Bounds`, as for an array place (WP1-R04), and nothing is sent or read. |
+| PRT-R02 | **Bound index.** A message delivered to an element of a family whose input binds the index binds it to that element's index for the activation, branch or line it starts, with its values. |
+| PRT-R03 | **Routes per pair.** Every joined pair of a connection of whole ends has its own queues under the effective policy of each member route (WP6-R05); fanout from a single port to a whole family end follows route order, element 0 first. |
+
+Nothing changes for 0.4 sources: a count after a port, an index on a port, a connection end without the index of a part family, and an index in a trigger, an endpoint or a call path to a port were all errors in 0.4, and port and route identities change only for port families and connections of whole ends.
 
 ## 2.4 Versioned policies and queues
 

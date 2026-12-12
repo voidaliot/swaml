@@ -1,8 +1,8 @@
-# swa.ml 0.4 keyword reference
+# swa.ml 0.5 keyword reference
 
-Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 19 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md).
+Generated from spec/keywords.json and the normative grammar. Examples here are grammar fragments; complete runnable models are in the usage guide and examples. 18 contextual words remain legal names outside their positions. 0.4 removed record, void, idempotent, publish, call, times and interruptible, which are basic names now; swaml migrate rewrites their 3.2 forms (docs/MIGRATION_0_4.md). 0.5 removed the view words with views: view, kind, name and path are ordinary names and include, recursive and where are no longer reserved; swaml migrate moves 0.4 views into the editor's side file (docs/MIGRATION_0_5.md).
 
-[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [include](#keyword-include) · [int](#keyword-int) · [kind](#keyword-kind) · [ms](#keyword-ms) · [name](#keyword-name) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [path](#keyword-path) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [recursive](#keyword-recursive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [view](#keyword-view) · [wait](#keyword-wait) · [where](#keyword-where) · [while](#keyword-while)
+[after](#keyword-after) · [and](#keyword-and) · [assert](#keyword-assert) · [associate](#keyword-associate) · [attribute](#keyword-attribute) · [bool](#keyword-bool) · [by](#keyword-by) · [byte](#keyword-byte) · [case](#keyword-case) · [component](#keyword-component) · [concurrent](#keyword-concurrent) · [connect](#keyword-connect) · [const](#keyword-const) · [datatype](#keyword-datatype) · [deadline](#keyword-deadline) · [def](#keyword-def) · [deploy](#keyword-deploy) · [deployment](#keyword-deployment) · [else](#keyword-else) · [entry](#keyword-entry) · [enum](#keyword-enum) · [event](#keyword-event) · [every](#keyword-every) · [exit](#keyword-exit) · [expect](#keyword-expect) · [fail](#keyword-fail) · [false](#keyword-false) · [for](#keyword-for) · [from](#keyword-from) · [if](#keyword-if) · [import](#keyword-import) · [in](#keyword-in) · [int](#keyword-int) · [ms](#keyword-ms) · [not](#keyword-not) · [ns](#keyword-ns) · [of](#keyword-of) · [on](#keyword-on) · [operation](#keyword-operation) · [optional](#keyword-optional) · [or](#keyword-or) · [out](#keyword-out) · [package](#keyword-package) · [parallel](#keyword-parallel) · [port](#keyword-port) · [provides](#keyword-provides) · [qos](#keyword-qos) · [real](#keyword-real) · [receive](#keyword-receive) · [redefines](#keyword-redefines) · [requirement](#keyword-requirement) · [requires](#keyword-requires) · [return](#keyword-return) · [returns](#keyword-returns) · [reversed](#keyword-reversed) · [s](#keyword-s) · [satisfy](#keyword-satisfy) · [schedule](#keyword-schedule) · [send](#keyword-send) · [specializes](#keyword-specializes) · [start](#keyword-start) · [state](#keyword-state) · [string](#keyword-string) · [test](#keyword-test) · [to](#keyword-to) · [true](#keyword-true) · [try](#keyword-try) · [uint](#keyword-uint) · [until](#keyword-until) · [us](#keyword-us) · [use](#keyword-use) · [var](#keyword-var) · [verify](#keyword-verify) · [wait](#keyword-wait) · [while](#keyword-while) · [within](#keyword-within)
 
 ## Keyword: after
 
@@ -16,7 +16,7 @@ Introduces a state timer, receive timeout or success schedule dependency.
 
 Used in typed expressions and operators; see its grammar contexts and normative constraints.
 
-**Context:** Typed expressions and operators. **Grammar:** FilterAnd, Expression, AndExpression. **Name use:** reserved.
+**Context:** Typed expressions and operators. **Grammar:** Expression, AndExpression. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -128,7 +128,7 @@ Used in schedule entry and successful chaining; see its grammar contexts and nor
 
 Used in component definitions and usages; see its grammar contexts and normative constraints.
 
-**Context:** Component definitions and usages. **Grammar:** ComponentDef, PortDef, QosPolicy, Operation, ViewDef. **Name use:** reserved.
+**Context:** Component definitions and usages. **Grammar:** ComponentDef, PortDef, QosPolicy, Operation. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -196,6 +196,14 @@ Leaves the state it is written in and goes on with what is written next (exit;),
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
+## Keyword: expect
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
 ## Keyword: fail
 
 Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.
@@ -219,6 +227,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 **Context:** Loops and copied iteration. **Grammar:** For, ForEach. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
+## Keyword: from
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: if
 
@@ -244,14 +260,6 @@ Used in attributes and lexical locals; see its grammar contexts and normative co
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: include
-
-Adds a subject selection to a view.
-
-**Context:** Seven library view definitions. **Grammar:** ViewSelection. **Name use:** reserved.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: int
 
 Used in typed copied values; see its grammar contexts and normative constraints.
@@ -259,14 +267,6 @@ Used in typed copied values; see its grammar contexts and normative constraints.
 **Context:** Typed copied values. **Grammar:** TypeRef. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: kind
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** FilterComparison, Name. **Name use:** contextual.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: ms
 
@@ -276,19 +276,11 @@ Used in lexical and path spelling; see its grammar contexts and normative constr
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: name
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** FilterComparison, Name. **Name use:** contextual.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: not
 
 Used in typed expressions and operators; see its grammar contexts and normative constraints.
 
-**Context:** Typed expressions and operators. **Grammar:** FilterPrimary, UnaryExpression. **Name use:** reserved.
+**Context:** Typed expressions and operators. **Grammar:** UnaryExpression. **Name use:** reserved.
 
 [Normative rule](spec/01-structure-and-types.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -304,7 +296,7 @@ Used in lexical and path spelling; see its grammar contexts and normative constr
 
 Used in use cases, tests and associations; see its grammar contexts and normative constraints.
 
-**Context:** Use cases, tests and associations. **Grammar:** Deployment, Scenario, View. **Name use:** reserved.
+**Context:** Use cases, tests and associations. **Grammar:** Deployment, Scenario. **Name use:** reserved.
 
 [Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -336,7 +328,7 @@ Used in directed port members; see its grammar contexts and normative constraint
 
 Used in suspending wait and receive; see its grammar contexts and normative constraints.
 
-**Context:** Suspending wait and receive. **Grammar:** Receive, FilterOr, Expression, OrExpression. **Name use:** reserved.
+**Context:** Suspending wait and receive. **Grammar:** Receive, Expression, OrExpression. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -363,14 +355,6 @@ Starts a parallel (3.1): two or more blocks, each a part that runs at the same t
 **Context:** States as steps of the flow. **Grammar:** Parallel, Name. **Name use:** contextual.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: path
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** FilterComparison, Name. **Name use:** contextual.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: port
 
@@ -411,14 +395,6 @@ Used in suspending wait and receive; see its grammar contexts and normative cons
 **Context:** Suspending wait and receive. **Grammar:** ScheduleEntry, EventLine, ReceiveBranch. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
-## Keyword: recursive
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** ViewSelection. **Name use:** reserved.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Keyword: redefines
 
@@ -544,7 +520,7 @@ Declares a test: a package member that may name a top-level subject occurrence w
 
 Starts a jump to a state, to S; (SIF-G01), or introduces the case of an associate link.
 
-**Context:** States as steps of the flow. **Grammar:** Jump, Association, Name. **Name use:** contextual.
+**Context:** States as steps of the flow. **Grammar:** Jump, Expect, Association, Name. **Name use:** contextual.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
@@ -612,14 +588,6 @@ Records the intent that a test of the package verifies a requirement; many-to-ma
 
 [Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: view
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** ViewDef, View, Name. **Name use:** contextual.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: wait
 
 Suspends for a duration and releases the serial lock.
@@ -628,14 +596,6 @@ Suspends for a duration and releases the serial lock.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
-## Keyword: where
-
-Used in seven library view definitions; see its grammar contexts and normative constraints.
-
-**Context:** Seven library view definitions. **Grammar:** ViewSelection. **Name use:** reserved.
-
-[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
-
 ## Keyword: while
 
 Used in loops and copied iteration; see its grammar contexts and normative constraints.
@@ -643,6 +603,14 @@ Used in loops and copied iteration; see its grammar contexts and normative const
 **Context:** Loops and copied iteration. **Grammar:** While. **Name use:** reserved.
 
 [Normative rule](spec/03-behavior.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
+
+## Keyword: within
+
+Used in executable case scripts; see its grammar contexts and normative constraints.
+
+**Context:** Executable case scripts. **Grammar:** Expect, Name. **Name use:** contextual.
+
+[Normative rule](spec/04-systems-and-conformance.md) · [Graphical catalog](GRAPHICAL_CATALOG.md).
 
 ## Symbols and precedence
 

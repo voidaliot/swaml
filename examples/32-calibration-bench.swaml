@@ -1,7 +1,6 @@
 package Calibration {
   /** A calibration bench. A probe reports raw byte counts, and a calibrator converts them through out parameters. Out values are copied back only after a whole successful return: an interrupted conversion leaves its target unchanged. Three bench variants redefine parts of the bench, and a test checks each. Some members are deliberately named with words that are keywords elsewhere (reversed, to, by, case, test, use, name, path, ns, us, ms): in 2.2 they stay ordinary names outside their keyword positions. */
   import Swaml::Qos;
-  import Swaml::Views;
   enum Unit {
     ns, us, ms, s
   }
@@ -156,9 +155,6 @@ package Calibration {
     redefines component client: Client {
       redefines attribute holdFirst: bool = true;
     }
-  }
-  view audit: General {
-    include Demo recursive where not (kind == "port") and path != "Demo.client";
   }
   test 'Converted through out parameters' of Demo {
     wait 5ms;

@@ -13,3 +13,7 @@ await writeFile(new URL('../src/migrate/grammar-2-2.ts',import.meta.url),'// Gen
 // (tag v0.3.3) byte for byte; gate D and the command read 3.2 the same way.
 const grammar32=await readFile(new URL('../test/fixtures/compatibility-3-2/swaml-3.2.langium',import.meta.url),'utf8');
 await writeFile(new URL('../src/migrate/grammar-3-2.ts',import.meta.url),'// Generated from test/fixtures/compatibility-3-2/swaml-3.2.langium. Do not edit.\nexport const GRAMMAR_3_2 = '+JSON.stringify(grammar32)+';\n');
+// The kept 0.4 grammar that swaml migrate reads 0.4 sources with (src/migrate/edition-0-5.ts), the grammar of release 0.4.0
+// (tag v0.4.0) byte for byte; gate E and the command read 0.4 the same way.
+const grammar04=await readFile(new URL('../test/fixtures/compatibility-0-4/swaml-0.4.langium',import.meta.url),'utf8');
+await writeFile(new URL('../src/migrate/grammar-0-4.ts',import.meta.url),'// Generated from test/fixtures/compatibility-0-4/swaml-0.4.langium. Do not edit.\nexport const GRAMMAR_0_4 = '+JSON.stringify(grammar04)+';\n');

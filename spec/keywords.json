@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.4",
-  "edition": "0.4",
+  "languageVersion": "0.5",
+  "edition": "0.5",
   "entries": [
     {
       "keyword": "after",
@@ -23,12 +23,11 @@
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true, also in view filters.",
+      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true.",
       "usage": "if (ready and count > 0) {\n  count = count - 1;\n}",
-      "example": "FilterPrimary ({infer FilterBinary.left=current} operator='and' right=FilterPrimary)*;",
+      "example": "ConditionalExpression | BinaryExpression | UnaryExpression | Literal | CallExpression | TryExpression | ReferenceExpression | RecordLiteral | ArrayLiteral;  ConditionalExpression | UnaryExpression ({infer BinaryExpression.left=current} operator=('*'|'/'|'%') right=UnaryExpression)* ({infer BinaryExpression.left=current} operator=('+'|'-') right=MultiplicativeExpression)* ({infer BinaryExpression.left=current} operator=('<'|'<='|'>'|'>=') right=AdditiveExpression)* ({infer BinaryExpression.left=current} operator=('=='|'!=') right=RelationalExpression)* ({infer BinaryExpression.left=current} operator='and' right=EqualityExpression)* ({infer BinaryExpression.left=current} operator='or' right=AndExpression)*;",
       "contextual": false,
       "productions": [
-        "FilterAnd",
         "Expression",
         "AndExpression"
       ]
@@ -215,7 +214,7 @@
       "meaning": "Used in component definitions and usages; see its grammar contexts and normative constraints.",
       "concern": "Component definitions and usages",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def, qos def and view def.",
+      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def and qos def.",
       "usage": "port def Messages {\n  provides event message(value: int);\n}",
       "example": "'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';",
       "contextual": false,
@@ -223,8 +222,7 @@
         "ComponentDef",
         "PortDef",
         "QosPolicy",
-        "Operation",
-        "ViewDef"
+        "Operation"
       ]
     },
     {
@@ -338,6 +336,20 @@
       ]
     },
     {
+      "keyword": "expect",
+      "meaning": "Used in executable case scripts; see its grammar contexts and normative constraints.",
+      "concern": "Executable case scripts",
+      "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In a case script, checks that one part of the subject sends a message to another, and fails the case when it is not sent.",
+      "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "contextual": true,
+      "productions": [
+        "Expect",
+        "Name"
+      ]
+    },
+    {
       "keyword": "fail",
       "meaning": "Used in runtime failure and lazy fallback; see its grammar contexts and normative constraints.",
       "concern": "Runtime failure and lazy fallback",
@@ -378,6 +390,20 @@
       ]
     },
     {
+      "keyword": "from",
+      "meaning": "Used in executable case scripts; see its grammar contexts and normative constraints.",
+      "concern": "Executable case scripts",
+      "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In expect, names the operation of the sender that must send the message.",
+      "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "contextual": true,
+      "productions": [
+        "Expect",
+        "Name"
+      ]
+    },
+    {
       "keyword": "if",
       "meaning": "Starts a decision: an if statement, whose else may be followed by another if (else if, SIF-G01), a whole-expression conditional (WP2-G01), or (from 3.0) the release guard of an every, receive or after schedule entry (WP7-S01).",
       "concern": "Statements and decisions",
@@ -398,7 +424,7 @@
       "concern": "Packages and imports",
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "Makes the top-level declarations of another package usable by their short names.",
-      "usage": "import Swaml::Views;",
+      "usage": "import Swaml::Math;",
       "example": "'import' namespace=QualifiedName ';';",
       "contextual": false,
       "productions": [
@@ -421,20 +447,6 @@
       ]
     },
     {
-      "keyword": "include",
-      "meaning": "Adds a subject selection to a view.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Adds an element to a view, and with recursive everything inside it.",
-      "where": "Inside the braces of a view.",
-      "usage": "include Demo.sender;",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
-      ]
-    },
-    {
       "keyword": "int",
       "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
       "concern": "Typed copied values",
@@ -445,20 +457,6 @@
       "contextual": false,
       "productions": [
         "TypeRef"
-      ]
-    },
-    {
-      "keyword": "kind",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the kind of each selected element, such as \"component\" or \"operation\".",
-      "usage": "include Demo recursive where kind == \"component\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
-        "Name"
       ]
     },
     {
@@ -476,30 +474,15 @@
       ]
     },
     {
-      "keyword": "name",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the name of each selected element.",
-      "usage": "include Demo recursive where name != \"logger\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
-        "Name"
-      ]
-    },
-    {
       "keyword": "not",
       "meaning": "Used in typed expressions and operators; see its grammar contexts and normative constraints.",
       "concern": "Typed expressions and operators",
       "normative": "docs/spec/01-structure-and-types.md",
-      "summary": "Turns true into false and false into true, in expressions and in view filters.",
+      "summary": "Turns true into false and false into true.",
       "usage": "if (not ready) {\n  return;\n}",
-      "example": "{infer FilterNot} 'not' operand=FilterPrimary | FilterComparison | '(' FilterExpression ')';",
+      "example": "{infer UnaryExpression} operator=('not'|'-') operand=UnaryExpression | PrimaryExpression;",
       "contextual": false,
       "productions": [
-        "FilterPrimary",
         "UnaryExpression"
       ]
     },
@@ -522,14 +505,13 @@
       "meaning": "Used in use cases, tests and associations; see its grammar contexts and normative constraints.",
       "concern": "Use cases, tests and associations",
       "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Names the subject of a use case, test or view, or the software root a deployment places.",
+      "summary": "Names the subject of a use case or test, or the software root a deployment places.",
       "usage": "test Idle of demo {\n  assert demo.count == 0;\n}",
       "example": "'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';",
       "contextual": false,
       "productions": [
         "Deployment",
-        "Scenario",
-        "View"
+        "Scenario"
       ]
     },
     {
@@ -573,7 +555,7 @@
       "summary": "Lets a port stay unconnected, and a request through an unconnected one fails as unavailable.",
       "where": "Before port.",
       "usage": "optional port diagnostics: Diagnostics;",
-      "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
+      "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] ('[' size=INT ']')? documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
       "contextual": false,
       "productions": [
         "PortUsage"
@@ -590,7 +572,6 @@
       "contextual": false,
       "productions": [
         "Receive",
-        "FilterOr",
         "Expression",
         "OrExpression"
       ]
@@ -633,20 +614,6 @@
       "contextual": true,
       "productions": [
         "Parallel",
-        "Name"
-      ]
-    },
-    {
-      "keyword": "path",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "In a view filter, compares the full path of each selected element.",
-      "usage": "include Demo recursive where path != \"Demo.audit\";",
-      "example": "field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;",
-      "contextual": true,
-      "productions": [
-        "FilterComparison",
         "Name"
       ]
     },
@@ -718,20 +685,6 @@
         "ScheduleEntry",
         "EventLine",
         "ReceiveBranch"
-      ]
-    },
-    {
-      "keyword": "recursive",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Makes an include add everything inside the selected element as well.",
-      "where": "After the path of an include.",
-      "usage": "include Demo recursive;",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
       ]
     },
     {
@@ -815,7 +768,7 @@
       "summary": "Flips the direction of every member of a port, so the same port definition serves both ends of a connection.",
       "where": "Before port.",
       "usage": "reversed port input: Messages;",
-      "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
+      "example": "(redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] ('[' size=INT ']')? documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');",
       "contextual": true,
       "productions": [
         "PortUsage",
@@ -948,12 +901,13 @@
       "meaning": "Starts a jump to a state, to S; (SIF-G01), or introduces the case of an associate link.",
       "concern": "States as steps of the flow",
       "normative": "docs/spec/03-behavior.md",
-      "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
+      "summary": "Leaves the current state for the named one, introduces the cases in associate and names the receiver in expect.",
       "usage": "after 250ms to unlocked;",
       "example": "'to' target=Name ';';",
       "contextual": true,
       "productions": [
         "Jump",
+        "Expect",
         "Association",
         "Name"
       ]
@@ -1066,22 +1020,6 @@
       ]
     },
     {
-      "keyword": "view",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Declares a diagram of the model, typed by a view kind such as General or Sequence.",
-      "where": "Directly in a package that imports Swaml::Views.",
-      "usage": "view overview: General of demo;",
-      "example": "'view' 'def' name=Name documentation=Documentation? ';';",
-      "contextual": true,
-      "productions": [
-        "ViewDef",
-        "View",
-        "Name"
-      ]
-    },
-    {
       "keyword": "wait",
       "meaning": "Suspends for a duration and releases the serial lock.",
       "concern": "Suspending wait and receive",
@@ -1095,20 +1033,6 @@
       ]
     },
     {
-      "keyword": "where",
-      "meaning": "Used in seven library view definitions; see its grammar contexts and normative constraints.",
-      "concern": "Seven library view definitions",
-      "normative": "docs/spec/04-systems-and-conformance.md",
-      "summary": "Filters what an include adds to a view by comparing name, kind or path.",
-      "where": "At the end of an include.",
-      "usage": "include Demo recursive where kind == \"operation\";",
-      "example": "'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';",
-      "contextual": false,
-      "productions": [
-        "ViewSelection"
-      ]
-    },
-    {
       "keyword": "while",
       "meaning": "Used in loops and copied iteration; see its grammar contexts and normative constraints.",
       "concern": "Loops and copied iteration",
@@ -1119,6 +1043,20 @@
       "contextual": false,
       "productions": [
         "While"
+      ]
+    },
+    {
+      "keyword": "within",
+      "meaning": "Used in executable case scripts; see its grammar contexts and normative constraints.",
+      "concern": "Executable case scripts",
+      "normative": "docs/spec/04-systems-and-conformance.md",
+      "summary": "In expect, waits up to a duration for the message to be sent.",
+      "usage": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "example": "'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';",
+      "contextual": true,
+      "productions": [
+        "Expect",
+        "Name"
       ]
     }
   ]

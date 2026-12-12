@@ -1,5 +1,4 @@
 package Notation {
-  import Swaml::Views;
   port def Messages {
     provides event message(value: string);
   }
@@ -38,6 +37,4 @@ package Notation {
   }
   satisfy Delivery by Demo.receiver;
   verify Delivery by Startup;
-  view overview: General of Demo;
-  view delivery: Sequence of Startup;
 }

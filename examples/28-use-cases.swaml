@@ -1,5 +1,4 @@
 package 'Cash Machine' {
-  import Swaml::Views;
   port def Panel {
     provides event cardInserted(cardId: string);
     provides event cashRequested(amount: uint);
@@ -88,6 +87,4 @@ package 'Cash Machine' {
   associate bank to 'Limit honoured';
   satisfy 'Cash limit' by Bank;
   verify 'Cash limit' by 'Limit honoured';
-  view 'use cases': Case of 'Cash Machine';
-  view withdrawal: Sequence of 'Withdraw cash';
 }

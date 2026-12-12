@@ -1,5 +1,5 @@
-import { DefaultLexer, DefaultLexerErrorMessageProvider, DefaultValueConverter, LangiumParserErrorMessageProvider, type CstNode, type GrammarAST, type LexerResult, type TokenizeOptions, type ValueType } from 'langium';
-import { CONTEXTUAL_KEYWORDS, MESSAGE_SPELLING, RESERVED_WORDS, decodeQuotedName, formatName, quoteName } from './names.js';
+import { CstUtils, DefaultLexer, DefaultLexerErrorMessageProvider, DefaultValueConverter, LangiumParserErrorMessageProvider, type CstNode, type GrammarAST, type LexerResult, type TokenizeOptions, type ValueType } from 'langium';
+import { CONTEXTUAL_KEYWORDS, MESSAGE_SPELLING, RESERVED_WORDS, indexText, decodeQuotedName, formatName, quoteName } from './names.js';
 type Token = Parameters<LangiumParserErrorMessageProvider['buildMismatchTokenMessage']>[0]['actual'];
 type TokenKind = Token['tokenType'];
 /** Decodes quoted names and normalizes the two-word use case keyword to useCase. */
@@ -7,6 +7,10 @@ export class SwamlValueConverter extends DefaultValueConverter {
     protected override runConverter(rule: GrammarAST.AbstractRule, input: string, cstNode: CstNode): ValueType {
         if (rule.name === 'UNRESTRICTED_NAME')
             return decodeQuotedName(input);
+        if (rule.name === 'PortIndex') {
+            const name = CstUtils.flattenCst(cstNode).find(l => l.tokenType.name === 'UNRESTRICTED_NAME');
+            if (name) return '[' + indexText(decodeQuotedName(name.text)) + ']';
+        }
         if (rule.name === 'CaseKind')
             return input === 'usecase' ? 'useCase' : input;
         return super.runConverter(rule, input, cstNode);

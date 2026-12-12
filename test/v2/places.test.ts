@@ -52,12 +52,16 @@ test('WP1-G02 a value reference continues after its first index with selectors',
     assert.equal(expressionTypes.get(ref), 'bool');
 });
 
-test('WP1-G03 call paths admit literal indexes only; a read path may hold an expression index', async () => {
+test('WP1-G03 call paths admit a literal or a name as index, and a part index is a literal; a read path may hold an expression index', async () => {
     const p = await parse('package T { test X { backend.twins[0].currentView(); } }');
     assert.equal(p.doc.parseResult.parserErrors.length, 0);
     const call = ((p.model.packages[0].elements[0] as a.Scenario).statements[0] as a.ExpressionStatement).expression as a.CallExpression;
     assert.equal(call.target, 'backend.twins[0].currentView');
-    assert.ok((await parse('package T { test X { backend.twins[i].currentView(); } }')).doc.parseResult.parserErrors.length > 0, 'a call path takes a literal index');
+    // 0.5: a name indexes a port element of a call path (PRT-S06), so it parses; as a part index it is WP1-D05.
+    const named = await parse('package T { component def B { operation currentView() {} } component def S { component twins: B[2]; } component backend: S; test X of backend { backend.twins[i].currentView(); } }');
+    assert.equal(named.doc.parseResult.parserErrors.length, 0);
+    assert.deepEqual(named.errors.map(x => [x.code, x.message]), [['SW2010', 'Component index in backend.twins[i] must be a literal.']]);
+    assert.ok((await parse('package T { test X { backend.twins[i + 1].currentView(); } }')).doc.parseResult.parserErrors.length > 0, 'a call path takes a literal or a name as index');
     const read = await parse('package T { test X { assert backend.twins[i].link; } }');
     assert.equal(read.doc.parseResult.parserErrors.length, 0, 'the read parses and is rejected by WP1-S06');
 });
@@ -77,7 +81,7 @@ test('WP1-G01 WP1-G02 WP1-G03 (gate 3) parsing every new form prints no parser w
 });
 
 test('malformed places and selectors recover without exceptions', async () => {
-    for (const text of ['a[ = 1;', 'a[1]. = 2;', 'a[1].f = ;', 'x = r[1].;', 'x = r[1][;', 'a[1]..f = 1;', 'backend.twins[i].go();', 'a[1].f(;']) {
+    for (const text of ['a[ = 1;', 'a[1]. = 2;', 'a[1].f = ;', 'x = r[1].;', 'x = r[1][;', 'a[1]..f = 1;', 'backend.twins[i + 1].go();', 'a[1].f(;']) {
         const r = await parse(wrap(`attribute a: int[2] = [0, 0]; operation f() { ${text} } schedule { on start f(); }`));
         assert.ok(r.errors.some(e => e.code === 'SW2000'), text);
         assert.ok(!r.errors.some(e => /exception|cannot read|undefined/i.test(String(e.message))), text + ': ' + JSON.stringify(r.errors));

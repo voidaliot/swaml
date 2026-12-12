@@ -115,3 +115,24 @@ test('gate 1 report: every applied amendment is printed with its file, rule, kin
         `  amendment m.swaml (WP4-D06, diagnostic): ${JSON.stringify(recorded.diagnostics[0])} -> removed`,
     ]);
 });
+
+// N3 (0.5, ADR 0030): the library source is compared by AST only, and only for the loss of package Swaml::Views.
+test('N3 covers only the removed package Swaml::Views of the library source; any other difference fails gate 1', async () => {
+    const { n3LibraryProblem, N3_REMOVED_LIBRARY_TEXT, N3_LIBRARY_SOURCES } = await import(new URL('../../../scripts/compatibility-2-2.mjs', import.meta.url).href) as { n3LibraryProblem(path: string, recorded: string, workspace: string): string | undefined; N3_REMOVED_LIBRARY_TEXT: string; N3_LIBRARY_SOURCES: string[] };
+    const { readFileSync } = await import('node:fs');
+    const file = (path: string) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
+    assert.deepEqual(N3_LIBRARY_SOURCES, ['libraries/swaml-2.0.swaml']);
+    const path = N3_LIBRARY_SOURCES[0], recorded = file('test/fixtures/compatibility-2-2/sources/' + path);
+    assert.equal(n3LibraryProblem(path, recorded, file(path)), undefined, 'the workspace library is the recorded one without Swaml::Views');
+    const removed = recorded.replace(N3_REMOVED_LIBRARY_TEXT, '');
+    for (const [workspace, kind] of [
+        [recorded, 'Swaml::Views kept'],
+        [removed + '\n', 'a trailing line added'],
+        [removed.replace('abs', 'abs2'), 'a Swaml::Math operation renamed'],
+        [removed.replace(/package Swaml::Platform[^]*?\n}\n/, ''), 'another package removed as well'],
+        [recorded.replace('view def Timing;', ''), 'only one view def removed'],
+        [removed.replace(/\n/g, '\r\n'), 'line endings changed'],
+    ] as const)
+        assert.match(n3LibraryProblem(path, recorded, workspace) ?? '', /more than the removed package Swaml::Views/, kind);
+    assert.match(n3LibraryProblem(path, removed, removed) ?? '', /does not hold package Swaml::Views exactly once/);
+});

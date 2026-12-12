@@ -33,7 +33,7 @@ export interface StateBand {
  * release number, until the release's work ends (it waits for the next release: receiveWait, or its guard skipped it); between
  * releases its track is idle. Its state bands change at the release in which a new state is reached; leave, periodicEnd,
  * completion and failure close them. A state passed through within one instant has a zero-width band, and its arrival is a
- * marker; skips are markers.
+ * marker; skips and preemptions (SCH-R02, 0.5) are markers.
  */
 export function projectOperationTiming(result: SimulationResult): {
     profile: string;
@@ -89,7 +89,8 @@ export function projectOperationTiming(result: SimulationResult): {
             }
             continue;
         }
-        if (['release', 'dispatch', 'ready', 'wait', 'receiveWait', 'requestWait'].includes(e.kind)) {
+        // 0.5 (EXP-T01): a case script waiting at an expect, with or without within, is suspended, as at a receive.
+        if (['release', 'dispatch', 'ready', 'wait', 'receiveWait', 'requestWait', 'expectWait'].includes(e.kind)) {
             const previous = open.get(id);
             if (previous)
                 previous.endNs = e.timeNs;
@@ -111,6 +112,6 @@ export function projectOperationTiming(result: SimulationResult): {
     for (const band of states)
         if (band.endNs === band.startNs)
             passed.push(arrivals.get(band)!);
-    const markers = result.trace.filter(e => ['complete', 'failure', 'interrupt', 'timeout', 'skip', 'periodicEnd'].includes(e.kind) || passed.includes(e));
+    const markers = result.trace.filter(e => ['complete', 'failure', 'interrupt', 'timeout', 'skip', 'periodicEnd', 'preempt'].includes(e.kind) || passed.includes(e));
     return { profile: result.profile, intervals, ...(states.length ? { states } : {}), markers };
 }

@@ -1,6 +1,6 @@
 # 3. Operations, schedules and states
 
-Normative chapter of [swa.ml 0.4](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md).
 
 ## 3.1 Operations and effects
 
@@ -411,7 +411,7 @@ The station is ready when the cable check has waited 3 ms and the supply has sai
 
 ## 3.7 Case scripts
 
-A use case or test whose body holds statements after its optional documentation is a case script ([ADR 0019](../decisions/0019-package-context.md)). Its statements are the statement language of section 3.3: var, assignment to places rooted in its own locals or answering-branch out bindings (WP1-S05), send, calls, on receive … or receive … or after D, wait, if, while, until, for, for in, assert, fail and return. A case owns no nested operations, states or schedule entries. A case with statements needs of; a case without statements records intent only. Case scripts do not sample ports; they keep `on receive` at actor ports (WP6-S09): `occurrence.port.member` on a port that opts in to sampling is SW2010 `A case script cannot sample {port}.{member}; use on receive.` (WP6-D08).
+A use case or test whose body holds statements after its optional documentation is a case script ([ADR 0019](../decisions/0019-package-context.md)). Its statements are the statement language of section 3.3: var, assignment to places rooted in its own locals or answering-branch out bindings (WP1-S05), send, calls, on receive … or receive … or after D, wait, if, while, until, for, for in, assert, fail and return, and from 0.5 expect (EXP-S01). A case owns no nested operations, states or schedule entries. A case with statements needs of; a case without statements records intent only. Case scripts do not sample ports; they keep `on receive` at actor ports (WP6-S09): `occurrence.port.member` on a port that opts in to sampling is SW2010 `A case script cannot sample {port}.{member}; use on receive.` (WP6-D08).
 
 A script is the environment of its subject. Its endpoints are occurrence.port.member, where occurrence is a top-level component occurrence of the case's package that is not the subject, is associated with the case by associate occurrence to Case; and is interface-only. send sets a provided attribute or emits a provided event of that actor port; on receive waits for a required attribute or event of it; a call such as customer.panel.withdraw(200) requests a required operation and suspends like any request. on receive occurrence.port.op(bindings) { … } on a provided operation of the actor port is a branch of on … or … that answers a request for it (KWR-S01; 3.2 wrote on call), allowed only in case scripts. Inside it return v; is the reply exactly like the result of a served operation: out bindings are mutable and their values return with the reply, a non-void branch returns or fails on every path, and a failure inside the branch replies with a remote failure and fails the case. Any other return ends the case and has no value. Operations keep port.member endpoints and serve requests through schedule entries on receive.
 
@@ -461,3 +461,25 @@ package Fleet {
 ```
 
 SW2010 reports a script without of, an actor that is not associated or not interface-only, the subject used as an actor, private reads or non-subject direct calls from a use case, and test inspection outside the subject and explicitly associated software roots. SW2004 reports emission and call endpoints of the wrong shape, kind or direction and SW2005 input endpoints; SW2006 reports a receive statement answering a request outside case scripts, communicating or suspending test-helper calls outside the primary subject and answering branches without a reply on every path; SW2002 reports values, bindings and results.
+
+### Expected messages (0.5)
+
+A case script states a message the parts of its subject must exchange with `expect` ([ADR 0033](../decisions/0033-case-expectations.md), issue #88). The run checks it at the message's offer; the statement never sends, injects or changes a message, so destination injection stays forbidden (chapter 2.1). In [example 67](../../examples/67-case-expectations.swaml) the anti-pinch function of a door reports to the watchdog manager, and stops the motor once the actor strip detects an obstacle:
+
+```text
+expect door.antiPinch.wd.alive(true) from check to door.wdgM within 20ms;
+send strip.sensor.obstacle();
+expect door.antiPinch.motor.stop() from detect to door.driver within 1ms;
+expect door.antiPinch.wd.alive(false) from detect to door.wdgM;
+```
+
+| ID | Rule |
+| --- | --- |
+| EXP-G01 | **Grammar.** `expect sender.port.member ( values )? (from operation)? to receiver (within Duration \| within ( Expression ))? ;`. `expect`, `from` and `within` are contextual words of 0.5: they stay basic names everywhere else, and a 0.4 name `expect`, `from` or `within` keeps its meaning. A statement beginning `expect` followed by a path was a syntax error in 0.4. |
+| EXP-S01 | **Where.** `expect` is a statement of a use case or test script, wherever a script statement may stand; anywhere else it is SW2030 (EXP-D01). |
+| EXP-S02 | **Sender and message.** The sender path is the case's subject or an occurrence inside it, a part family member named by a literal index (WP1-S06), followed by one of its ports, a port family element named by a literal index (PRT-S10), and a member of that port. A path outside the subject is SW2010 (EXP-D02), and so is a part family named without its index (SW2002, EXP-D02). The member is one the sender's port sends after reversal: a provided event or attribute, or a required operation, whose request is the message (EXP-D04). A boundary port that forwards the member from a part inside sends nothing itself; the expectation names the port that sends it (EXP-D04). |
+| EXP-S03 | **Receiver and route.** The receiver is the subject or an occurrence inside it, or one of that occurrence's ports. A route of the member from the sender's port must reach a port of the receiver after forwarding, or a port inside it that one of its boundary ports forwards to (the run offers the message to that inner port), as a run of the case's package resolves routes (chapter 2.3); otherwise SW2030 names the ports it does reach (EXP-D05). |
+| EXP-S04 | **from.** `from op` names an operation of the sender occurrence (EXP-D06). If op neither sends the member through the sender's port, or element, nor calls locally an operation that does, the statement warns with SW2031 (EXP-D07): a case may be written before the send exists, and fails until it does. |
+| EXP-S05 | **Values and deadline.** Values, when the parentheses are written, are as many as the message carries: the attribute's value, the event's parameters or the request's `in` parameters (EXP-D08), each typed as that payload, with the expression rules of a send. Without parentheses any values meet the expectation. The deadline has the rules of a `wait`: a duration literal, or a computed duration in parentheses (WP4-S03), evaluated when the statement starts. |
+
+What is missing for an expectation, a part, a port, a member, a route or the `from` operation, is one SW2030 at its place whose diagnostic data names what is missing and where it would go (`data.missing` with the occurrence, structure, port or connection ends), so an editor offers to create it in the same edit (EXP-D03, EXP-D05, EXP-D06). An edit that would also add emitters to other providers of a port definition shows its preview before it is applied. Expectations run as chapter 6.7 states (EXP-R01 to EXP-R04).

@@ -1,0 +1,20 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Calibration",
+      "name": "audit",
+      "kind": "General",
+      "include": [
+        {
+          "path": "Demo",
+          "recursive": true,
+          "where": "not (kind == \"port\") and path != \"Demo.client\""
+        }
+      ]
+    }
+  ]
+}

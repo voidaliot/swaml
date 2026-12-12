@@ -53,25 +53,6 @@
    ]
   },
   {
-   "file": "c3-if-test-not-a-step.swaml",
-   "target": "Ifs",
-   "status": "quiescent",
-   "stores": {
-    "mm": {
-     "n": 2
-    },
-    "d": {
-     "got": 1
-    }
-   },
-   "order": [
-    "0 publish d.q.b",
-    "0 publish mm.o.res",
-    "0 write d.got",
-    "0 write mm.n"
-   ]
-  },
-  {
    "file": "c3-store-5299.swaml",
    "target": "Fz",
    "status": "quiescent",

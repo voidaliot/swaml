@@ -1,5 +1,4 @@
 package AssociatedIntegration {
-  import Swaml::Views;
   port def Values { provides event value(n: int); }
   component def Source {
     port output: Values;
@@ -48,5 +47,4 @@ package AssociatedIntegration {
   associate c8 to Delivery;
   associate c9 to Delivery;
   associate c10 to Delivery;
-  view integration: Sequence of Delivery;
 }

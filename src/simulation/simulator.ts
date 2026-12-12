@@ -2,6 +2,10 @@ import { AstUtils, DocumentState, type AstNode } from 'langium';
 import * as a from '../language/generated/ast.js';
 import { SWAML_REFERENCE_PROFILE } from '../language/edition.js';
 import { deploymentPlan } from '../language/placement.js';
+import { indexName } from '../language/names.js';
+import { connectionPairs, packageConnectionPairs, pairIdentity, portElements, portSize, endpointMatches, concreteIndex, indexBinding, segment, isLiteralIndex, expectation, type Expectation } from '../language/semantic.js';
+import { spinningLoops, type SpinningLoop } from '../language/scheduling.js';
+import { OrderTracker, type OrderCause, type OrderDependence, type OrderFlow, type OrderLimit, type OrderPlaceKind } from './order.js';
 import { flowStates, recordTypes, servesRequest, innerStates, stateItems, stateParallel, statementReads, type StatementReads, inputEndpoints, memberQos, sampledMembers, sampledReadForm, LIBRARY_3_0_URI, libraryIntrinsic, type LibraryIntrinsic, caseRead, caseTarget, isPlace, placeRoot, valueSteps, executableCase, softwareRoots, expressionTypes, workspaceModels, body, container, direction, effectiveQos, endpoint, identity, isExecutable, localOperation, memberEndpoint, members, nanos, nodes, occurrences, owner, packageEndpoint, portMembers, resolve, runTarget, schedule, signature, statementIdentity, typeKey, entryPeriod, entryDeadline, type Executable, type Policy, type RunTarget, type Structure } from '../language/semantic.js';
 import { binary, bind, checked, ContractViolation, copy, intText, plain, realText, RuntimeFault, scalar, squareRoot, voidValue, widen, type Environment, type Value } from './values.js';
 export { projectOperationTiming } from './timing.js';
@@ -86,6 +90,19 @@ export interface SimulationResult {
         parts?: Record<string, string>;
     }>;
     deployments: Record<string, string | null>;
+    /**
+     * SCH-R03 (0.5, ADR 0031): pairs of accesses at one instant to one place whose order no happens-before relation fixes
+     * (src/simulation/order.ts), at most ORDER_DEPENDENCE_BOUND; absent when there is none. A result, never a verdict:
+     * it changes no outcome, status or exit code, and its absence proves nothing.
+     */
+    orderDependences?: OrderDependence[];
+    /** The order dependences found beyond the bound. */
+    orderDependencesOmitted?: number;
+    /**
+     * Where the analysis of order dependences stopped at its work bound (src/simulation/order.ts WORK_PER_INSTANT): the
+     * first instant cut, the number of instants cut and whether it stopped for the rest of the run. The run itself goes on.
+     */
+    orderDependencesLimit?: OrderLimit;
 }
 type Reply = {
     value?: Value;
@@ -98,6 +115,39 @@ type Reply = {
     pending?: boolean;
     /** A periodic machine is released (SIF-R14): one look at its current state. */
     release?: boolean;
+    /** 0.5: the offer that met the expectation a script waits at (EXP-R03). */
+    sent?: Sent;
+};
+/** 0.5: a message the run offered, kept while a case script has expectations (EXP-R01). */
+type Sent = {
+    /** The instant of its offer: the window of an expectation is compared by instant (EXP-R02). */
+    time: number;
+    id: string;
+    /** The sending statement, part of the canonical order of messages of one instant (EXP-T01, approver ruling X4). */
+    origin?: string;
+    /** SCH-R03: the sender's happens-before context; a met expectation happens after the messages it was assigned. */
+    cause?: OrderCause;
+    source: string;
+    target: string;
+    member: string;
+    kind: Message['kind'];
+    args: Value[];
+    /** The operations that were running in the sending activation: its own and those it was calling. */
+    senders: Executable[];
+};
+/**
+ * 0.5 (EXP-R02, approver ruling X4): the expectations met by messages of one instant, in the order they were met, each
+ * with the messages of that instant it matches, and an assignment of a different message to each. The assignment grows
+ * by one augmenting path per expectation, so an expectation is met when one exists with it, whatever the order of the
+ * offers; more offers never take one away, so a met expectation stays met. When the instant ends, the observations name
+ * the canonical assignment (finishGroup).
+ */
+type ExpectGroup = {
+    time: number;
+    members: { matches: (x: Sent) => boolean; candidates: Sent[]; observation?: TraceEvent }[];
+    assigned: Sent[];
+    /** The member each assigned message is assigned to, by message id. */
+    owner: Map<string, number>;
 };
 type Yield = {
     kind: 'step';
@@ -123,6 +173,13 @@ type Yield = {
     /** A periodic machine waits for its next release (SIF-R14); nothing else ends this wait. */
     periodic?: boolean;
     /** The evaluated value of a computed receive timeout, recorded on its receiveWait observation (WP4-T01). */
+    durationNs?: number;
+} | {
+    /** 0.5: an expect waits for a matching offer until the end of the instant start + D, D 0 without within (EXP-R03). */
+    kind: 'expect';
+    timeout: number;
+    /** Whether a new offer lets the expectation be met (EXP-R02, approver ruling X4); a true answer has joined it to its instant. */
+    meet: (sent: Sent) => Sent | undefined;
     durationNs?: number;
 };
 /**
@@ -236,6 +293,27 @@ type Frame = {
     escape?: ReturnValue | JumpSignal;
     /** 3.1: the parts this frame forked so far, so that every part of the activation has its own id (PAR-T01). */
     forked?: number;
+    /** 0.5: the operations this frame is calling, innermost last, for expect ... from (EXP-R01). */
+    stack?: Executable[];
+    /** SCH-R03: what the flow was last made ready after: its release, resumption or fork (empty: ready by time). */
+    readiness?: Map<string, number>;
+    /** SCH-R03: the readiness of the flow with which an activation took its Core last. */
+    segmentReadiness?: Map<string, number>;
+    /** SCH-R03: the flow whose step made this one ready itself (its message, its write or its fork), with the Core take's. */
+    readyBy?: string;
+    segmentReadyBy?: string;
+    /** SCH-R03: the flow whose write woke this waiting flow, until it is resumed. */
+    wakeBy?: string;
+    /** SCH-R04: the loops the flow runs now, innermost last, also in operations it calls (for the step-limit message). */
+    loops?: AstNode[];
+    /** SCH-R03: the readiness of the activation's release, for the scan order of releases of one instant. */
+    releaseReadiness?: Map<string, number>;
+    /** SCH-R03: the clock of the activation's flows when it took its Core last, and its lock last, and its readiness then. */
+    coreStart?: Map<string, number>;
+    lockStart?: Map<string, number>;
+    lockReadiness?: Map<string, number>;
+    /** SCH-R03: the release order of activations (parts take their owner's), for the scan order of WP8-R01. */
+    seq?: number;
 };
 /**
  * 3.1: the parts of one parallel (PAR-R01 to PAR-R08). The parts are frames of the owner's activation; they share its
@@ -306,6 +384,15 @@ type Route = {
  * (WP6-R02, owner decision B of WP6).
  */
 type SampleCell = { value: Value; type: string; consumed: boolean; offer: number };
+/** Whether one of the source endpoints names the concrete endpoint, a literal element or every element of a family (PRT-S07). */
+function anyMatches(patterns: ReadonlySet<string>, concrete: string): boolean {
+    if (patterns.has(concrete))
+        return true;
+    for (const p of patterns)
+        if (endpointMatches(p, concrete))
+            return true;
+    return false;
+}
 /** The member policies of a connection as effective policies per member (WP6-R05); none for a 2.2 connection. */
 function routeMembers(l: a.Connect): { members?: Map<string, Policy> } {
     const complete = l.memberPolicies.filter(mp => mp.member !== undefined && mp.policy?.ref);
@@ -324,9 +411,13 @@ type Message = {
     correlation?: Correlation;
     kind: 'event' | 'attribute' | 'request' | 'reply';
     response?: Reply;
+    /** 0.5: the operations running in the sending activation, for expect ... from (EXP-R01). */
+    senders?: Executable[];
 
     /** The delivery ordinal: messages delivered earlier have smaller ones (SIF-R03 delivery order). */
     delivered?: number;
+    /** SCH-R03: the sender's happens-before context at the send. */
+    cause?: OrderCause;
 };
 type Correlation = {
     id: string;
@@ -337,6 +428,11 @@ type Correlation = {
     /** Statement identity of the requesting call. */
     origin?: string;
 };
+/**
+ * 0.5 (EXP-R03): the phase of an expectation's settling event. Every other event of an instant has a lower phase
+ * (deadlines 0, timers 1, releases, deliveries and waits 2, continuations 4), so it runs when no work is left at its time.
+ */
+const END_OF_INSTANT = 9;
 type Event = {
     time: number;
     phase: number;
@@ -348,9 +444,10 @@ type Event = {
 };
 /**
  * The ordering key of an activation on a Swaml::Os Task (WP8-R01): its Task's priority, the Task's declaration
- * rank on the platform and the entry's in-task position (WP8-M01).
+ * rank on the platform and the entry's in-task position (WP8-M01). preemptive and isr are the Task's preemptive and
+ * kind == isr, which decide preemption on its Core (SCH-R02, 0.5).
  */
-export type RunKey = { priority: number; rank: number; position: number; task: string; core: string };
+export type RunKey = { priority: number; rank: number; position: number; task: string; core: string; preemptive: boolean; isr: boolean };
 /**
  * WP8-R01: at equal time and phase, descending Task priority (unplaced at priority 0), then activations on a Task
  * before unplaced ones of equal priority, then, on the same Task, in-task position; then the insertion ordinal. Two
@@ -561,11 +658,14 @@ function caseResult(models: a.Model[], s: a.Scenario, options: SimulationOptions
         return fail(f.failure.code, f.failure.message, f.at && statementIdentity(f.at), first.timeNs);
     if (first)
         return fail('run-failure', `${first.subject} failed: ${String(first.reason)}${first.message ? ' (' + String(first.message) + ')' : ''}.`, first.source, first.timeNs, { observed: first.subject });
+    if (f?.done && run.status === 'limit')
+        return { ...base, result: 'inconclusive', reason: 'limit', message: 'The step limit came before the final instant completed.', timeNs: run.timeNs, run };
     if (f?.done)
         return { ...base, result: 'pass', timeNs: run.timeNs, run };
     // The run ended before the script completed, without a failed check.
     const waiting = f?.at ? statementIdentity(f.at) : undefined, reason = run.status === 'limit' ? 'limit' : interpreter.pending ? 'horizon' : 'stalled';
-    const message = { limit: 'The step limit came before the script completed.', horizon: `The horizon of ${run.options.untilNs} ns came before the script completed.`, stalled: 'The script waits for input, but no further event can occur in the run.' }[reason];
+    const held = reason === 'limit' ? interpreter.heldPart() : undefined;
+    const message = { limit: `The step limit came before the script completed.${held ? ` ${held}` : ''}`, horizon: `The horizon of ${run.options.untilNs} ns came before the script completed.`, stalled: 'The script waits for input, but no further event can occur in the run.' }[reason];
     return { ...base, result: 'inconclusive', reason, message, ...(waiting ? { source: waiting } : {}), timeNs: run.timeNs, run };
 }
 /** The executable that owns a statement: an operation, or a case script. */
@@ -577,17 +677,23 @@ class Interpreter {
     pending = false;
     private ended = false;
     private components = new Map<string, Component>();
+    /** Port occurrences by path, each element of a port family on its own (PRT-S02): local is port or port[i]. */
     private ports = new Map<string, {
         c: Component;
         p: a.PortUsage;
+        local: string;
     }>();
     private aliases = new Map<string, string>();
     private routes: Route[] = [];
     private queues = new Map<string, Message[]>();
-    /** Sample cells by port occurrence and member, `${port}|${member}` (WP6-R01). */
+    /** Sample cells by port occurrence and member, `${port}.${member}` (WP6-R01). */
     private cells = new Map<string, SampleCell>();
     /** Activations that have not completed, in release order; completed ones never act again. */
     private frames = new Set<Frame>();
+    // A dispatch event already exists for each queued frame. Keep an exact subset of live frames
+    // so a batch of independent releases does not rescan all its queued siblings after every step.
+    private readonly queued = new Set<Frame>();
+    private hasStateWaits = false;
     /** Released activations not yet dispatched; an activation completes only after its dispatch. */
     private unstarted = 0;
     private events = new EventQueue();
@@ -604,13 +710,50 @@ class Interpreter {
     private ordered: Frame[] = [];
     /** WP8-R02: the activation that runs on each Core (RunKey.core) from its dispatch or resumption to its next wait or end. */
     private running = new Map<string, Frame>();
+    /**
+     * SCH-R02 (0.5): the activations each Core's holder preempted, innermost last. When the holder waits or ends, the last
+     * one holds the Core again and continues with its next statement, unless a preemptor of it is ready (nesting by priority).
+     */
+    private preempted = new Map<string, Frame[]>();
+    /**
+     * SCH-R04 (0.5): on a Task, the flow of an activation with parts that runs now: it runs until it waits or ends before
+     * another flow of that activation takes a step. Unplaced activations interleave their flows step by step (PAR-R03).
+     */
+    private flowHolder = new Map<Frame, Frame>();
     /** WP8-R01: entries already numbered on each Task by the deployments applied so far (platform identity|Task path). */
     private taskEntries = new Map<string, number>();
+    /** SCH-R03 (0.5): happens-before within each instant and the order dependences found (src/simulation/order.ts). */
+    private happens = new OrderTracker();
+    /** SCH-R03: the flow whose step runs now (drive), or the delivery whose sample-cell update runs now. */
+    private current?: { flow: string; frame?: Frame };
+    /** SCH-R03: releases so far, the release order of activations. */
+    private releases = 0;
     private time = 0;
     private steps = 0;
     private serial = 0;
     private order = 0;
     private offers = 0;
+    /** 0.5: offers are kept only for a case script with expect statements, so other runs do no more work (EXP-R01). */
+    private expects: boolean;
+    private sent: Sent[] = [];
+    /**
+     * 0.5 (EXP-R02, approver rulings): the window of an expectation is compared by instant, never by the order of
+     * equal-time work. matchTime is the instant of the message the previous expectation matched, actionTime the instant
+     * the script's most recent send, call, wait or receive started, and handlerTimes the start of each receive handler
+     * the script is in; all 0 before the first. group holds the expectations met by messages of the instant matchTime
+     * and an assignment of distinct messages of that instant to them (approver ruling X4).
+     */
+    private matchTime = 0;
+    private actionTime = 0;
+    private handlerTimes: number[] = [];
+    private group?: ExpectGroup;
+    /** 0.5: the resolution of each expect statement, made once per run (review round 3). */
+    private resolvedExpects = new Map<a.Expect, Expectation | undefined>();
+    /** Marks the start of a send, call, wait or receive of the case script (EXP-R02). */
+    private scriptAction(f: Frame): void {
+        if (f.script && this.expects)
+            this.actionTime = this.time;
+    }
     /** Delivery events so far: the delivery order of queued input (SIF-R03, SIF-R05). */
     private deliveries = 0;
     /** The persistent activation of each periodic machine, by operation occurrence (SIF-R14). */
@@ -622,6 +765,7 @@ class Interpreter {
         if (problem)
             throw new Error(problem);
         this.options = { untilNs: options.untilNs, maxSteps: options.maxSteps ?? 100000, maxPending: options.maxPending ?? 1024, maxConcurrent: options.maxConcurrent ?? 64, latencyNs: options.latencyNs ?? 0, faults: options.faults ?? [] };
+        this.expects = !!script && nodes(script).some(a.isExpect);
     }
     private id(prefix: string): string { return `${prefix}${++this.serial}`; }
     /** The trace subject of an activation: the operation, or the case whose script it runs. */
@@ -657,8 +801,8 @@ class Interpreter {
     /** Whether a waiting branch takes a message that reached port.member of component c. */
     private listens(f: Frame, b: a.ReceiveBranch, c: Component, endpoint: string, kind: Message['kind']): boolean {
         if (f.script)
-            return a.isReceiveBranch(b) && b.endpoint === `${c.path}.${endpoint}` && servesRequest(b) === (kind === 'request');
-        return f.c === c && b.endpoint === endpoint;
+            return a.isReceiveBranch(b) && endpointMatches(b.endpoint, `${c.path}.${endpoint}`) && servesRequest(b) === (kind === 'request');
+        return f.c === c && endpointMatches(b.endpoint, endpoint);
     }
     /** White-box access of a test waits until no other activation holds the occurrence's serial lock. */
     private *borrow(f: Frame, target: Component): Iterator {
@@ -666,16 +810,64 @@ class Interpreter {
             yield { kind: 'step' };
         return voidValue();
     }
-    private source(n?: AstNode): string | undefined { return n && statementIdentity(n); }
+    // The AST is immutable during one interpreter run. Many periodic instances share one statement.
+    private readonly sourceIds = new WeakMap<AstNode, string | undefined>();
+    private source(n?: AstNode): string | undefined {
+        if (!n) return undefined;
+        if (!this.sourceIds.has(n)) this.sourceIds.set(n, statementIdentity(n));
+        return this.sourceIds.get(n);
+    }
+    /** SCH-R03: who a frame's access is by: its flow, its activation and its Core on a Task. */
+    private who(f: Frame): OrderFlow { return { flow: f.id, root: this.rootOf(f).id, core: f.key?.core }; }
+    /** SCH-R03: records an access of the frame whose step runs now; accesses outside a step (initialization) are not watched. */
+    private accessed(f: Frame, place: string, kind: OrderPlaceKind, access: 'read' | 'write' | 'send', site?: AstNode): void {
+        if (this.current?.frame === f)
+            this.happens.access(place, kind, this.who(f), { activation: f.id, access, source: this.source(site ?? f.at) });
+    }
     private log(kind: string, subject: string, details: Record<string, unknown> = {}): void { this.trace.push({ timeNs: this.time, ordinal: this.trace.length + 1, kind, subject, ...details }); }
-    private fuel = (): void => { if (++this.steps > this.options.maxSteps)
-        throw new ContractViolation('StepLimit', this.stepLimitMessage()); };
+    private fuel = (): void => { if (++this.steps > this.options.maxSteps) {
+        // At an event between steps no flow runs: the flow whose step ran last is the one that reached the limit.
+        this.limitFlow = this.current?.frame ?? this.lastDriven;
+        this.limitLoops = [...this.limitFlow?.loops ?? []];
+        throw new ContractViolation('StepLimit', this.stepLimitMessage());
+    } };
+    /** The flow whose step reached the step limit and the loops it ran then (they unwind with the limit), for heldPart. */
+    private limitFlow?: Frame;
+    private limitLoops: AstNode[] = [];
+    private lastDriven?: Frame;
     /** The activations driven at the current instant, in the order they first ran: a StepLimit names them. */
     private stepping = { time: -1, frames: new Set<Frame>() };
     /** A run that loops without time passing ends at the step limit; the report says at which instant and who was stepping. */
     private stepLimitMessage(): string {
         const who = [...this.stepping.frames].map(f => { const m = this.machines[this.label(f)]; return m?.state ? `${this.label(f)} (state ${m.state})` : this.label(f); });
-        return `StepLimit: the run reached maxSteps = ${this.options.maxSteps} at ${this.time}ns; activations that ran at this instant: ${[...new Set(who)].join(', ') || 'none'}.`;
+        const held = this.heldPart();
+        return `StepLimit: the run reached maxSteps = ${this.options.maxSteps} at ${this.time}ns; activations that ran at this instant: ${[...new Set(who)].join(', ') || 'none'}.${held ? ` ${held}` : ''}`;
+    }
+    /**
+     * SCH-R04 (0.5, approver ruling on the review's S4 finding): when the flow that reached the step limit is a part of a
+     * parallel inside a loop that SCH-D01 flags (SW2026), one sentence naming the part and the loop, or undefined. On a Task
+     * the part held its Core, so no other part of that parallel ran until the loop ended; a loop with an empty body that holds
+     * its flow unplaced too (SCH-D01) ends no step at all (SCH-R01), placed or not.
+     */
+    heldPart(): string | undefined {
+        const f = this.limitFlow;
+        if (!f || f.done || !f.part || !f.at)
+            return undefined;
+        const root = this.rootOf(f), group = f.part.group;
+        const flagged = spinningLoops(group.node).filter(x => x.part === f.part!.index + 1);
+        // The innermost flagged loop the flow runs, also when the step that reached the limit is in an operation it calls.
+        const held = [...this.limitLoops].reverse().map(n => flagged.find(x => x.loop === n)).find(x => x);
+        if (!held)
+            return undefined;
+        const line = (n: AstNode) => (n.$cstNode?.range.start.line ?? 0) + 1;
+        const head = (held.loop.$cstNode?.text ?? '').replace(/\s+/gu, ' ').replace(/\s*\{.*$/u, '').trim();
+        const part = `Part ${f.part.index + 1} of the parallel at line ${line(group.node)} in ${this.label(root)}`;
+        const placed = !!f.key && this.running.get(f.key.core) === root;
+        if (held.unplaced)
+            return `${part} looped in ${head} at line ${line(held.loop)}, whose body is empty: a round of a loop is no step (SCH-R01), so no other part of that parallel ran while it looped (SW2026).`;
+        if (!f.key || !placed || !held.task)
+            return undefined;
+        return `${part} held the Core of Task ${f.key.task} in the loop ${head} at line ${line(held.loop)}: on a Task the parts of an activation run one at a time until they wait or end (SCH-R04), so no other part of that parallel ran while it looped (SW2026).`;
     }
     private at(time: number, phase: number, run: () => void, live: () => boolean = () => true, key?: RunKey): void { if (!Number.isSafeInteger(time))
         throw new ContractViolation('ClockRange'); this.events.push(key ? { time, phase, order: this.order++, run, live, key } : { time, phase, order: this.order++, run, live }); }
@@ -687,7 +879,7 @@ class Interpreter {
         if (m.kind === 'reply')
             return m.correlation?.frame.key;
         const destination = this.ports.get(m.target);
-        const entry = destination && schedule(destination.c.structure).find(e => e.endpoint === `${destination.p.name}.${m.member}` && e.kind === 'receive');
+        const entry = destination && schedule(destination.c.structure).find(e => e.kind === 'receive' && !!e.endpoint && endpointMatches(e.endpoint, `${destination.local}.${m.member}`));
         return destination && entry ? this.keyOf(destination.c, entry) : undefined;
     }
     /** The first not completed activation that satisfies test, in release order. */
@@ -720,7 +912,8 @@ class Interpreter {
         names.add(name);
         dirty.set(f.c, names);
     }
-    private assign(f: Frame, local: Environment, name: string, value: Value, site?: AstNode): void { const c = this.cell(f, local, name); c.value = widen(value, c.type); this.noteWrite(f, local, name); this.log('write', `${f.c.path}.${name}`, { activation: f.id, source: this.source(site ?? f.at), scope: local.has(name) ? 'local' : 'attribute', value: plain(c.value) }); }
+    private assign(f: Frame, local: Environment, name: string, value: Value, site?: AstNode): void { const c = this.cell(f, local, name); c.value = widen(value, c.type); this.noteWrite(f, local, name); if (!local.has(name))
+        this.accessed(f, `${f.c.path}.${name}`, 'attribute', 'write', site); this.log('write', `${f.c.path}.${name}`, { activation: f.id, source: this.source(site ?? f.at), scope: local.has(name) ? 'local' : 'attribute', value: plain(c.value) }); }
     /**
      * A place assignment (WP1-R01 to WP1-R03): the target's index expressions left to right, then the right
      * side, then the root cell is read live, every index is checked against the value read and the root is
@@ -759,6 +952,8 @@ class Interpreter {
             (parent!.data as Record<string, Value>)[key!] = replaced;
         cell.value = next;
         this.noteWrite(f, local, root);
+        if (!local.has(root))
+            this.accessed(f, `${f.c.path}.${root}`, 'attribute', 'write');
         this.log('write', `${f.c.path}.${root}`, { activation: f.id, source: this.source(f.at), scope: local.has(root) ? 'local' : 'attribute', value: plain(next), place });
         return voidValue();
     }
@@ -770,7 +965,8 @@ class Interpreter {
                 this.components.set(c.path, c);
                 this.deployments[c.path] = null;
                 for (const p of members(c.structure).filter(a.isPortUsage))
-                    this.ports.set(`${c.path}.${p.name}`, { c, p });
+                    for (const local of portElements(p))
+                        this.ports.set(`${c.path}.${local}`, { c, p, local });
             }
             for (const c of this.components.values()) {
                 const fake = { c, entry: {}, snapshot: new Map() } as Frame;
@@ -781,19 +977,22 @@ class Interpreter {
                 initializing = undefined;
                 this.initializeCells(c, fake);
                 this.log('initialize', c.path, { definition: identity(c.structure) });
-                for (const [connectorIndex,l] of members(c.structure).filter(a.isConnect).entries()) {
-                    const left = endpoint(c.structure, l.source)!, right = endpoint(c.structure, l.target)!;
-                    if (left.child !== right.child)
-                        this.aliases.set(`${c.path}.${left.child ? l.target : l.source}`, `${c.path}.${left.child ? l.source : l.target}`);
-                    else
-                        this.routes.push({ id: `${c.path}.${l.name ?? `@connect${connectorIndex}`}`, endpoints: [`${c.path}.${l.source}`, `${c.path}.${l.target}`], policy: effectiveQos(l), ...routeMembers(l) });
-                }
+                for (const [connectorIndex,l] of members(c.structure).filter(a.isConnect).entries())
+                    // A connection of whole family ends is one route or alias per joined pair (PRT-S04, PRT-S05).
+                    for (const pair of connectionPairs(c.structure, l).pairs) {
+                        const left = endpoint(c.structure, pair.source)!, right = endpoint(c.structure, pair.target)!;
+                        if (left.child !== right.child)
+                            this.aliases.set(`${c.path}.${left.child ? pair.target : pair.source}`, `${c.path}.${left.child ? pair.source : pair.target}`);
+                        else
+                            this.routes.push({ id: pairIdentity(`${c.path}.${l.name ?? `@connect${connectorIndex}`}`, pair), endpoints: [`${c.path}.${pair.source}`, `${c.path}.${pair.target}`], policy: effectiveQos(l), ...routeMembers(l) });
+                    }
             }
             // A package run adds the package connections between its top-level ports; a component run leaves them open.
             if (this.target.kind === 'package')
                 this.target.package.connections.forEach((l, i) => {
-                    if (packageEndpoint(this.target.package, l.source) && packageEndpoint(this.target.package, l.target))
-                        this.routes.push({ id: l.name ?? `@package${i}`, endpoints: [l.source, l.target], policy: effectiveQos(l), ...routeMembers(l) });
+                    for (const pair of packageConnectionPairs(this.target.package, l).pairs)
+                        if (packageEndpoint(this.target.package, pair.source) && packageEndpoint(this.target.package, pair.target))
+                            this.routes.push({ id: pairIdentity(l.name ?? `@package${i}`, pair), endpoints: [pair.source, pair.target], policy: effectiveQos(l), ...routeMembers(l) });
                 });
             for (const r of this.routes)
                 r.endpoints = r.endpoints.map(p => this.leaf(p)) as [
@@ -827,7 +1026,10 @@ class Interpreter {
                 this.fuel();
                 event.run();
                 this.pump();
-                if (this.caseFrame?.done) {
+                // A case whose script has an expect statement ends the instant in which its script completes or fails
+                // before the run stops, so its observations name the canonical assignment over every message of that
+                // instant (EXP-R05, EXP-T01, approver ruling X5). Other cases stop at once, as in 0.4.
+                if (this.caseFrame?.done && !(this.expects && this.events.peek()?.time === this.time)) {
                     this.ended = true;
                     break;
                 }
@@ -848,7 +1050,9 @@ class Interpreter {
             else
                 throw e;
         }
-        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments };
+        // The expectations met in the last instant name their canonical messages before the run returns (EXP-T01).
+        this.finishGroup();
+        return { profile: REFERENCE_PROFILE, target: { kind: this.target.kind, identity: this.target.identity }, options: copy(this.options), outcome: this.stop || this.trace.some(t => t.kind === 'failure'||t.kind==='caught') ? 'failure-observed' : 'no-failure-observed', status: this.stop ?? (this.ended ? 'stopped' : this.script ? this.pending ? 'horizon' : 'quiescent' : this.events.size || this.frames.size ? 'horizon' : 'quiescent'), timeNs: this.time, steps: this.steps, sources: this.models.map(m => ({ uri: AstUtils.getDocument(m).uri.toString(), text: AstUtils.getDocument(m).textDocument.getText() })), trace: this.trace, stores: Object.fromEntries([...this.components].map(([path, c]) => [path, Object.fromEntries([...c.store].map(([n, v]) => [n, plain(v.value)]))])), machines: this.machines, deployments: this.deployments, ...(this.happens.found.length ? { orderDependences: this.happens.found } : {}), ...(this.happens.omitted ? { orderDependencesOmitted: this.happens.omitted } : {}), ...(this.happens.limit ? { orderDependencesLimit: { ...this.happens.limit } } : {}) };
     }
     /** Applies the one deployment of a top-level occurrence, if it has one, to that occurrence's tree. */
     private place(root: a.ComponentUsage): void {
@@ -877,7 +1081,7 @@ class Interpreter {
             const id = `${platform}|${e.task.path}`, offset = this.taskEntries.get(id) ?? 0;
             counts.set(id, Math.max(counts.get(id) ?? 0, e.position + 1));
             const forComponent = this.keys.get(c) ?? this.keys.set(c, new Map()).get(c)!;
-            forComponent.set(e.entry, { priority: Number(e.task.priority ?? 0n), rank: e.task.rank, position: offset + e.position, task: e.task.path, core: `${platform}|${e.task.core}` });
+            forComponent.set(e.entry, { priority: Number(e.task.priority ?? 0n), rank: e.task.rank, position: offset + e.position, task: e.task.path, core: `${platform}|${e.task.core}`, preemptive: e.task.preemptive ?? true, isr: e.task.kind === 'isr' });
         }
         for (const [id, n] of counts)
             this.taskEntries.set(id, (this.taskEntries.get(id) ?? 0) + n);
@@ -920,6 +1124,14 @@ class Interpreter {
         f.iterator = this.activate(f, message);
         this.addFrame(f);
         this.unstarted++;
+        // SCH-R03: a release happens after the send of its message and after the completion of its predecessor.
+        this.happens.instant(this.time);
+        this.happens.join(f.id, message?.cause);
+        if (predecessor)
+            this.happens.joinFlow(f.id, predecessor.id);
+        f.readiness = f.releaseReadiness = this.happens.snapshot(f.id);
+        f.readyBy = message?.cause?.time === this.time ? message.cause.activation : undefined;
+        f.seq = ++this.releases;
         // The Task of an activation on a Swaml::Os Task, for Task lanes (WP8-M04); absent otherwise.
         // A served request keeps the trace cause call (0.4 writes its entry on receive, KWR-S01), as an emitted event keeps publish.
         this.log('release', label, { activation: f.id, source: this.source(entry), cause: servesRequest(entry, c.structure) ? 'call' : entry.kind, predecessorActivation: predecessor?.id, ...(persistent ? { release: 1 } : {}), ...(key ? { task: key.task } : {}) });
@@ -977,29 +1189,97 @@ class Interpreter {
         }
         list.splice(lo, 0, f);
     }
-    /** WP8-R02: the Core of an activation on a Task is free again when that activation waits or ends. */
+    /**
+     * WP8-R02: the Core of an activation on a Task is free again when that activation waits or ends. SCH-R02: the activation
+     * it preempted last, if any, then holds the Core again (a ready preemptor of that one takes it at the next scan).
+     */
     private leaveCore(f: Frame): void {
         const root = this.rootOf(f);
-        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root)))
+        if (f.key && this.running.get(f.key.core) === root && (!f.part && !f.groups?.length || this.idle(root))) {
             this.running.delete(f.key.core);
+            // SCH-R03: the segment that leaves the Core, for those that take it later at this instant.
+            this.happens.instant(this.time);
+            const clock = this.happens.snapshotAll(this.tree(root).map(x => x.id).concat(root.id));
+            this.happens.leave(`core ${f.key.core}`, { activation: root.id, readiness: root.segmentReadiness, start: root.coreStart ?? new Map(), clock, owner: root, before: other => this.scanFirst(root, other as Frame), keeps: other => !(other as Frame).key || !this.preempts((other as Frame).key!, root) });
+            const stack = this.preempted.get(f.key.core);
+            while (stack?.length) {
+                const back = stack.pop()!;
+                if (!back.done && !this.idle(back)) {
+                    this.running.set(f.key.core, back);
+                    // A preemptor that a step of the holder's segment made ready itself (its message or its write, not through
+                    // another flow) ran between two fixed statements of it: that flow of the holder goes on after it (SCH-R02,
+                    // SCH-R03). Made ready through a flow on another Core, it may have come at another point.
+                    const by = root.segmentReadyBy;
+                    if (by !== undefined && this.tree(back).some(x => x.id === by) && (root.segmentReadiness?.get(by) ?? 0) > (back.coreStart?.get(by) ?? 0))
+                        this.happens.joinClock(by, clock);
+                    break;
+                }
+            }
+        }
+    }
+    /**
+     * SCH-R02 (0.5, ADR 0031): b may run between two statements of the holder of its Core when b's Task has a higher priority
+     * and the holder's Task is preemptive, or b's Task is an ISR. preemptive belongs to the Task that is preempted (OSEK).
+     */
+    /**
+     * SCH-R03: whether the dispatch scan of WP8-R01 puts x before y in every admissible order: its key comes strictly first
+     * (priority, Task before unplaced, in-task position), or the keys are equal and x was released first by a rule, at an
+     * earlier instant or after fewer steps of this one (its release happens before y's). Two releases of one instant that
+     * nothing orders, such as two releases by time, are in the reference run's order only: they order nothing here.
+     */
+    private scanFirst(x: Frame, y: Frame): boolean {
+        const byKey = compareKeys(x.key, y.key);
+        if (byKey)
+            return byKey < 0;
+        if (x.released !== y.released)
+            return x.released < y.released;
+        return this.happens.readyBefore(x.releaseReadiness, y.releaseReadiness) && !this.happens.readyBefore(y.releaseReadiness, x.releaseReadiness);
+    }
+    private preempts(b: RunKey, holder: Frame): boolean {
+        const k = holder.key!;
+        return b.priority > k.priority && (k.preemptive || b.isr);
     }
     private pump(): void {
         this.consume();
+        if (this.queued.size === this.frames.size) return;
         // WP8-R01: dispatches and ready continuations follow the ordering keys; without Tasks, the release order.
         // WP8-R02: an activation on a Task holds its Core from dispatch or resumption to its next wait or end, so no other
-        // activation of that Core is dispatched or continued in between, whatever its key (no preemption).
+        // activation of that Core is dispatched or continued in between, unless it preempts the holder (SCH-R02, 0.5): its
+        // Task has a higher priority and the holder's Task is preemptive, or its Task is an ISR. A preemptor never takes a
+        // lock the holder holds: the lock test comes first, and the activations of one occurrence share one lock.
         for (const f of this.tasked ? this.ordered : this.frames) {
             // The parts of a parallel run in their owner's activation: its lock and its Core are theirs (PAR-R03).
+            if (f.done || f.suspended || this.queued.has(f)) continue;
             const root = this.rootOf(f);
-            if (f.done || f.suspended || (f as Frame & {
-                queued?: boolean;
-            }).queued || (!f.entry.concurrent || !f.started) && f.c.lock && f.c.lock !== root)
+            if ((!f.entry.concurrent || !f.started) && f.c.lock && f.c.lock !== root)
+                continue;
+            // SCH-R04 (0.5): on a Task, one flow of an activation runs at a time, until it waits or ends.
+            const flow = f.key && this.flowHolder.get(root);
+            if (flow && flow !== f && !flow.done && !flow.suspended)
                 continue;
             const holder = f.key && this.running.get(f.key.core);
-            if (holder && holder !== root)
-                continue;
-            if (f.key)
+            if (holder && holder !== root) {
+                if (!this.preempts(f.key!, holder))
+                    continue;
+                const stack = this.preempted.get(f.key!.core) ?? this.preempted.set(f.key!.core, []).get(f.key!.core)!;
+                stack.push(holder);
+                this.log('preempt', this.label(root), { activation: root.id, preempted: holder.id, task: f.key!.task, preemptedTask: holder.key!.task, core: f.key!.core.slice(f.key!.core.indexOf('|') + 1) });
+            }
+            if (f.key) {
+                // SCH-R03: an activation that takes the Core, free or from a holder it preempts, starts a segment: it comes
+                // after the segments there that hold before it (OrderTracker.take), and its readiness and start are its own.
+                if (holder !== root) {
+                    this.happens.instant(this.time);
+                    const flows = this.tree(root).map(x => x.id);
+                    this.happens.take(`core ${f.key.core}`, f.id, root);
+                    root.segmentReadiness = f.readiness;
+                    root.segmentReadyBy = f.readyBy;
+                    root.coreStart = this.happens.snapshotAll(flows);
+                }
                 this.running.set(f.key.core, root);
+                if (f.part || root.groups?.length)
+                    this.flowHolder.set(root, f);
+            }
             if (f.entry.concurrent && !f.started && this.concurrent(f.c) >= this.options.maxConcurrent)
                 throw new ContractViolation('ConcurrentOverflow');
             if (!f.started) {
@@ -1008,14 +1288,24 @@ class Interpreter {
                 f.snapshot = new Map([...f.c.store].map(([n, v]) => [n, copy(v)]));
                 this.log('dispatch', this.label(f), { activation: f.id, source: f.script ? undefined : this.source(f.entry), concurrent: f.entry.concurrent });
             }
-            if (!f.entry.concurrent)
+            if (!f.entry.concurrent) {
+                // SCH-R03: the segments that held the lock at this instant happen before this one when this one became
+                // ready after a step of one, or when the scan puts one first by a rule and it was ready no later.
+                if (f.c.lock !== root) {
+                    const flows = this.tree(root).map(x => x.id);
+                    this.happens.instant(this.time);
+                    this.happens.take(`lock ${f.c.path}`, f.id, root);
+                    root.lockStart = this.happens.snapshotAll(flows);
+                    root.lockReadiness = f.readiness;
+                }
                 f.c.lock = root;
-            (f as Frame & {
-                queued: boolean;
-            }).queued = true;
-            this.at(this.time, 4, () => { (f as Frame & {
-                queued: boolean;
-            }).queued = false; this.drive(f); }, undefined, f.key);
+            }
+            this.queued.add(f);
+            // A flow whose Core a preemptor took before its turn came waits for the Core again (SCH-R02).
+            this.at(this.time, 4, () => {
+                if (!this.queued.delete(f)) return; // A cancelled part has left the live set.
+                if (!f.key || this.running.get(f.key.core) === this.rootOf(f)) this.drive(f);
+            }, undefined, f.key);
         }
     }
     /** Dispatched, not completed concurrent activations of c. */
@@ -1024,6 +1314,8 @@ class Interpreter {
             n++; return n; }
     private unlock(f: Frame): void { this.flushWrites(f); const root = this.rootOf(f); if (f.c.lock === root && (!f.part && !f.groups?.length || this.idle(root))) {
         f.c.lock = undefined;
+        this.happens.instant(this.time);
+        this.happens.leave(`lock ${f.c.path}`, { activation: root.id, readiness: root.lockReadiness, start: root.lockStart ?? new Map(), clock: this.happens.snapshotAll(this.tree(root).map(x => x.id)), owner: root, before: other => this.scanFirst(root, other as Frame), keeps: () => true });
         this.log('unlock', f.c.path, { activation: root.id });
     } }
     /** The frame of the activation that a part of a parallel belongs to: the outermost owner (PAR-R03). */
@@ -1039,11 +1331,29 @@ class Interpreter {
     }
     /** An activation is idle (its segment ends, PAR-R03) when no flow of it is running: each waits or has ended. */
     private idle(root: Frame): boolean { return this.tree(root).every(x => x.done || x.suspended); }
-    private resume(f: Frame, reply?: Reply): void { if (f.done)
-        return; f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
+    private resume(f: Frame, reply?: Reply, by?: string): void { if (f.done)
+        return; this.happens.instant(this.time); this.happens.join(f.id, reply?.input?.cause); f.readiness = this.happens.snapshot(f.id);
+        // SCH-R03: the flow whose step made it ready itself, by its message or its write.
+        const cause = reply?.input?.cause;
+        f.readyBy = by ?? (cause?.time === this.time ? cause.activation : reply?.wake ? f.wakeBy : undefined);
+        f.wakeBy = undefined; f.token++; f.waiting = undefined; f.suspended = false; f.reply = reply; this.log('ready', this.label(f), { activation: f.id }); }
+    /** One step of a flow (SCH-R03: a step of its clock, after the steps of its Core at this instant). */
     private drive(f: Frame): void {
         if (f.done)
             return;
+        const outer = this.current;
+        this.happens.instant(this.time);
+        this.happens.step(f.id);
+        this.current = { flow: f.id, frame: f };
+        this.lastDriven = f;
+        try {
+            this.driveStep(f);
+        }
+        finally {
+            this.current = outer;
+        }
+    }
+    private driveStep(f: Frame): void {
         if (this.stepping.time !== this.time)
             this.stepping = { time: this.time, frames: new Set() };
         this.stepping.frames.add(this.rootOf(f));
@@ -1069,6 +1379,7 @@ class Interpreter {
                 return;
             // A read after a suspension sees the newer value (WP6-R03).
             f.sampled = undefined;
+            if (y.kind === 'receive' && y.flow) this.hasStateWaits = true;
             f.waiting = y;
             f.suspended = true;
             this.unlock(f);
@@ -1082,7 +1393,7 @@ class Interpreter {
             if (y.kind === 'join')
                 return;
             // A computed wait or receive timeout records its evaluated value; literal ones add nothing (WP4-T01).
-            this.log(y.kind === 'request' ? 'requestWait' : y.kind === 'receive' ? 'receiveWait' : 'wait', this.label(f), { activation: f.id, source: this.source(f.at), ...(y.kind !== 'request' && y.durationNs !== undefined ? { durationNs: y.durationNs } : {}) });
+            this.log(y.kind === 'request' ? 'requestWait' : y.kind === 'receive' ? 'receiveWait' : y.kind === 'expect' ? 'expectWait' : 'wait', this.label(f), { activation: f.id, source: this.source(f.at), ...(y.kind !== 'request' && y.durationNs !== undefined ? { durationNs: y.durationNs } : {}) });
             if (y.kind === 'wait')
                 this.at(this.time + y.duration, 2, () => { if (f.token === token)
                     this.resume(f); }, () => f.token === token && !f.done, f.key);
@@ -1092,7 +1403,12 @@ class Interpreter {
                 this.releaseSuccessors(f);
             }
             if (y.kind === 'receive' && y.timeout !== undefined)
-                this.at(this.time + y.timeout, 1, () => { if (f.token === token && f.suspended)
+                this.at(this.time + y.timeout!, 1, () => { if (f.token === token && f.suspended)
+                    this.resume(f, {}); }, () => f.token === token && !f.done, f.key);
+            // An expectation settles at the end of the instant start + D (EXP-R03, approver ruling): its event runs after
+            // every other event of that instant, so no order of equal-time work decides the verdict.
+            if (y.kind === 'expect')
+                this.at(this.time + y.timeout, END_OF_INSTANT, () => { if (f.token === token && f.suspended)
                     this.resume(f, {}); }, () => f.token === token && !f.done, f.key);
             if (y.kind === 'request')
                 this.request(f, y);
@@ -1113,12 +1429,14 @@ class Interpreter {
         if (f.part)
             return this.endPart(f, failure, message);
         f.done = true;
+        this.queued.delete(f);
         if (this.frames.delete(f) && !f.started)
             this.unstarted--;
         if (this.tasked) {
             const i = this.ordered.indexOf(f);
             if (i >= 0)
                 this.ordered.splice(i, 1);
+            this.flowHolder.delete(f);
             this.leaveCore(f);
         }
         if (failure)
@@ -1168,8 +1486,10 @@ class Interpreter {
         if (f.periodic)
             return yield* this.periodicMachine(f);
         const env: Environment = new Map();
-        if (message)
+        if (message) {
             this.bindInputs(env, f.entry.bindings, message);
+            this.bindIndex(env, f.entry.endpoint, this.concreteOf(message));
+        }
         // WP7-R01: a release guard is evaluated at the first execution step, before the dispatch arguments, in their
         // scope: under the serial lock, or for a concurrent entry on its dispatch snapshot, with sample cells and now()
         // read live. A false guard evaluates no argument (WP7-R02), so a guard may protect its own arguments. A runtime
@@ -1202,6 +1522,7 @@ class Interpreter {
         // Statements of a called operation are not statements of the calling event line (SIF-T02).
         const lineWork = f.lineWork;
         f.lineWork = undefined;
+        (f.stack ??= []).push(op);
         try {
             if (identity(sig).startsWith('Swaml::Math::') && ['floor', 'round', 'trunc', 'length'].includes(sig.name))
                 return this.intrinsic(sig.name, args);
@@ -1217,6 +1538,7 @@ class Interpreter {
         }
         finally {
             f.lineWork = lineWork;
+            f.stack.pop();
         }
         // A failure keeps f.at on the failing statement; a successful callee hands execution back to the caller's statement.
         f.at = at;
@@ -1258,6 +1580,9 @@ class Interpreter {
         if (a.isReferenceExpression(e)) {
             const head = e.path.split('.')[0];
             let value = env.get(head)?.value, steps = valueSteps(e);
+            // SCH-R03: a read of an attribute of the occurrence (a concurrent activation reads its snapshot).
+            if (value && !local.has(head) && !f.script)
+                this.accessed(f, `${f.c.path}.${head}`, 'attribute', 'read', e);
             if (!value) {
                 const en = resolve(e, head, this.models);
                 if (a.isEnumType(en))
@@ -1266,12 +1591,23 @@ class Interpreter {
                 const sampled = !f.script ? sampledReadForm(e, f.c.structure) : undefined;
                 if (sampled) {
                     // The first read of a cell in a segment copies the live cell; later reads in the segment see that copy.
-                    const key = `${f.c.path}.${sampled.port.name}|${sampled.member.name}`, cell = this.cells.get(key);
+                    // An element of a port family has a cell of its own; its index is read when the read runs (PRT-S06, PRT-R01).
+                    let element = sampled.port.name;
+                    if (sampled.element) {
+                        const index = Number((yield* this.evaluate(sampled.element, f, local)).data);
+                        if (!Number.isSafeInteger(index) || index < 0 || index >= (portSize(sampled.port) ?? 0))
+                            throw new RuntimeFault('Bounds');
+                        element = `${sampled.port.name}[${index}]`;
+                    }
+                    const key = `${f.c.path}.${element}.${sampled.member.name}`, cell = this.cells.get(key);
                     if (!cell)
                         throw new RuntimeFault('Type', `${e.path} has no sample cell`);
                     f.sampled ??= new Map();
-                    if (!f.sampled.has(key))
+                    if (!f.sampled.has(key)) {
                         f.sampled.set(key, copy([cell.value])[0]);
+                        // SCH-R03: the first read of a cell in a segment reads the live cell.
+                        this.accessed(f, key, 'portAttribute', 'read', e);
+                    }
                     value = copy([f.sampled.get(key)!])[0];
                     steps = sampled.steps;
                 }
@@ -1284,6 +1620,8 @@ class Interpreter {
                     if (!target)
                         throw new RuntimeFault('Type', `${read.path} does not run in this package`);
                     yield* this.borrow(f, target);
+                    // SCH-R03: a case script's read of a live attribute pairs with the writes of that instant.
+                    this.accessed(f, `${read.path}.${read.attribute.name}`, 'attribute', 'read', e);
                     value = target.store.get(read.attribute.name)!.value;
                     steps = read.steps;
                 }
@@ -1351,6 +1689,7 @@ class Interpreter {
                 const target = this.components.get(scripted.path);
                 if (!target)
                     throw new RuntimeFault('Type', `${scripted.path} does not run in this package`);
+                this.scriptAction(f);
                 yield* this.borrow(f, target);
                 const saved = { c: f.c, op: f.op, script: f.script, at: f.at, out: f.out };
                 target.lock = f;
@@ -1380,7 +1719,9 @@ class Interpreter {
             }
             if (!remote && op && isExecutable(op))
                 return yield* this.call(op, args, f, local, outs);
-            const reply = yield { kind: 'request', endpoint: e.target, args, site:e };
+            const endpointName = this.concrete(f, e.target, local);
+            this.scriptAction(f);
+            const reply = yield { kind: 'request', endpoint: endpointName, args, site:e };
             if (reply?.failure)
                 throw new RuntimeFault(reply.failure);
             outs.forEach((n, i) => { if (n && reply?.out?.[i])
@@ -1468,27 +1809,40 @@ class Interpreter {
         }
         else if (a.isWhile(s) || a.isUntil(s)) {
             const limit = s.limit ? widen(yield* this.evaluate(s.limit, f, local), 'uint').data as number : Infinity;
-            for (let i = 0; i < limit; i++) {
-                this.fuel();
-                // The body moves f.at; a condition belongs to the loop statement again.
-                f.at = s;
-                if (a.isWhile(s) && !(yield* this.evaluate(s.condition, f, local)).data)
-                    break;
-                yield* this.block(s.body, f, local);
-                f.at = s;
-                if (a.isUntil(s) && (yield* this.evaluate(s.condition, f, local)).data)
-                    break;
+            // The loops a flow runs, innermost last, also those of operations it calls (heldPart).
+            (f.loops ??= []).push(s);
+            try {
+                for (let i = 0; i < limit; i++) {
+                    this.fuel();
+                    // The body moves f.at; a condition belongs to the loop statement again.
+                    f.at = s;
+                    if (a.isWhile(s) && !(yield* this.evaluate(s.condition, f, local)).data)
+                        break;
+                    yield* this.block(s.body, f, local);
+                    f.at = s;
+                    if (a.isUntil(s) && (yield* this.evaluate(s.condition, f, local)).data)
+                        break;
+                }
+            }
+            finally {
+                f.loops.pop();
             }
         }
         else if (a.isFor(s)) {
             const loop = new Map(local);
             f.at = s.initializer;
             bind(loop, s.initializer.name, typeKey(s.initializer.type), yield* this.evaluate(s.initializer.value, f, loop));
-            while ((f.at = s, yield* this.evaluate(s.condition, f, loop)).data) {
-                this.fuel();
-                yield* this.block(s.body, f, loop);
-                f.at = s.update;
-                this.assign(f, loop, s.update.target, yield* this.evaluate(s.update.value, f, loop));
+            (f.loops ??= []).push(s);
+            try {
+                while ((f.at = s, yield* this.evaluate(s.condition, f, loop)).data) {
+                    this.fuel();
+                    yield* this.block(s.body, f, loop);
+                    f.at = s.update;
+                    this.assign(f, loop, s.update.target, yield* this.evaluate(s.update.value, f, loop));
+                }
+            }
+            finally {
+                f.loops.pop();
             }
         }
         else if (a.isForEach(s)) {
@@ -1502,21 +1856,36 @@ class Interpreter {
         else if (a.isWait(s) && s.delay) {
             // A computed wait is evaluated when the statement starts waiting (WP4-S03, WP4-R02).
             const duration = durationValue(yield* this.evaluate(s.delay, f, local));
+            this.scriptAction(f);
             yield { kind: 'wait', duration, durationNs: duration };
         }
-        else if (a.isWait(s))
+        else if (a.isWait(s)) {
+            this.scriptAction(f);
             yield { kind: 'wait', duration: nanos(s.duration!) };
+        }
         else if (a.isReceive(s)) {
             // A computed timeout is evaluated when the statement starts waiting, before any input is taken (WP4-S03, WP4-R02).
             const computed = s.timeoutValue ? durationValue(yield* this.evaluate(s.timeoutValue, f, local)) : undefined;
+            this.scriptAction(f);
             const reply = yield computed !== undefined ? { kind: 'receive', branches: s.branches, timeout: computed, durationNs: computed } : { kind: 'receive', branches: s.branches, timeout: s.timeout ? nanos(s.timeout) : undefined };
             if (reply?.input && reply.branch && a.isReceiveBranch(reply.branch)) {
                 const scope = new Map(local);
                 this.bindInputs(scope, reply.branch.bindings, reply.input);
-                if (servesRequest(reply.branch))
-                    yield* this.answer(reply.branch, reply.input, f, scope);
-                else
-                    yield* this.block(reply.branch.body, f, scope);
+                this.bindIndex(scope, reply.branch.endpoint, reply.input.member);
+                // Inside a receive handler of the script, an expectation's window starts no earlier than the handler (EXP-R02).
+                const handler = !!f.script && this.expects;
+                if (handler)
+                    this.handlerTimes.push(this.time);
+                try {
+                    if (servesRequest(reply.branch))
+                        yield* this.answer(reply.branch, reply.input, f, scope);
+                    else
+                        yield* this.block(reply.branch.body, f, scope);
+                }
+                finally {
+                    if (handler)
+                        this.handlerTimes.pop();
+                }
             }
             else if (s.timeoutBody)
                 yield* this.block(s.timeoutBody, f, local);
@@ -1525,7 +1894,8 @@ class Interpreter {
             const args: Value[] = [];
             for (const e of s.args)
                 args.push(yield* this.evaluate(e, f, local));
-            this.emit(f, s.endpoint, args, s);
+            this.scriptAction(f);
+            this.emit(f, this.concrete(f, s.endpoint, local), args, s);
         }
         else if (a.isAssert(s)) {
             const passed = !!(yield* this.evaluate(s.condition, f, local)).data;
@@ -1536,10 +1906,10 @@ class Interpreter {
         }
         else if (a.isFail(s))
             throw new RuntimeFault('Failure', s.reason);
-        // A test is not a step (SIF-R12): an if written in a state's braces outside on entry and on exit takes no
-        // scheduling step of its own; the statements it runs do. This keeps 2.2's interleaving, in which a guard was none.
-        if (a.isIf(s) && this.inLookText(s))
-            return voidValue();
+        else if (a.isExpect(s))
+            yield* this.expect(s, f, local);
+        // SCH-R01 (0.5, ADR 0031): every statement that runs to its end is one step, wherever it is written; the 0.4
+        // exception for an if in a state's braces (SIF-R12) is gone.
         yield { kind: 'step' };
         return voidValue();
     }
@@ -1556,12 +1926,34 @@ class Interpreter {
         }
         return o;
     }
+    /**
+     * SCH-R03: the place of a send's input. A member that a state's event line or a receive statement takes is part of the
+     * input of the operation (or case script) that takes it, which takes the first-delivered message among its members:
+     * two sends to two of them are open as two sends to one member are. Any other member's input is its own place.
+     */
+    private takers = new Map<Structure, Map<string, string | undefined>>();
+    private scriptReceives?: Set<string>;
+    private inputPlace(target: string, member: string): string {
+        const destination = this.ports.get(target);
+        if (!destination)
+            return `${target}.${member}`;
+        const { c, local } = destination, endpointName = `${local}.${member}`;
+        const received = (n: AstNode | undefined): Set<string> => new Set(n ? nodes(n).flatMap(x => a.isReceiveBranch(x) ? [x.endpoint] : []) : []);
+        this.scriptReceives ??= received(this.script);
+        if (this.script && anyMatches(this.scriptReceives, `${c.path}.${endpointName}`))
+            return `${identity(this.script)} input`;
+        const known = this.takers.get(c.structure) ?? this.takers.set(c.structure, new Map()).get(c.structure)!;
+        if (!known.has(endpointName))
+            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => anyMatches(this.owned(op), endpointName) || anyMatches(received(body(op)), endpointName))?.name);
+        const taker = known.get(endpointName);
+        return taker === undefined ? `${target}.${member}` : `${c.path}.${taker} input`;
+    }
     /** The operation with states of c that owns endpointName, if any. */
     private flowOwners = new Map<Structure, Map<string, Executable | undefined>>();
     private flowOwner(c: Component, endpointName: string): Executable | undefined {
         const known = this.flowOwners.get(c.structure) ?? this.flowOwners.set(c.structure, new Map()).get(c.structure)!;
         if (!known.has(endpointName))
-            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => flowStates(op).length > 0 && this.owned(op).has(endpointName)));
+            known.set(endpointName, members(c.structure).filter(isExecutable).find(op => flowStates(op).length > 0 && anyMatches(this.owned(op), endpointName)));
         return known.get(endpointName);
     }
     /**
@@ -1584,8 +1976,8 @@ class Interpreter {
                     this.log('discardAge', m.route.id, { source: m.origin, message: m.id });
                     continue;
                 }
-                const endpointName = `${destination.p.name}.${m.member}`;
-                if (owned.has(endpointName))
+                const endpointName = `${destination.local}.${m.member}`;
+                if (anyMatches(owned, endpointName))
                     heads.push({ queue, m, endpointName });
                 break;
             }
@@ -1627,7 +2019,7 @@ class Interpreter {
     private nextNamed(f: Frame, named: Set<string>): Message | undefined {
         for (let h = this.flowHeads(f)[0]; h; h = this.flowHeads(f)[0]) {
             const m = this.take(h.queue, h.m, h.endpointName, f.c);
-            if (named.has(h.endpointName))
+            if (anyMatches(named, h.endpointName))
                 return m;
             this.log('discardInput', h.endpointName, { source: m.origin, reason: 'inactiveOwner' });
         }
@@ -1652,16 +2044,6 @@ class Interpreter {
     /** The moment a timer of a level runs out: its arrival plus its duration (SIF-R01 step 2). */
     private due(l: FlowLevel, t: a.EventLine): number { return l.entered + (t.delay ? nanos(t.delay) : l.delays.get(t)!); }
     private timersDue(levels: readonly FlowLevel[]): boolean { return levels.some(l => this.timerLines(l).some(t => !l.presented.has(t) && this.time >= this.due(l, t))); }
-    /** Whether a node is written in a state's braces outside on entry and on exit (SIF-R12). */
-    private inLookText(n: AstNode): boolean {
-        for (let c = n.$container; c; c = c.$container) {
-            if (a.isStateAction(c) || isExecutable(c))
-                return false;
-            if (a.isStateStep(c))
-                return true;
-        }
-        return false;
-    }
     /**
      * SIF-R01: reaching the states of path in order. Each gets its state observation, its timer start, its on entry once and
      * its computed timers (steps 1 to 4); parents on the way get only these, outermost first (direct entry). A parent reached
@@ -1745,11 +2127,12 @@ class Interpreter {
                             this.readsOf(item, f.c.structure).names.forEach(x => passed.add(x));
                         continue;
                     }
-                    if (item.endpoint !== undefined ? input?.member !== item.endpoint : !timers.has(item))
+                    if (item.endpoint !== undefined ? !input || !endpointMatches(item.endpoint, input.member) : !timers.has(item))
                         continue;
                     const lineScope = new Map(scope);
                     if (input && item.endpoint !== undefined) {
                         this.bindInputs(lineScope, item.bindings, input);
+                        this.bindIndex(lineScope, item.endpoint, input.member);
                         lineRan = true;
                     }
                     f.at = item;
@@ -2007,7 +2390,7 @@ class Interpreter {
         if (level)
             level.group = group;
         s.blocks.forEach((b, index) => {
-            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}) };
+            const p: Frame = { id: `${f.id}.${f.forked = (f.forked ?? 0) + 1}`, c: f.c, op: f.op, entry: f.entry, released: f.released, iterator: undefined!, snapshot: f.snapshot, done: false, suspended: false, started: true, token: 0, at: b, part: { group, index }, ...(f.key ? { key: f.key } : {}), ...(f.stack ? { stack: [...f.stack] } : {}) };
             // A part starts with a copy of every local around the parallel (PAR-R01); writes of a parallel forked by a look
             // count as writes of that look (SIF-R08).
             p.iterator = this.partFlow(b, p, new Map([...local].map(([n, c]) => [n, { ...c, value: copy(c.value) }])));
@@ -2018,6 +2401,12 @@ class Interpreter {
         });
         this.log('fork', this.label(f), { activation: f.id, source: this.source(s), parts: group.parts.map(p => p.id) });
         for (const p of group.parts) {
+            // SCH-R03: a fork happens before its parts.
+            this.happens.instant(this.time);
+            this.happens.joinFlow(p.id, f.id);
+            p.readiness = this.happens.snapshot(p.id);
+            p.readyBy = f.id;
+            p.seq = f.seq;
             this.addFrame(p);
             // Only an operation with states has a machines entry (PAR-T04).
             if (flowStates(p.op).length)
@@ -2072,6 +2461,7 @@ class Interpreter {
         p.done = true;
         p.suspended = false;
         p.token++;
+        this.queued.delete(p);
         this.frames.delete(p);
         if (this.tasked) {
             const i = this.ordered.indexOf(p);
@@ -2138,6 +2528,10 @@ class Interpreter {
      */
     private deliver(group: Group): void {
         const o = group.owner;
+        // SCH-R03: the owner goes on after its parts' steps.
+        this.happens.instant(this.time);
+        for (const p of group.parts)
+            this.happens.joinFlow(o.id, p.id);
         if (o.done || group.level && !group.escape && !(o.suspended && o.waiting?.kind === 'receive' && o.waiting.flow))
             return;
         if (o.request?.state === 'pending') {
@@ -2299,7 +2693,7 @@ class Interpreter {
         for (let again = true; again;) {
             again = false;
             for (const h of this.flowHeads(root)) {
-                const receivers = waiting.filter(x => this.namedAt(x.flow!.levels).has(h.endpointName));
+                const receivers = waiting.filter(x => anyMatches(this.namedAt(x.flow!.levels), h.endpointName));
                 if (receivers.length) {
                     const input = this.take(h.queue, h.m, h.endpointName, root.c);
                     this.shared.push({ root, input, waiting: new Set(receivers), receivers: new Set(receivers), ran: false, worked: false, key: this.label(root), leaf: receivers[0].flow!.levels.at(-1)!.state });
@@ -2382,7 +2776,7 @@ class Interpreter {
         return r;
     }
     /**
-     * The read set of a waiting machine's current state (SIF-R07): the attributes and sample cells (occurrence path, port|member)
+     * The read set of a waiting machine's current state (SIF-R07): the attributes and sample cells (occurrence path, port.member)
      * read by the statements standing in its levels; event lines' blocks and on entry/on exit are not in it.
      */
     private readSet(g: Frame): { attributes: Set<string>; cells: Set<string> } {
@@ -2413,6 +2807,12 @@ class Interpreter {
     }
     /** Wakes g now when its state waits (a look with no message), or remembers the wake while it is busy (SIF-R07). */
     private wakeOrPend(g: Frame, why: WakeCause): void {
+        // SCH-R03: a look that a write or a sample-cell update wakes happens after it (the writer's unlock, the delivery).
+        if (this.current) {
+            this.happens.instant(this.time);
+            this.happens.joinFlow(g.id, this.current.flow);
+            g.wakeBy = this.current.frame?.id;
+        }
         const w = g.waiting;
         if (g.suspended && w?.kind === 'receive' && w.flow && !w.periodic) {
             this.log('wake', this.label(g), { activation: g.id, state: g.flow!.levels.at(-1)?.state.name, ...why });
@@ -2443,12 +2843,12 @@ class Interpreter {
      * state that also names the member in a line is not woken: the delivery itself makes its one look, with the message.
      */
     private cellUpdated(m: Message): void {
-        const destination = this.ports.get(m.target), cell = `${m.target}|${m.member}`;
+        const destination = this.ports.get(m.target), cell = `${m.target}.${m.member}`;
         if (!destination)
             return;
-        const endpointName = `${destination.p.name}.${m.member}`;
+        const endpointName = `${destination.local}.${m.member}`;
         for (const g of this.wakeable(destination.c))
-            if (this.readSet(g).cells.has(cell) && !this.namedAt(g.flow!.levels).has(endpointName))
+            if (this.readSet(g).cells.has(cell) && !anyMatches(this.namedAt(g.flow!.levels), endpointName))
                 this.wakeOrPend(g, { cause: 'sample', cell: `${m.target}.${m.member}` });
     }
     /** A script's on call branch answers a request at an actor port; return inside it is the reply. */
@@ -2470,6 +2870,34 @@ class Interpreter {
             this.respond(input.correlation, { value: widen(value, result), out: branch.bindings.map(n => copy(scope.get(n)!.value)) });
         return voidValue();
     }
+    /** Binds the index name of an input at a port family to the element a message came through (PRT-S07, PRT-R02). */
+    private bindIndex(env: Environment, pattern: string | undefined, concrete: string): void {
+        const name = indexBinding(pattern), index = concreteIndex(concrete);
+        if (name !== undefined && index !== undefined)
+            bind(env, name, 'uint', scalar('uint', index));
+    }
+    /** The endpoint a delivered message reached, port.member or port[i].member of its target occurrence. */
+    private concreteOf(m: Message): string {
+        const d = this.ports.get(m.target);
+        return d ? `${d.local}.${m.member}` : m.member;
+    }
+    /**
+     * The concrete endpoint of an emission or request (PRT-S06, PRT-R01): a name index of a port family is replaced by its
+     * value, read from the statement's scope when the statement runs. An index outside the count fails with Bounds.
+     */
+    private concrete(f: Frame, path: string, scope: Environment): string {
+        const parts = path.split('.'), at = parts.length - 2, seg = at >= 0 ? segment(parts[at]) : undefined;
+        if (!seg || seg.index === undefined || isLiteralIndex(seg.index))
+            return path;
+        const value = scope.get(indexName(seg.index))?.value;
+        if (!value)
+            throw new RuntimeFault('Type', `${seg.index} is not a value here`);
+        const { c, local } = this.portOf(f, path), port = members(c.structure).filter(a.isPortUsage).find(x => x.name === segment(local.split('.')[0]).name), index = Number(value.data);
+        if (!port || !Number.isSafeInteger(index) || index < 0 || index >= (portSize(port) ?? 0))
+            throw new RuntimeFault('Bounds');
+        parts[at] = `${seg.name}[${index}]`;
+        return parts.join('.');
+    }
     private bindInputs(env: Environment, bindings: string[], message: Message): void { bindings.forEach((n, i) => { if (message.args[i])
         bind(env, n, message.args[i].type, message.args[i]); }); }
     private emit(f: Frame, endpointName: string, args: Value[], site: a.Send): void {
@@ -2480,7 +2908,7 @@ class Interpreter {
         const [port, member] = local.split('.'), source = this.leaf(`${c.path}.${port}`);
         const origin = this.source(site);
         this.log(kind === 'event' ? 'publish' : 'send', `${source}.${member}`, { activation: f.id, source: origin, emitter:{declaration:identity(owner(site,executableOwner)!),uri:AstUtils.getDocument(site).uri.toString(),range:site.$cstNode!.range}, args: args.map(plain) });
-        for (const route of this.routes.filter(r => r.endpoints.includes(source))){const target=route.endpoints.find(p=>p!==source)!,destination=this.ports.get(target),memberTarget=destination&&portMembers(destination.p).find(m=>m.name===member&&m.kind===kind&&direction(destination.p,m)==='requires');if(!memberTarget)continue;this.offer({id:this.id('m'),route,source,target,member,args:copy(args),emitted:this.time,kind,origin});}
+        for (const route of this.routes.filter(r => r.endpoints.includes(source))){const target=route.endpoints.find(p=>p!==source)!,destination=this.ports.get(target),memberTarget=destination&&portMembers(destination.p).find(m=>m.name===member&&m.kind===kind&&direction(destination.p,m)==='requires');if(!memberTarget)continue;this.offer({id:this.id('m'),route,source,target,member,args:copy(args),emitted:this.time,kind,origin,...this.sendersOf(f)});}
     }
     private request(f: Frame, y: Extract<Yield, {
         kind: 'request';
@@ -2499,7 +2927,7 @@ class Interpreter {
             this.resume(f, { failure: 'timeout' });
         } }, () => correlation.state === 'pending', f.key);
         try {
-            this.offer({ id: this.id('m'), route, source, target: route.endpoints.find(p => p !== source)!, member, args: copy(y.args), emitted: this.time, correlation, kind: 'request', origin: correlation.origin });
+            this.offer({ id: this.id('m'), route, source, target: route.endpoints.find(p => p !== source)!, member, args: copy(y.args), emitted: this.time, correlation, kind: 'request', origin: correlation.origin, ...this.sendersOf(f) });
         }
         catch (e) {
             if (!(e instanceof RuntimeFault))
@@ -2507,6 +2935,273 @@ class Interpreter {
             correlation.state = 'failed';
             this.resume(f, { failure: e.code });
         }
+    }
+    /** 0.5: the operations running in f when it sends, kept on the message only for a script with expectations (EXP-R01). */
+    private sendersOf(f: Frame): { senders?: Executable[] } {
+        return this.expects ? { senders: [...new Set([f.op, ...f.stack ?? []].filter(x => !!x))] } : {};
+    }
+    /** 0.5: keeps an offer for the expectations and meets the one a script waits at, if it now can be (EXP-R01 to EXP-R03). */
+    private sentOffer(m: Message): void {
+        const sent: Sent = { time: this.time, id: m.id, ...(m.origin ? { origin: m.origin } : {}), ...(m.cause ? { cause: m.cause } : {}), source: m.source, target: m.target, member: m.member, kind: m.kind, args: copy(m.args), senders: m.senders ?? [] };
+        this.sent.push(sent);
+        if (this.group?.time === sent.time)
+            for (const member of this.group.members)
+                if (member.matches(sent))
+                    member.candidates.push(sent);
+        for (const f of this.frames)
+            if (f.suspended && f.waiting?.kind === 'expect') {
+                const met = f.waiting.meet(sent);
+                if (met)
+                    this.resume(f, { sent: met });
+            }
+    }
+    /**
+     * 0.5: an expect statement of a case script (EXP-R01 to EXP-R04). The expected values and the deadline are evaluated
+     * when it starts. It is met by a message of the earliest instant of its window in which it and the expectations met
+     * before it in that instant can each have a different matching message (approver ruling X4), at once or when an offer
+     * up to the end of the instant start + D makes that possible. Otherwise the case fails with reason Expectation.
+     */
+    private *expect(s: a.Expect, f: Frame, local: Environment): Iterator {
+        if (!this.resolvedExpects.has(s))
+            this.resolvedExpects.set(s, expectation(s).expectation);
+        const resolved = this.resolvedExpects.get(s);
+        if (!resolved)
+            throw new RuntimeFault('Type', `${s.$cstNode?.text ?? 'expect'} names no message of the subject`);
+        // A call in the statement's own values or deadline is part of the expectation, not an action before it (EXP-R02).
+        const mark = this.actionTime, values: Value[] = [];
+        for (let i = 0; i < s.args.length; i++)
+            values.push(widen(yield* this.evaluate(s.args[i], f, local), resolved.valueTypes[i]));
+        const deadline = s.deadlineValue ? durationValue(yield* this.evaluate(s.deadlineValue, f, local)) : s.deadline ? nanos(s.deadline) : undefined;
+        this.actionTime = mark;
+        f.at = s;
+        const from = this.expectFloor(), start = this.time, end = start + (deadline ?? 0);
+        const matches = (x: Sent) => x.time >= from && this.expectMatches(resolved, values, x);
+        let met = this.meetFrom(matches, from);
+        // A plain expect settles at the end of its instant, with a deadline of zero; within D at the end of the instant
+        // start + D, inclusive (EXP-R03, approver ruling). With the window compared by instant (EXP-R02) and the messages
+        // of an instant assigned, not taken in turn (X4), the verdict never depends on the order of equal-time work.
+        if (!met) {
+            // While it waits, its matching messages of the instant of the group are kept as they are offered (review round 4).
+            const waiting = { time: this.time, candidates: this.group?.time === this.time ? this.sentAt(this.time).filter(matches) : [] };
+            const reply = yield { kind: 'expect', timeout: deadline ?? 0, meet: (x: Sent) => x.time <= end ? this.meetOffer(matches, x, waiting) : undefined, ...(s.deadlineValue ? { durationNs: deadline } : {}) };
+            met = reply?.sent;
+        }
+        f.at = s;
+        if (met) {
+            // SCH-R03: the script goes on after the messages assigned in this instant were offered.
+            this.happens.instant(this.time);
+            for (const x of this.group!.assigned)
+                this.happens.join(f.id, x.cause);
+            this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'met', message: met.id, offeredNs: met.time, sourcePort: met.source, targetPort: met.target, member: met.member });
+            this.group!.members.at(-1)!.observation = this.trace.at(-1);
+            return voidValue();
+        }
+        const near = this.nearest(resolved, values, from);
+        this.log('expect', this.label(f), { activation: f.id, source: this.source(s), result: 'missed', ...(near ? { nearest: near.id } : {}) });
+        const none = deadline === undefined ? 'no such message was sent by the end of its instant (within waits longer)' : 'no such message was sent in time';
+        throw new RuntimeFault('Expectation', `Expectation not met: ${s.$cstNode!.text.replace(/\s*;\s*$/, '')}: ${near ? this.nearMiss(resolved, values, near, from) : none}`);
+    }
+    /** 0.5: the first instant whose messages may meet an expectation (EXP-R02). */
+    private expectFloor(): number { return Math.max(this.matchTime, this.actionTime, this.handlerTimes.at(-1) ?? 0); }
+    /** The index of the first kept offer of the instant from or later: offers are kept in time order. */
+    private sentFrom(from: number): number {
+        let lo = 0, hi = this.sent.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >>> 1;
+            if (this.sent[mid].time < from)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        return lo;
+    }
+    /** The kept offers of one instant. */
+    private sentAt(time: number): Sent[] {
+        const out: Sent[] = [];
+        for (let i = this.sentFrom(time); i < this.sent.length && this.sent[i].time === time; i++)
+            out.push(this.sent[i]);
+        return out;
+    }
+    /** An expectation starts: the earliest instant of its window that can meet it (EXP-R02, approver ruling X4). */
+    private meetFrom(matches: (x: Sent) => boolean, from: number): Sent | undefined {
+        for (let i = this.sentFrom(from); i < this.sent.length;) {
+            const time = this.sent[i].time, of: Sent[] = [];
+            for (; i < this.sent.length && this.sent[i].time === time; i++)
+                of.push(this.sent[i]);
+            const candidates = of.filter(matches);
+            const met = candidates.length ? this.joinInstant(time, matches, candidates) : undefined;
+            if (met)
+                return met;
+        }
+        return undefined;
+    }
+    /**
+     * An offer while an expectation waits: it may meet it, or free a message for it in the instant of the group. waiting
+     * holds the expectation's matching messages of the current instant, kept as they are offered.
+     */
+    private meetOffer(matches: (x: Sent) => boolean, x: Sent, waiting: { time: number; candidates: Sent[] }): Sent | undefined {
+        if (waiting.time !== x.time) {
+            waiting.time = x.time;
+            waiting.candidates = [];
+        }
+        const own = matches(x);
+        if (own)
+            waiting.candidates.push(x);
+        if (this.group?.time === x.time) {
+            if (!own && !this.group.members.some(m => m.matches(x)))
+                return undefined;
+            const met = this.joinInstant(x.time, matches, waiting.candidates);
+            // A member keeps its own list of candidates, to which later offers of the instant are added (sentOffer).
+            if (met)
+                this.group.members.at(-1)!.candidates = [...waiting.candidates];
+            return met;
+        }
+        return own ? this.joinInstant(x.time, matches, [x]) : undefined;
+    }
+    /**
+     * An expectation is met by a message of the instant time when it and the expectations met before it in that instant
+     * can each have a different matching message of that instant: an augmenting path from it (approver ruling X4).
+     */
+    private joinInstant(time: number, matches: (x: Sent) => boolean, candidates: Sent[]): Sent | undefined {
+        if (!candidates.length)
+            return undefined;
+        if (this.group?.time !== time) {
+            this.finishGroup();
+            this.group = { time, members: [{ matches, candidates }], assigned: [candidates[0]], owner: new Map([[candidates[0].id, 0]]) };
+            this.matchTime = time;
+            return candidates[0];
+        }
+        const g = this.group, i = g.members.length;
+        g.members.push({ matches, candidates });
+        if (this.augment(g, i, new Set(), 0))
+            return g.assigned[i];
+        g.members.pop();
+        return undefined;
+    }
+    /** Kuhn's augmenting path from member i; members below fixed keep their messages. A free message is taken first. */
+    private augment(g: ExpectGroup, i: number, seen: Set<string>, fixed: number): boolean {
+        for (const x of g.members[i].candidates)
+            if (!seen.has(x.id) && !g.owner.has(x.id)) {
+                seen.add(x.id);
+                g.assigned[i] = x;
+                g.owner.set(x.id, i);
+                return true;
+            }
+        for (const x of g.members[i].candidates) {
+            if (seen.has(x.id))
+                continue;
+            seen.add(x.id);
+            const j = g.owner.get(x.id);
+            if (j === undefined || (j >= fixed && this.augment(g, j, seen, fixed))) {
+                g.assigned[i] = x;
+                g.owner.set(x.id, i);
+                return true;
+            }
+        }
+        return false;
+    }
+    /**
+     * The canonical order of the messages of one instant: sending port, member, target port, values, sending operations,
+     * sending statement. Messages with one key match the same expectations, so which of them is named does not matter.
+     */
+    private static messageKey(x: Sent): string {
+        return [x.source, x.member, x.target, JSON.stringify(x.args.map(plain)), JSON.stringify(x.senders.map(identity)), x.origin ?? ''].join('\u0000');
+    }
+    /**
+     * When an instant's group is complete, its observations name the canonical assignment (EXP-T01, approver ruling X4):
+     * in the order they were met, each expectation takes the first message in key order that still leaves an assignment
+     * for those after it. It is the least assignment in that order, so it does not depend on the order of the offers.
+     */
+    private finishGroup(): void {
+        const g = this.group;
+        if (!g)
+            return;
+        // The messages of the instant are put in key order once; each member's candidates follow that order.
+        const keyed = this.sentAt(g.time).map(x => ({ x, key: Interpreter.messageKey(x) })).sort((p, q) => p.key < q.key ? -1 : p.key > q.key ? 1 : 0).map(p => p.x);
+        for (const member of g.members) {
+            const ids = new Set(member.candidates.map(x => x.id));
+            member.candidates = keyed.filter(x => ids.has(x.id));
+        }
+        // Which members take each message, for the reachability pass below.
+        const takers = new Map<string, number[]>();
+        g.members.forEach((member, i) => {
+            for (const x of member.candidates)
+                (takers.get(x.id) ?? takers.set(x.id, []).get(x.id)!).push(i);
+        });
+        for (let i = 0; i < g.members.length; i++) {
+            // The members after i that can give up their message: one with a candidate that is free, or that i gives up, or
+            // that another such member gives up (one pass back from the free messages, review round 4).
+            const movable = new Set<number>(), queue = [g.assigned[i].id, ...keyed.filter(x => !g.owner.has(x.id)).map(x => x.id)];
+            for (let q = 0; q < queue.length && movable.size < g.members.length - i - 1; q++)
+                for (const j of takers.get(queue[q]) ?? [])
+                    if (j > i && !movable.has(j)) {
+                        movable.add(j);
+                        queue.push(g.assigned[j].id);
+                    }
+            for (const x of g.members[i].candidates) {
+                const j = g.owner.get(x.id);
+                if (j === i)
+                    break;
+                if (j !== undefined && !movable.has(j))
+                    continue;
+                // i takes x; the member that held x moves along an alternating path to a free message, which exists.
+                g.owner.delete(g.assigned[i].id);
+                g.owner.set(x.id, i);
+                g.assigned[i] = x;
+                if (j !== undefined && !this.augment(g, j, new Set([x.id]), i + 1))
+                    throw new Error('expectation assignment: a movable member found no message');
+                break;
+            }
+        }
+        g.members.forEach((member, i) => {
+            const x = g.assigned[i];
+            if (member.observation)
+                Object.assign(member.observation, { message: x.id, offeredNs: x.time, sourcePort: x.source, targetPort: x.target, member: x.member });
+        });
+    }
+    /**
+     * 0.5: whether a message is assigned to an expectation met in its instant. An expectation that missed with a matching
+     * message of that instant finds every such message assigned: one that is not would have met it (EXP-R04).
+     */
+    private assignedInGroup(x: Sent): boolean { return this.group?.time === x.time && this.group.owner.has(x.id); }
+    /** 0.5: whether an offer is the expected message: sender's port, member, a reached port of the receiver, values, operation (EXP-R01). */
+    private expectMatches(e: Expectation, values: Value[], x: Sent): boolean {
+        return this.sameMessage(e, x) && this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation));
+    }
+    private sameMessage(e: Expectation, x: Sent): boolean {
+        return x.source === e.sender.portPath && x.member === e.sender.member.name && x.kind === e.kind && e.targets.includes(x.target);
+    }
+    /** The values a message carries that an expectation compares: a request's in parameters, otherwise every value. */
+    private expectedArgs(e: Expectation, x: Sent): Value[] {
+        const m = e.sender.member;
+        return m.kind === 'operation' ? x.args.filter((_, i) => m.parameters[i]?.direction !== 'out') : x.args;
+    }
+    private sameValues(e: Expectation, values: Value[], x: Sent): boolean {
+        if (!values.length)
+            return true;
+        const args = this.expectedArgs(e, x);
+        return values.every((v, i) => !!args[i] && binary('==', v, widen(args[i], e.valueTypes[i])).data === true);
+    }
+    /**
+     * The message sent instead that a missed expectation names, the latest of the first kind found: in the window with the
+     * expected values (another operation sent it), before the window and otherwise matching (sent too early), in the
+     * window with other values, any other.
+     */
+    private nearest(e: Expectation, values: Value[], from: number): Sent | undefined {
+        // The instant has ended, so the assignment it names is the canonical one (EXP-T01).
+        this.finishGroup();
+        const same = this.sent.filter(x => this.sameMessage(e, x)), inWindow = (x: Sent) => x.time >= from && !this.assignedInGroup(x);
+        const full = (x: Sent) => this.sameValues(e, values, x) && (!e.operation || x.senders.includes(e.operation));
+        // Of several, the one of the latest instant, and of that instant the first in key order, never the last offered.
+        const latest = (xs: Sent[]) => xs.length ? xs.filter(x => x.time === xs.at(-1)!.time).reduce((p, q) => Interpreter.messageKey(q) < Interpreter.messageKey(p) ? q : p) : undefined;
+        return latest(same.filter(x => inWindow(x) && this.sameValues(e, values, x))) ?? latest(same.filter(x => !inWindow(x) && full(x))) ?? latest(same.filter(inWindow)) ?? latest(same);
+    }
+    private nearMiss(e: Expectation, values: Value[], x: Sent, from: number): string {
+        const shown = `${e.sender.portPath}.${x.member}(${this.expectedArgs(e, x).map(v => JSON.stringify(plain(v))).join(', ')})`;
+        const handler = this.handlerTimes.at(-1) ?? 0;
+        const early = handler >= this.actionTime && handler >= this.matchTime && handler > 0 ? 'in an instant before the receive handler started' : this.matchTime > this.actionTime ? 'in an instant before the message the previous expectation matched' : 'in an instant before the script\'s last send, call, wait or receive started';
+        const why = this.assignedInGroup(x) ? 'and met an earlier expectation' : x.time < from ? early : !this.sameValues(e, values, x) ? 'with other values' : `from ${x.senders.map(op => op.name).join(', ') || 'no operation'}`;
+        return `the nearest was ${shown} to ${x.target}, sent at ${x.time}ns ${why}`;
     }
     private respond(correlation: Correlation, response: Reply): void {
         if (correlation.state !== 'pending') {
@@ -2537,17 +3232,21 @@ class Interpreter {
     private initializeCells(c: Component, f: Frame): void {
         const owned = inputEndpoints(c.structure);
         for (const path of [...sampledMembers(c.structure)].sort()) {
-            const [port, member] = path.split('.'), ep = memberEndpoint(c.structure, path);
+            const [, member] = path.split('.'), ep = memberEndpoint(c.structure, path);
             if (!ep?.member.initial || !ep.member.type)
                 continue;
             const type = typeKey(ep.member.type);
-            this.cells.set(`${c.path}.${port}|${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: owned.has(path), offer: 0 });
+            // Every element of a sampled family member has its cell (PRT-S02).
+            for (const element of portElements(ep.port))
+                this.cells.set(`${c.path}.${element}.${member}`, { value: widen(this.sync(this.evaluate(ep.member.initial, f, new Map())), type), type, consumed: anyMatches(owned, `${element}.${member}`), offer: 0 });
         }
     }
     private offer(message: Message): void {
-        const { route } = message, policy = this.policyOf(route, message.member), key = `${route.id}|${message.source}|${message.target}|${message.member}|${message.kind === 'reply' ? 'reply' : 'input'}`;
+        // SCH-R03: a message carries its sender's happens-before context (a reply its server's, not its request's).
+        message.cause = this.current ? this.happens.cause(this.current.flow, this.current.frame?.id ?? this.current.flow) : undefined;
+        const { route } = message, policy = this.policyOf(route, message.member), key = JSON.stringify([route.id, message.source, message.target, message.member, message.kind === 'reply' ? 'reply' : 'input']);
         // A sampled member updates its cell at each delivery (WP6-R02); without a consuming owner it has no queue (WP6-R04).
-        const cell = message.kind === 'attribute' ? this.cells.get(`${message.target}|${message.member}`) : undefined, queued = !cell || cell.consumed;
+        const cell = message.kind === 'attribute' ? this.cells.get(`${message.target}.${message.member}`) : undefined, queued = !cell || cell.consumed;
         let queue = this.queues.get(key);
         if (!queue && queued) {
             queue = [];
@@ -2593,10 +3292,16 @@ class Interpreter {
             const m = i ? { ...message, id: this.id('m'), args: copy(message.args) } : message;
             if (queued)
                 queue.push(m);
+            // SCH-R03: two sends to one member of one port occurrence at one instant are taken in the order they came, and so
+            // are two sends to two members that one waiting operation or case takes (inputPlace).
+            if (queued && !i && m.kind !== 'reply' && this.current?.frame)
+                this.happens.access(this.inputPlace(m.target, m.member), 'queue', this.who(this.current.frame), { activation: this.current.frame.id, access: 'send', source: m.origin });
             const latency = this.options.latencyNs + (fault?.delayNs ?? 0);
             if (policy.maxLatency !== undefined && latency > policy.maxLatency)
                 throw new ContractViolation('MaxLatency');
             this.log('offer', route.id, { source: m.origin, message: m.id, member: m.member, correlation: m.correlation?.id, sourcePort: m.source, targetPort: m.target });
+            if (this.expects && m.kind !== 'reply')
+                this.sentOffer(m);
             this.at(this.time + latency, 2, () => {
                 if (cell) {
                     // The delivery event updates the cell, whether or not an owner consumes the value, unless the value
@@ -2613,8 +3318,21 @@ class Interpreter {
                         cell.value = widen(copy(m.args)[0], cell.type);
                         cell.offer = offer;
                         this.log('sample', `${m.target}.${m.member}`, { source: m.origin, message: m.id, targetPort: m.target, member: m.member, value: plain(cell.value) });
-                        // An update of a cell a waiting state reads wakes it, at this delivery event (SIF-R07).
-                        this.cellUpdated(m);
+                        // SCH-R03: the update is a write of the cell after its send, by the flow of its connection's deliveries
+                        // to this member, which keeps their order (a later offer never puts the cell back, WP6-R02).
+                        const delivery = `delivery ${route.id}|${m.source}|${m.target}|${m.member}`, outer = this.current;
+                        this.happens.instant(this.time);
+                        this.happens.join(delivery, m.cause);
+                        this.happens.step(delivery);
+                        this.happens.access(`${m.target}.${m.member}`, 'portAttribute', { flow: delivery, root: delivery }, { activation: m.cause?.activation ?? delivery, access: 'write', source: m.origin });
+                        this.current = { flow: delivery };
+                        try {
+                            // An update of a cell a waiting state reads wakes it, at this delivery event (SIF-R07).
+                            this.cellUpdated(m);
+                        }
+                        finally {
+                            this.current = outer;
+                        }
                     }
                 }
                 if (!queue!.includes(m))
@@ -2629,16 +3347,12 @@ class Interpreter {
             }, undefined, this.deliveryKey(m));
         }
     }
-    private consume(): void {
-        // SIF-R05, SIF-R06: a waiting state takes the first-delivered message of a member it names, which makes a look; input
-        // of an owned member it does not name is dropped until then. A pending wake with no named message makes a look with
-        // nothing present (SIF-R07). A busy machine leaves its input queued.
+    private consumeStateWaits(): void {
         const trees = new Set<Frame>();
         for (const f of this.frames) {
             const w = f.waiting;
             if (f.done || f.script || w?.kind !== 'receive' || !w.flow || w.periodic || !f.suspended)
                 continue;
-            // An activation with parts: its flows take their input together (PAR-R07).
             const root = this.rootOf(f);
             if (root !== f || root.groups?.some(x => !x.done)) {
                 if (!trees.has(root)) {
@@ -2653,6 +3367,13 @@ class Interpreter {
             else if (f.wakePending)
                 this.resume(f, { wake: true, pending: true });
         }
+    }
+    private consume(): void {
+        // SIF-R05, SIF-R06: a waiting state takes the first-delivered message of a member it names, which makes a look; input
+        // of an owned member it does not name is dropped until then. A pending wake with no named message makes a look with
+        // nothing present (SIF-R07). A busy machine leaves its input queued.
+        // Until the first state wait, only regular queue delivery below can resume a flow.
+        if (this.hasStateWaits) this.consumeStateWaits();
         for (const queue of this.queues.values()) {
             while (queue.length) {
                 const m = queue[0];
@@ -2675,7 +3396,9 @@ class Interpreter {
                     }
                     c.state = m.response?.failure ? 'failed' : 'succeeded';
                     this.log('reply', m.route.id, { source: c.origin, correlation: c.id, state: c.state });
-                    this.resume(c.frame, m.response);
+                    this.happens.instant(this.time);
+                    this.happens.join(c.frame.id, m.cause);
+                    this.resume(c.frame, m.response, m.cause?.time === this.time ? m.cause.activation : undefined);
                     continue;
                 }
                 const destination = this.ports.get(m.target);
@@ -2683,7 +3406,7 @@ class Interpreter {
                     remove();
                     continue;
                 }
-                const { c, p } = destination, endpointName = `${p.name}.${m.member}`, ep = memberEndpoint(c.structure, endpointName)!;
+                const { c } = destination, endpointName = `${destination.local}.${m.member}`, ep = memberEndpoint(c.structure, endpointName)!;
                 if (ep) {
                     const types = ep.member.kind === 'attribute' ? [typeKey(ep.member.type)] : ep.member.parameters.map(p => typeKey(p.type));
                     m.args = m.args.map((v, i) => m.kind === 'request' && ep.member.parameters[i]?.direction === 'out' ? this.zero(types[i]) : widen(v, types[i]));
@@ -2697,7 +3420,7 @@ class Interpreter {
                         message: Message;
                     }).message = m;
                 }
-                const entry = schedule(c.structure).find(e => e.endpoint === endpointName && e.kind === 'receive');
+                const entry = schedule(c.structure).find(e => e.kind === 'receive' && !!e.endpoint && endpointMatches(e.endpoint, endpointName));
                 if (entry) {
                     remove();
                     this.release(c, entry, m);

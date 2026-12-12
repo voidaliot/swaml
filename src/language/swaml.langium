@@ -3,7 +3,8 @@ grammar Swaml
 entry Model: packages+=Package*;
 Package: 'package' name=QualifiedName '{' documentation=Documentation? (imports+=Import | elements+=Element | connections+=Connect | associations+=Association | satisfactions+=Satisfaction | verifications+=Verification)* '}';
 Import: 'import' namespace=QualifiedName ';';
-Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operation | QosPolicy | ViewDef | Requirement | Scenario | View | Deployment;
+// 0.5 (VEW-G01): views are no part of the language; the editor keeps them as saved views in its diagram side file.
+Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operation | QosPolicy | Requirement | Scenario | Deployment;
 DataType: 'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';
 Field: name=Name ':' type=TypeRef documentation=Documentation? ';';
 EnumType: 'enum' name=Name '{' documentation=Documentation? literals+=Name (',' literals+=Name)* '}';
@@ -17,7 +18,8 @@ ComponentUsage: (redefines?='redefines')? 'component' name=Name (':' definition=
 ComponentMember: ComponentUsage | PortUsage | Attribute | Operation | OperationUsage | Connect | Schedule;
 Attribute: (redefines?='redefines')? (constant?='const')? 'attribute' name=Name ':' type=TypeRef '=' value=Expression documentation=Documentation? ';';
 PortDef: 'port' 'def' name=Name '{' documentation=Documentation? members+=PortMember* '}';
-PortUsage: (redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');
+// 0.5 (PRT-S01): a count follows only a definition (port lower: Link[2];); a port written with a body takes none.
+PortUsage: (redefines?='redefines')? (optional?='optional')? (reversed?='reversed')? 'port' name=Name (':' definition=[PortDef:QualifiedName] ('[' size=INT ']')? documentation=Documentation? ';' | '{' documentation=Documentation? members+=PortMember* '}');
 // 0.4 (KWR-G01): record, void, idempotent, publish, times, call and interruptible are no longer words of the language;
 // each 3.2 form is one SW2000 at its word that names swaml migrate (KWR-D01). Removed words are basic names.
 PortMember: direction=('provides'|'requires') kind=('attribute'|'event'|'operation') name=Name (':' type=TypeRef ('=' initial=Expression)? | '(' (parameters+=Argument (',' parameters+=Argument)*)? ')' ('returns' result=TypeRef)?) documentation=Documentation? ';';
@@ -33,7 +35,7 @@ Schedule: 'schedule' '{' entries+=ScheduleEntry* '}';
 // 3.2 (ADD-G01): redefines before an entry replaces the inherited entry with the same trigger and operation (ADD-S04).
 ScheduleEntry: (redefines?='redefines')? ('on' (kind='start' | kind='every' (period=Duration | '(' periodValue=Expression ')') | kind='receive' endpoint=MemberPath '(' (bindings+=Name (',' bindings+=Name)*)? ')') | kind='after' predecessor=Name) operation=Name '(' (args+=Expression (',' args+=Expression)*)? ')' ('if' '(' guard=Expression ')')? ('deadline' (deadline=Duration | '(' deadlineValue=Expression ')'))? (concurrent?='concurrent')? ';';
 Block: '{' statements+=Statement* '}';
-Statement: LocalVariable | Assign | Send | ExpressionStatement | Return | If | While | Until | For | ForEach | Wait | Receive | Fail | Assert | StateStep | Leave | Parallel;
+Statement: LocalVariable | Assign | Send | ExpressionStatement | Return | If | While | Until | For | ForEach | Wait | Receive | Fail | Assert | StateStep | Leave | Parallel | Expect;
 // 3.0 states in the flow (SIF-G01): a state is a statement. Its braces hold on entry/on exit, event lines and statements, then
 // inner states (SIF-S03 is checked by the validator). Every item stands in `statements`, so items have statement identities.
 StateStep: 'state' name=Name '{' documentation=Documentation? statements+=StateMember* '}';
@@ -72,6 +74,9 @@ Receive: 'on' branches+=ReceiveBranch ('or' branches+=ReceiveBranch)* ('or' 'aft
 ReceiveBranch: kind='receive' endpoint=EndpointPath '(' (bindings+=Name (',' bindings+=Name)*)? ')' body=Block;
 Fail: 'fail' reason=STRING ';';
 Assert: 'assert' condition=Expression ';';
+// 0.5 (EXP-G01): a case script expects a message between parts of its subject: the sender's occurrence, port and member,
+// optionally its values and the operation that sends it, the receiver, and optionally by when (EXP-S01 to EXP-S07).
+Expect: 'expect' sender=Path (values?='(' (args+=Expression (',' args+=Expression)*)? ')')? ('from' operation=Name)? 'to' receiver=Path ('within' (deadline=Duration | '(' deadlineValue=Expression ')'))? ';';
 StateAction: 'on' kind=('entry'|'exit') body=Block;
 Deployment: 'deployment' name=Name 'of' root=[ComponentUsage:QualifiedName] 'on' platform=[ComponentUsage:QualifiedName] '{' documentation=Documentation? placements+=Placement* '}';
 Placement: 'deploy' target=Path? 'on' node=Path ';';
@@ -82,19 +87,14 @@ Verification: 'verify' requirement=[Requirement:QualifiedName] 'by' test=[Scenar
 Association: 'associate' occurrence=[ComponentUsage:Name] (',' moreOccurrences+=[ComponentUsage:Name])* 'to' target=[Scenario:Name] (',' moreTargets+=[Scenario:Name])* ';';
 Scenario: kind=CaseKind name=Name ('of' subject=[ComponentUsage:Name])? '{' documentation=Documentation? statements+=Statement* '}';
 CaseKind returns string: 'use' 'case' | 'test';
-ViewDef: 'view' 'def' name=Name documentation=Documentation? ';';
-View: 'view' name=Name ':' definition=[ViewDef:QualifiedName] ('of' subject=Path documentation=Documentation? ';' | '{' documentation=Documentation? selections+=ViewSelection+ '}');
-ViewSelection: 'include' subject=Path (recursive?='recursive')? ('where' filter=FilterExpression)? ';';
-type FilterExpression = FilterBinary | FilterNot | FilterComparison;
-FilterExpression returns FilterExpression: FilterOr;
-FilterOr returns FilterExpression: FilterAnd ({infer FilterBinary.left=current} operator='or' right=FilterAnd)*;
-FilterAnd returns FilterExpression: FilterPrimary ({infer FilterBinary.left=current} operator='and' right=FilterPrimary)*;
-FilterPrimary returns FilterExpression: {infer FilterNot} 'not' operand=FilterPrimary | FilterComparison | '(' FilterExpression ')';
-FilterComparison: field=('name'|'kind'|'path') operator=('=='|'!=') value=STRING;
 Duration: value=INT unit=('ns'|'us'|'ms'|'s');
-Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'name' | 'kind' | 'path' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'view' | 'state' | 'in' | 'out' | 'parallel';
-MemberPath returns string: Name '.' Name;
-EndpointPath returns string: Name '.' Name ('.' Name)?;
+Name returns string: ID | UNRESTRICTED_NAME | 'reversed' | 'to' | 'use' | 'case' | 'test' | 'associate' | 'by' | 'ns' | 'us' | 'ms' | 's' | 'state' | 'in' | 'out' | 'parallel' | 'expect' | 'from' | 'within';
+// 0.5 (PRT-S06, PRT-S07): the port of a member or endpoint path may name an element of a port family, by a literal or a
+// name; in an input position the name binds the element's index, elsewhere it reads a visible integral value.
+PortIndex returns string: '[' (INT | Name) ']';
+MemberPath returns string: Name PortIndex? '.' Name;
+EndpointPath returns string: Name PortIndex? '.' Name (PortIndex? '.' Name)?;
+CallPath returns string: QualifiedName PortIndex? ('.' Name PortIndex?)*;
 Path returns string: QualifiedName ('[' INT ']')? ('.' Name ('[' INT ']')?)*;
 QualifiedName returns string: Name ('::' Name)*;
 ValuePath returns string: QualifiedName ('.' Name)*;
@@ -116,7 +116,7 @@ MultiplicativeExpression returns Expression: UnaryExpression ({infer BinaryExpre
 UnaryExpression returns Expression: {infer UnaryExpression} operator=('not'|'-') operand=UnaryExpression | PrimaryExpression;
 PrimaryExpression returns Expression: Literal | TryExpression | CallExpression | ReferenceExpression | RecordLiteral | ArrayLiteral | '(' Expression ')';
 TryExpression: 'try' '(' expression=Expression (',' fallback=Expression)? ')';
-CallExpression: target=Path '(' (args+=Expression (',' args+=Expression)*)? ')';
+CallExpression: target=CallPath '(' (args+=Expression (',' args+=Expression)*)? ')';
 ReferenceExpression: path=ValuePath ('[' index=Expression ']' selectors+=Selector*)?;
 Literal: {infer Literal} (number=Numeric | text=STRING | boolean=('true'|'false') | duration=Duration);
 // 0.4 (KWR-S02): a value in braces takes its data type from its place (KWR-D02 where the place gives none).

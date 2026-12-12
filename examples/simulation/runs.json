@@ -337,5 +337,38 @@
         "busyMs": 5
       }
     }
+  },
+  {
+    "model": "examples/66-port-families.swaml",
+    "target": "Radio::Station",
+    "options": "examples/simulation/66-port-families.json",
+    "expectedStores": {
+      "Station.channels[0]": {
+        "seq": 3,
+        "acked": 3
+      },
+      "Station.channels[1]": {
+        "seq": 3,
+        "acked": 3
+      },
+      "Station.hub": {
+        "frames": [3, 3],
+        "strongest": -54
+      }
+    }
+  },
+  {
+    "model": "examples/67-case-expectations.swaml",
+    "case": "DoorCheck::Obstacle stops the motor",
+    "options": "examples/simulation/67-case-expectations.json",
+    "expectedResult": "pass",
+    "expectedStores": {
+      "door.driver": {
+        "running": false
+      },
+      "door.wdgM": {
+        "faults": 1
+      }
+    }
   }
 ]

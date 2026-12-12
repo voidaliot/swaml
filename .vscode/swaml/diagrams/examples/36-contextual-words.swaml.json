@@ -1,0 +1,27 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "UplinkSession",
+      "name": "view",
+      "kind": "General",
+      "of": "app.session"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "UplinkSession",
+      "name": "state",
+      "kind": "General",
+      "include": [
+        {
+          "path": "app",
+          "recursive": true,
+          "where": "name == \"state\" or name == \"in\""
+        }
+      ]
+    }
+  ]
+}

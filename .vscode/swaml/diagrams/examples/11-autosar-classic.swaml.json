@@ -1,0 +1,28 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Classic",
+      "name": "architecture",
+      "kind": "Interconnect",
+      "of": "Demo"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Classic",
+      "name": "logic",
+      "kind": "Flow",
+      "of": "Demo.controller.regulate"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Classic",
+      "name": "timing",
+      "kind": "Timing",
+      "of": "Demo.sensor.sample"
+    }
+  ]
+}

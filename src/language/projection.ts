@@ -2,7 +2,7 @@ import { AstUtils, type AstNode } from 'langium';
 import type { Range } from 'vscode-languageserver';
 import * as a from './generated/ast.js';
 import { SWAML_LANGUAGE_VERSION } from './edition.js';
-import { flowStates, nodes, memberQos, sampledMembers, entryDeadline, entryPeriod, displayText, associationPairs, body, isAssociationList, direction, effectiveQos, identity, isExecutable, members, nanos, owner, portMembers, schedule, signature, typeKey, type Node } from './semantic.js';
+import { connectionPairs, packageConnectionPairs, portSize, type ConnectionPair, flowStates, nodes, memberQos, sampledMembers, entryDeadline, entryPeriod, displayText, associationPairs, body, isAssociationList, direction, effectiveQos, identity, isExecutable, members, nanos, owner, portMembers, schedule, signature, typeKey, type Node } from './semantic.js';
 import { documentationText, viewCandidates, type ViewSubject } from './presentation.js';
 export interface ProjectionNode {
     id: string;
@@ -21,6 +21,8 @@ export interface ProjectionNode {
         name: string;
         optional: boolean;
         reversed: boolean;
+        /** 0.5: the count of a port family (PRT-S01); absent for a single port. */
+        size?: number;
         members: {
             name: string;
             kind: string;
@@ -78,6 +80,10 @@ function leaveLabel(leave: a.Jump | a.Exit, word = `to ${a.isJump(leave) ? leave
     }
     return parts.length ? parts.join(' ') : word;
 }
+/** 0.5: the joined element pairs of a connection of whole family ends (PRT-S04); nothing for a connection of two single ports. */
+function elementPairs(pairs: ConnectionPair[], prefix: string): Pick<ProjectionEdge, 'pairs'> {
+    return pairs.length < 2 && pairs.every(x => x.index === undefined) ? {} : { pairs: pairs.map(x => ({ source: prefix + x.source, target: prefix + x.target, ...(x.index !== undefined ? { index: x.index } : {}) })) };
+}
 export interface ProjectionEdge {
     id: string;
     kind: string;
@@ -88,6 +94,8 @@ export interface ProjectionEdge {
     order?: number;
     /** For a link of an association list (3.0), the positions of its occurrence and case in their lists; absent for a single 2.2 statement. */
     pair?: { occurrence: number; case: number };
+    /** 0.5: the element pairs a connection of whole family ends joins (PRT-S04), with their route index; absent otherwise. */
+    pairs?: { source: string; target: string; index?: number }[];
     /** The member policies of a connection with each member route's effective policy (WP6-M01); absent without them. */
     memberPolicies?: { member: string; policy: string; qos: ReturnType<typeof effectiveQos> }[];
 }
@@ -139,14 +147,14 @@ export function projectModel(models: readonly a.Model[]): Projection {
             // Computed periods and deadlines are values of an occurrence: a usage shows the evaluated nanoseconds and the
             // expression text, a definition the expression text only (WP4-M03).
             const occurrence = a.isComponentUsage(n);
-            p.ports = members(n).filter(a.isPortUsage).map(port => ({ name: port.name, optional: port.optional, reversed: port.reversed, members: portMembers(port).map(m => ({ name: m.name, kind: m.kind, direction: direction(port, m), type: typeKey(m.type ?? m.result), parameters: m.parameters.map(x => ({ name: x.name, type: typeKey(x.type), direction: x.direction ?? 'in' })), ...(m.initial ? { initial: displayText(m.initial) } : {}) })) }));
+            p.ports = members(n).filter(a.isPortUsage).map(port => ({ name: port.name, optional: port.optional, reversed: port.reversed, ...(portSize(port) !== undefined ? { size: portSize(port) } : {}), members: portMembers(port).map(m => ({ name: m.name, kind: m.kind, direction: direction(port, m), type: typeKey(m.type ?? m.result), parameters: m.parameters.map(x => ({ name: x.name, type: typeKey(x.type), direction: x.direction ?? 'in' })), ...(m.initial ? { initial: displayText(m.initial) } : {}) })) }));
             const sampled = [...sampledMembers(n)].sort();
             if (sampled.length)
                 p.sampled = sampled;
             p.schedule = schedule(n).map(e => ({ trigger: e.kind + (e.endpoint ? ' ' + e.endpoint : e.predecessor ? ' ' + e.predecessor : ''), target: e.operation, periodNs: entryPeriod(e, occurrence ? n : undefined), deadlineNs: entryDeadline(e, occurrence ? n : undefined), concurrent: e.concurrent, code: e.$cstNode!.text, ...(e.periodValue ? { periodExpression: displayText(e.periodValue) } : {}), ...(e.deadlineValue ? { deadlineExpression: displayText(e.deadlineValue) } : {}), ...(e.guard ? { guard: displayText(e.guard) } : {}) }));
             for (const c of members(n).filter(a.isConnect)) {
                 const forward = c.source.split('.').length !== c.target.split('.').length;
-                addEdge(forward ? 'forwarding' : 'connection', id + '.' + c.source, id + '.' + c.target, c.name ?? 'Default', forward ? {} : { policy: effectiveQos(c), ...memberPolicyLabels(c) });
+                addEdge(forward ? 'forwarding' : 'connection', id + '.' + c.source, id + '.' + c.target, c.name ?? 'Default', { ...(forward ? {} : { policy: effectiveQos(c), ...memberPolicyLabels(c) }), ...elementPairs(connectionPairs(n, c).pairs, id + '.') });
             }
             for (const e of schedule(n))
                 if (e.kind === 'after')
@@ -170,7 +178,7 @@ export function projectModel(models: readonly a.Model[]): Projection {
         if (a.isPackage(n)) {
             // Package connections join ports of top-level occurrences; links record intent in the package.
             for (const c of n.connections)
-                addEdge('connection', id + '::' + c.source, id + '::' + c.target, c.name ?? 'Default', { policy: effectiveQos(c), ...memberPolicyLabels(c) });
+                addEdge('connection', id + '::' + c.source, id + '::' + c.target, c.name ?? 'Default', { policy: effectiveQos(c), ...memberPolicyLabels(c), ...elementPairs(packageConnectionPairs(n, c).pairs, id + '::') });
             // Every occurrence–case pair of a list statement is one link with its list positions (WP2-S06, WP2-M04).
             for (const x of n.associations)
                 for (const pair of associationPairs(x))

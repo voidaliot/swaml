@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateTo0_4 } from '../../src/migrate/index.js';
+import { migrateFile, migrateTo0_4 } from '../../src/migrate/index.js';
 import { inlineCounts, removedForms } from '../../src/language/swaml-document-builder.js';
 import { valid, run } from './helpers.js';
+
+test('VEW-M01 removes the retired import even in a file without view declarations', async () => {
+    const migration = await migrateFile('package P { import Swaml::Views; component C {} }');
+    assert.equal(migration.removedViews?.[0].kind, 'import');
+    await valid(migration.text!);
+});
 
 test('KWR-S02 migration retains comments and infers array members on either side of equality', async () => {
     const source = `package Test {

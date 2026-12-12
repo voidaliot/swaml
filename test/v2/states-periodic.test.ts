@@ -73,16 +73,16 @@ const one = async (step: string, script: string, entry?: string, extra?: string)
 
 test('SIF-R14 to SIF-R17 the prototype periodic cases: parent line per release, entered and left in one release, release bound, end and restart, deadline, messages', async () => {
     const r = await fixture('p6-periodic.swaml');
-    // Results and step counts of the recorded evidence (states-p7 p6-periodic-cases.txt, p7-release-bound.txt).
+    // Results of the recorded evidence (states-p7 p6-periodic-cases.txt, p7-release-bound.txt); step counts of 0.5, where
+    // the test of every if in a state is a step (SCH-R01): the recorded counts were 1302, 296, 125, 160, 467, 168 and 529.
     const expected: Record<string, [string, number]> = {
-        'B2 a query at every release while closing and at the pinch': ['pass', 1302], 'Entered and left in one release': ['pass', 296],
-        'Zero-time cycle in one release': ['pass', 125], 'Zero-time cycle that grows': ['pass', 160], 'End and restart': ['pass', 467],
-        'Deadline miss by a long look': ['fail', 168], 'Messages between releases': ['pass', 529],
+        'B2 a query at every release while closing and at the pinch': ['pass', 1450], 'Entered and left in one release': ['pass', 326],
+        'Zero-time cycle in one release': ['pass', 133], 'Zero-time cycle that grows': ['pass', 170], 'End and restart': ['pass', 533],
+        'Deadline miss by a long look': ['fail', 186], 'Messages between releases': ['pass', 595],
     };
-    for (const [name, [result, steps]] of Object.entries(expected)) {
+    for (const [name, [result]] of Object.entries(expected))
         assert.equal(r.get(name)?.result, result, `${name}: ${r.get(name)?.message ?? ''}`);
-        assert.equal(r.get(name)?.run?.steps, steps, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, [r.get(name)?.result, r.get(name)?.run?.steps]])), expected);
     // SIF-R16 (kills E5, the bound counting the first arrival): a, b, c and d are passed in the release in which go holds;
     // the zero-time cycle a, b, a ends its release at the held arrival of a, never at the step limit.
     assert.deepEqual(states(r.get('Entered and left in one release'), 'chain.step').slice(0, 5), ['10ms state a', '20ms state b', '20ms state c', '20ms state d', '30ms state a']);
@@ -110,13 +110,12 @@ test('SIF-R14 to SIF-R17 the prototype periodic cases: parent line per release, 
 
 test('reading sample 9: the periodic window controller (Q1 to Q5) and the traffic light and connection manager every 100 ms', async () => {
     const r = await fixture('p6-window-10ms.swaml');
-    // Q5 takes 844 steps here, 822 in the prototype: the release guard of a periodic machine is evaluated by the machine's
+    // Q5 took 844 steps in 0.4 (982 in 0.5, where every if test in a state is a step, SCH-R01), 822 in the prototype: the release guard of a periodic machine is evaluated by the machine's
     // activation under the lock (WP7-R01), one resumption per skipped release, not at the release event.
-    const expected: Record<string, number> = { 'Q1 to Q3 switch up at 25 ms, neutral at 95 ms': 290, 'Q4 pinch and neutral at one release': 226, 'Q5 guard false while reversing': 844 };
-    for (const [name, steps] of Object.entries(expected)) {
+    const expected: Record<string, number> = { 'Q1 to Q3 switch up at 25 ms, neutral at 95 ms': 336, 'Q4 pinch and neutral at one release': 256, 'Q5 guard false while reversing': 982 };
+    for (const name of Object.keys(expected))
         pass(r.get(name), name);
-        assert.equal(r.get(name)?.run?.steps, steps, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, r.get(name)?.run?.steps])), expected);
     // Q1 to Q3 (kills E4, the arrival look skipped): closing is reached at 30 ms and travel counts in that release.
     const q1 = r.get('Q1 to Q3 switch up at 25 ms, neutral at 95 ms');
     assert.deepEqual(states(q1, 'controller.step'), ['10ms state idle', '30ms state closing', '100ms state idle']);
@@ -134,18 +133,17 @@ test('reading sample 9: the periodic window controller (Q1 to Q5) and the traffi
     assert.deepEqual(states(q5, 'controller.step').filter(l => /reversing|idle/.test(l)).slice(-2), ['150ms state reversing', '610ms state idle']);
     // The traffic light and the connection manager released every 100 ms (1.10, 1.11; states-p7 p6-traffic-connection).
     const t = await fixture('p6-traffic-connection.swaml');
-    const traffic: Record<string, number> = { 'Light, press at 5 s and in yellow': 2636, 'Light, no press': 5827, 'Connection, no ack': 2608, 'Connection, ack and ran-out timer at one release': 115, 'Connection, ack then down': 260 };
-    for (const [name, steps] of Object.entries(traffic)) {
+    const traffic: Record<string, number> = { 'Light, press at 5 s and in yellow': 2656, 'Light, no press': 6857, 'Connection, no ack': 3040, 'Connection, ack and ran-out timer at one release': 115, 'Connection, ack then down': 264 };
+    for (const name of Object.keys(traffic))
         pass(t.get(name), name);
-        assert.equal(t.get(name)?.run?.steps, steps, `${name} steps`);
-    }
+    assert.deepEqual(Object.fromEntries(Object.keys(traffic).map(name => [name, t.get(name)?.run?.steps])), traffic);
 });
 
 test('reading sample 10: the supply monitor every 50 ms; the arrival look counts (the trap and the counted text) and the heater as a periodic machine', async () => {
     const r = await fixture('p6-heater-supply.swaml', 'HeaterSupply::Supply dips');
     const dips = r.get('Supply dips');
     pass(dips, 'Supply dips');
-    assert.equal(dips?.run?.steps, 1291);
+    assert.equal(dips?.run?.steps, 1417);
     const changes = (subject: string) => { let last: unknown; return trace(dips).filter(e => e.kind === 'write' && e.subject === subject && (e.value !== last ? (last = e.value, true) : false)).map(e => `${ms(e)}ms ${e.value}`); };
     // Q1 and Q4: the three-state text qualifies one low release (100 ms) and the single low release at 400 ms.
     assert.deepEqual(changes('supplyTrap.undervoltage'), ['100ms true', '300ms false', '400ms true', '450ms false']);
@@ -171,7 +169,7 @@ test('SIF-R08 a periodic machine sees its own line\'s write at the next release,
     const r = await fixture('p7-own-writes.swaml', 'OwnWrites::Periodic sees its write at the next release');
     const c = r.get('Periodic sees its write at the next release');
     pass(c, 'periodic own write');
-    assert.equal(c?.run?.steps, 168);
+    assert.equal(c?.run?.steps, 190);
     assert.deepEqual(trace(c).filter(e => e.kind === 'wake' && e.subject === 'periodicCounter.step'), []);
     // travel counts releases: one per release up to the release after the message, none twice.
     const travel = writes(c, 'periodicCounter.travel');

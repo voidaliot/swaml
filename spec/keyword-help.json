@@ -7,7 +7,7 @@
       "model": "package Example { component def Slots { attribute slots: uint = 0; attribute checkpoints: uint = 0; operation slot() { slots = slots + 1; } operation checkpoint() { checkpoints = checkpoints + 1; } schedule { $EXAMPLE } } }"
     },
     "and": {
-      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true, also in view filters.",
+      "summary": "Is true when both sides are true and evaluates the right side only when the left one is true.",
       "example": "if (ready and count > 0) {\n  count = count - 1;\n}",
       "model": "package Example { component def Counter { attribute ready: bool = true; attribute count: int = 2; operation take() { $EXAMPLE } } }"
     },
@@ -79,7 +79,7 @@
       "model": "package Example { component def Poller { attribute polls: uint = 0; operation poll() { polls = polls + 1; } schedule { $EXAMPLE } } }"
     },
     "def": {
-      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def, qos def and view def.",
+      "summary": "Makes a declaration a reusable definition, as in component def, port def, operation def and qos def.",
       "example": "port def Messages {\n  provides event message(value: int);\n}",
       "model": "package Example { $EXAMPLE }"
     },
@@ -127,6 +127,11 @@
       "example": "on receive door.closed() exit;",
       "model": "package Example { port def Door { provides event closed(); } component def Light { reversed port door: Door; attribute lit: bool = false; operation control() { state waiting { $EXAMPLE } lit = true; } schedule { on start control(); } } }"
     },
+    "expect": {
+      "summary": "In a case script, checks that one part of the subject sends a message to another, and fails the case when it is not sent.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
+    },
     "fail": {
       "summary": "Stops the running operation or case with a failure message.",
       "example": "fail \"No value available\";",
@@ -142,6 +147,11 @@
       "example": "for (value: int in values) {\n  sum = sum + value;\n}",
       "model": "package Example { component def Adder { attribute values: int[3] = [1, 2, 3]; attribute sum: int = 0; operation add() { $EXAMPLE } } }"
     },
+    "from": {
+      "summary": "In expect, names the operation of the sender that must send the message.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
+    },
     "if": {
       "summary": "Runs a block only when a condition is true, and also chooses between two values or guards a schedule entry.",
       "example": "if (count > 3) {\n  count = 0;\n}",
@@ -149,42 +159,26 @@
     },
     "import": {
       "summary": "Makes the top-level declarations of another package usable by their short names.",
-      "example": "import Swaml::Views;",
-      "model": "package Example { $EXAMPLE component def Demo { attribute ready: bool = false; } component demo: Demo; view overview: General of demo; }"
+      "example": "import Swaml::Math;",
+      "model": "package Example { $EXAMPLE component def Demo { attribute level: int = floor(7.5); } component demo: Demo; }"
     },
     "in": {
       "summary": "Marks a parameter as input, which is the default and cannot be changed by the operation, and separates element and array in a for loop.",
       "example": "operation def twice(in x: int) returns int {\n  return 2 * x;\n}",
       "model": "package Example { $EXAMPLE }"
     },
-    "include": {
-      "summary": "Adds an element to a view, and with recursive everything inside it.",
-      "where": "Inside the braces of a view.",
-      "example": "include Demo.sender;",
-      "model": "package Example { import Swaml::Views; component def Sender { attribute sent: uint = 0; } component Demo { component sender: Sender; } view parts: General { $EXAMPLE } }"
-    },
     "int": {
       "summary": "The type of signed whole numbers between -9007199254740991 and 9007199254740991.",
       "example": "var delta: int = -4;",
       "model": "package Example { component def Counter { attribute count: int = 0; operation down() { $EXAMPLE count = count + delta; } } }"
-    },
-    "kind": {
-      "summary": "In a view filter, compares the kind of each selected element, such as \"component\" or \"operation\".",
-      "example": "include Demo recursive where kind == \"component\";",
-      "model": "package Example { import Swaml::Views; component def Sender { attribute sent: uint = 0; } component Demo { component sender: Sender; } view parts: General { $EXAMPLE } }"
     },
     "ms": {
       "summary": "Counts the number before it in milliseconds.",
       "example": "wait 250ms;",
       "model": "package Example { component def Pulse { operation run() { $EXAMPLE } schedule { on start run(); } } }"
     },
-    "name": {
-      "summary": "In a view filter, compares the name of each selected element.",
-      "example": "include Demo recursive where name != \"logger\";",
-      "model": "package Example { import Swaml::Views; component def Logger { attribute lines: uint = 0; } component Demo { component logger: Logger; component audit: Logger; } view parts: General { $EXAMPLE } }"
-    },
     "not": {
-      "summary": "Turns true into false and false into true, in expressions and in view filters.",
+      "summary": "Turns true into false and false into true.",
       "example": "if (not ready) {\n  return;\n}",
       "model": "package Example { component def Device { attribute ready: bool = false; attribute runs: uint = 0; operation run() { $EXAMPLE runs = runs + 1; } } }"
     },
@@ -194,7 +188,7 @@
       "model": "package Example { component def Pulse { operation run() { $EXAMPLE } schedule { on start run(); } } }"
     },
     "of": {
-      "summary": "Names the subject of a use case, test or view, or the software root a deployment places.",
+      "summary": "Names the subject of a use case or test, or the software root a deployment places.",
       "example": "test Idle of demo {\n  assert demo.count == 0;\n}",
       "model": "package Example { component def Demo { attribute count: int = 0; } component demo: Demo; $EXAMPLE }"
     },
@@ -234,11 +228,6 @@
       "example": "parallel {\n  cableChecked = true;\n} {\n  gridChecked = true;\n}",
       "model": "package Example { component def Station { attribute cableChecked: bool = false; attribute gridChecked: bool = false; operation check() { $EXAMPLE } schedule { on start check(); } } }"
     },
-    "path": {
-      "summary": "In a view filter, compares the full path of each selected element.",
-      "example": "include Demo recursive where path != \"Demo.audit\";",
-      "model": "package Example { import Swaml::Views; component def Logger { attribute lines: uint = 0; } component Demo { component logger: Logger; component audit: Logger; } view parts: General { $EXAMPLE } }"
-    },
     "port": {
       "summary": "Declares a port, the connection point through which a component talks to other components, typed by a port definition or with its own body.",
       "example": "port output: Messages;",
@@ -265,12 +254,6 @@
       "summary": "Waits for or reacts to an event or attribute value arriving at a port, binding its values to names, and for an operation member serves or answers the request.",
       "example": "on receive input.message(value) {\n  last = value;\n} or after 1ms {\n  last = -1;\n}",
       "model": "package Example { port def Messages { provides event message(value: int); } component def Receiver { reversed port input: Messages; attribute last: int = 0; operation work() { $EXAMPLE } schedule { on start work(); } } }"
-    },
-    "recursive": {
-      "summary": "Makes an include add everything inside the selected element as well.",
-      "where": "After the path of an include.",
-      "example": "include Demo recursive;",
-      "model": "package Example { import Swaml::Views; component def Sender { attribute sent: uint = 0; } component Demo { component sender: Sender; } view everything: General { $EXAMPLE } }"
     },
     "redefines": {
       "summary": "Replaces an inherited member, part or schedule entry instead of adding to it.",
@@ -351,7 +334,7 @@
       "model": "package Example { component def Demo { attribute count: int = 0; } component demo: Demo; $EXAMPLE }"
     },
     "to": {
-      "summary": "Leaves the current state for the named one, and in associate it introduces the cases.",
+      "summary": "Leaves the current state for the named one, introduces the cases in associate and names the receiver in expect.",
       "example": "after 250ms to unlocked;",
       "model": "package Example { component def Lock { attribute locked: bool = true; operation control() { state locked1 { $EXAMPLE } state unlocked { on entry { locked = false; } exit; } } schedule { on start control(); } } }"
     },
@@ -396,27 +379,20 @@
       "example": "verify 'Starts empty' by 'Empty at start';",
       "model": "package Example { requirement 'Starts empty' { attribute count: int = 0; } component def Demo { attribute count: int = 0; } component demo: Demo; test 'Empty at start' of demo { assert demo.count == 0; } $EXAMPLE }"
     },
-    "view": {
-      "summary": "Declares a diagram of the model, typed by a view kind such as General or Sequence.",
-      "example": "view overview: General of demo;",
-      "model": "package Example { import Swaml::Views; component def Demo { attribute ready: bool = false; } component demo: Demo; $EXAMPLE }",
-      "where": "Directly in a package that imports Swaml::Views."
-    },
     "wait": {
       "summary": "Pauses the activation for a duration and lets other work of the component run meanwhile.",
       "example": "wait 10ms;",
       "model": "package Example { component def Blinker { attribute on1: bool = false; operation blink() { on1 = true; $EXAMPLE on1 = false; } schedule { on start blink(); } } }"
     },
-    "where": {
-      "summary": "Filters what an include adds to a view by comparing name, kind or path.",
-      "where": "At the end of an include.",
-      "example": "include Demo recursive where kind == \"operation\";",
-      "model": "package Example { import Swaml::Views; component def Sender { attribute sent: uint = 0; operation send1() { sent = sent + 1; } } component Demo { component sender: Sender; } view operations: Flow { $EXAMPLE } }"
-    },
     "while": {
       "summary": "Repeats a block as long as a condition is true, testing it before each round, and stops after at most the rounds of a limit written after a comma.",
       "example": "while (count < 3) {\n  count = count + 1;\n}",
       "model": "package Example { component def Counter { attribute count: int = 0; operation fill() { $EXAMPLE } } }"
+    },
+    "within": {
+      "summary": "In expect, waits up to a duration for the message to be sent.",
+      "example": "expect door.sender.wd.alive(true) from check to door.watchdog within 20ms;",
+      "model": "package Example { port def Beat { provides event alive(ok: bool); } component def Sender { port wd: Beat; operation check() { send wd.alive(true); } schedule { on every 10ms check(); } } component def Watchdog { reversed port wd: Beat; attribute seen: bool = false; operation note(ok: bool) { seen = ok; } schedule { on receive wd.alive(ok) note(ok); } } component def Door { component sender: Sender; component watchdog: Watchdog; connect (sender.wd, watchdog.wd); } component door: Door; use case Alive of door { $EXAMPLE } }"
     }
   }
 }

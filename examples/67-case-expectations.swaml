@@ -1,0 +1,76 @@
+package DoorCheck {
+  /** Issue #88: a use case states the messages the parts of its subject exchange, and the run checks them. */
+  port def Alive {
+    provides event alive(ok: bool);
+  }
+  port def Motor {
+    provides event stop();
+  }
+  port def Pinch {
+    provides event obstacle();
+  }
+  component def AntiPinch {
+    reversed port sensor: Pinch;
+    port wd: Alive;
+    port motor: Motor;
+    attribute blocked: bool = false;
+    operation check() {
+      send wd.alive(not blocked);
+    }
+    operation detect() {
+      blocked = true;
+      send motor.stop();
+      check();
+    }
+    schedule {
+      on every 10ms check();
+      on receive sensor.obstacle() detect();
+    }
+  }
+  component def WdgM {
+    reversed port wd: Alive;
+    attribute faults: uint = 0;
+    operation supervise(ok: bool) {
+      if (not ok) {
+        faults = faults + 1;
+      }
+    }
+    schedule {
+      on receive wd.alive(ok) supervise(ok);
+    }
+  }
+  component def MotorDriver {
+    reversed port motor: Motor;
+    attribute running: bool = true;
+    operation halt() {
+      running = false;
+    }
+    schedule {
+      on receive motor.stop() halt();
+    }
+  }
+  component def Door {
+    reversed port sensor: Pinch;
+    component antiPinch: AntiPinch;
+    component wdgM: WdgM;
+    component driver: MotorDriver;
+    connect (sensor, antiPinch.sensor);
+    connect (antiPinch.wd, wdgM.wd);
+    connect (antiPinch.motor, driver.motor);
+  }
+  component def PinchSensor {
+    /** Actor: the pinch sensor strip. */
+    port sensor: Pinch;
+  }
+  component door: Door;
+  component strip: PinchSensor;
+  connect (strip.sensor, door.sensor);
+  use case 'Obstacle stops the motor' of door {
+    /** The anti-pinch function reports to the watchdog manager, then stops the motor when the strip detects an obstacle. */
+    expect door.antiPinch.wd.alive(true) from check to door.wdgM within 20ms;
+    send strip.sensor.obstacle();
+    expect door.antiPinch.motor.stop() from detect to door.driver within 1ms;
+    expect door.antiPinch.wd.alive(false) from detect to door.wdgM;
+  }
+  associate strip to 'Obstacle stops the motor';
+}

@@ -1,0 +1,28 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Banking",
+      "name": "withdrawal",
+      "kind": "Sequence",
+      "of": "Withdraw"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AtmTests",
+      "name": "refusal",
+      "kind": "Sequence",
+      "of": "Bank refusal"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "AtmTests",
+      "name": "checks",
+      "kind": "Case",
+      "of": "AtmTests"
+    }
+  ]
+}

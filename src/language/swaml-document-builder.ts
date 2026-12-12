@@ -77,10 +77,19 @@ const REMOVED_FORMS: readonly { form: RemovedForm; pattern: RegExp; message: str
     { form: 'call', pattern: new RegExp(String.raw`\bon\s+(call)\s+${NAME}\s*\.`, 'dg'), message: 'on call is 3.2 syntax: 0.4 writes on receive, which answers a request when the member is an operation.' },
     { form: 'times', pattern: /\b(?:while|until)\s*\([^;{}]*,[^;{}]*?[\w')\]]\s+(times)\s*\)/dg, message: 'A limit with times is 3.2 syntax: 0.4 writes the limit alone, as in while (c, 5).' },
     { form: 'idempotent', pattern: /\b(?:provides|requires)\s+(idempotent)\s+(?:attribute|event|operation)\b/dg, message: 'idempotent is 3.2 syntax: 0.4 has no idempotent operations, and a connection with delivery atLeastOnce may serve a request more than once.' },
-    { form: 'interruptible', pattern: /(?<=[;{}]\s*)(interruptible)\s*\{/dg, message: 'interruptible is 3.2 syntax: 0.4 cancels work with a state whose event line on receive leaves it.' }
+    { form: 'interruptible', pattern: /(?<=[;{}]\s*)(interruptible)\s*\{/dg, message: 'interruptible is 3.2 syntax: 0.4 cancels work with a state whose event line on receive leaves it.' },
+    // 0.5 (VEW-D01): a view, a view def and the import of Swaml::Views. The pattern needs a name between view and its
+    // colon, so an element, member or local named view (view: T, view = v) never matches.
+    { form: 'view', pattern: new RegExp(String.raw`(?<=[;{}]\s*)(view)\s+(?:def\s+${NAME}\s*;|${NAME}\s*:\s*${NAME}(?:\s*::\s*${NAME})*\s*(?:of\b[^;{}]*;|\{[^{}]*\}))`, 'dg'), message: 'A view is 0.4 syntax: 0.5 keeps views in the editor\'s diagram side file, not in source.' },
+    { form: 'viewImport', pattern: /(?<=[;{}]\s*)(import)\s+Swaml\s*::\s*Views\s*;/dg, message: 'import Swaml::Views is 0.4 syntax: 0.5 has no view definitions, since views are kept in the editor\'s diagram side file.' }
 ];
-/** A 3.2 form that 0.4 removes (KWR-D01). */
-export type RemovedForm = 'record' | 'void' | 'publish' | 'call' | 'times' | 'idempotent' | 'interruptible';
+/**
+ * A form that a later edition removes: a 3.2 form that 0.4 removes (KWR-D01), or a 0.4 view or Swaml::Views import that
+ * 0.5 removes (VEW-D01).
+ */
+export type RemovedForm = 'record' | 'void' | 'publish' | 'call' | 'times' | 'idempotent' | 'interruptible' | 'view' | 'viewImport';
+/** The removed forms that parse as 0.5 source and are reported in place of the error they cause, not as syntax errors. */
+const PARSED_FORMS: ReadonlySet<RemovedForm> = new Set(['void', 'viewImport']);
 /** The end of every removed-form message: what rewrites the source. */
 export const REMOVED_FORM_HINT = ' swaml migrate <file> rewrites it.';
 /**
@@ -108,6 +117,7 @@ export function withoutRemovedForms(text: string, forms: readonly { form: Remove
             case 'publish': return [{ start: f.offset, end: f.offset + f.length, text: 'send   ' }];
             case 'call': return [{ start: f.offset, end: f.offset + f.length, text: 'receive' }];
             case 'interruptible': return [{ start: f.offset, end: f.offset + f.length, text: 'if (true)    ' }];
+            case 'view': case 'viewImport': return [{ start: f.offset, end: f.end, text: text.slice(f.offset, f.end).replace(/[^\n]/g, ' ') }];
             case 'times': case 'idempotent': return [{ start: f.offset, end: f.offset + f.length, text: ' '.repeat(f.length) }];
             default: return [];
         }
@@ -180,11 +190,13 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
         // is reported with the other forms when the parser reports errors.
         const forms = removedForms(document.textDocument.getText()), parsing = document.parseResult.parserErrors.length > 0;
         const at = (offset: number) => document.textDocument.positionAt(offset), covers = (d: Diagnostic, f: { offset: number; length: number }) => document.textDocument.offsetAt(d.range.start) <= f.offset && document.textDocument.offsetAt(d.range.end) >= f.offset + f.length;
-        const reported = forms.filter(f => parsing || f.form === 'void' && diagnostics.some(d => d.data?.code === 'linking-error' && covers(d, f)));
+        // An import of Swaml::Views parses too: its error replaces the validator's unknown package there (VEW-D01).
+        const unknownImport = (d: Diagnostic) => d.code === 'SW2001' && String(d.message).startsWith('Unknown imported package Swaml::Views.');
+        const reported = forms.filter(f => parsing || f.form === 'void' && diagnostics.some(d => d.data?.code === 'linking-error' && covers(d, f)) || f.form === 'viewImport' && diagnostics.some(d => unknownImport(d) && covers(d, f)));
         // A count after a part without a definition (INL-D02) replaces the parser's errors the same way.
         const counts = parsing ? inlineCounts(document.textDocument.getText()) : [];
         if (reported.length || counts.length) {
-            const syntax = counts.length > 0 || reported.some(f => f.form !== 'void');
+            const syntax = counts.length > 0 || reported.some(f => !PARSED_FORMS.has(f.form));
             const countErrors = counts.map(c => ({ severity: 1, range: { start: at(c.offset), end: at(c.offset + c.length) }, message: c.message, data: { code: 'parsing-error', inlineCount: true }, source: 'swaml' }) as Diagnostic);
             // The source parsed with its removed forms and counts written as 0.4 would parse them keeps the syntax errors
             // that are not theirs, at their own places (review C-2); the errors these forms caused are dropped.
@@ -197,7 +209,7 @@ export class SwamlDocumentValidator extends DefaultDocumentValidator {
                 }
             }
             diagnostics = [...diagnostics.filter(d => d.message === LEGACY_MACHINE_MESSAGE), ...[...reported.map(f => ({ severity: 1, range: { start: at(f.offset), end: at(f.offset + f.length) }, message: f.message + REMOVED_FORM_HINT, data: { code: 'parsing-error', removedForm: f.form }, source: 'swaml' }) as Diagnostic), ...countErrors, ...rest].sort((x, y) => document.textDocument.offsetAt(x.range.start) - document.textDocument.offsetAt(y.range.start)),
-                ...diagnostics.filter(d => d.message !== LEGACY_MACHINE_MESSAGE && !(syntax && d.data?.code === 'parsing-error') && !(d.data?.code === 'linking-error' && reported.some(f => f.form === 'void' && covers(d, f))))];
+                ...diagnostics.filter(d => d.message !== LEGACY_MACHINE_MESSAGE && !(syntax && d.data?.code === 'parsing-error') && !(d.data?.code === 'linking-error' && reported.some(f => f.form === 'void' && covers(d, f))) && !(unknownImport(d) && reported.some(f => f.form === 'viewImport' && covers(d, f))))];
         }
         return diagnostics.map(d => {
             if (d.code !== undefined)

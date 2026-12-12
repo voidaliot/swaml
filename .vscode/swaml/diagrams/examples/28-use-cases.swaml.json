@@ -1,0 +1,21 @@
+{
+  "version": 13,
+  "structuredDefaults": "inherited",
+  "anchors": {},
+  "views": [
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Cash Machine",
+      "name": "use cases",
+      "kind": "Case",
+      "of": "Cash Machine"
+    },
+    {
+      "schema": "swaml-saved-view/1",
+      "package": "Cash Machine",
+      "name": "withdrawal",
+      "kind": "Sequence",
+      "of": "Withdraw cash"
+    }
+  ]
+}

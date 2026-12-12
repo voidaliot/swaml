@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.4",
+  "languageVersion": "0.5",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -140,7 +140,7 @@
       "kernel": [
         "Feature"
       ],
-      "semantic": "PortUsage: preserve directed port members, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
+      "semantic": "PortUsage: a usage of a port definition, optionally a family of a count of separate port elements written port p: D[n] (0.5, PRT-S01). Each element is a port feature of its own with index identity p[i] (PRT-S05); a family lowers to n port usages, never to a multiplicity of one feature. It preserves direction, ownership, order, occurrence identity and source provenance.",
       "normative": "docs/spec/02-communication.md"
     },
     {
@@ -156,7 +156,7 @@
       "kernel": [
         "Connector"
       ],
-      "semantic": "Connect: a connector between two ports with an optional connection policy and an optional body of member policies, each selecting the effective policy of one member route (WP6-S05, WP6-S07); it preserves ownership, order, occurrence identity and source provenance.",
+      "semantic": "Connect: a connector between two ports with an optional connection policy and an optional body of member policies, each selecting the effective policy of one member route (WP6-S05, WP6-S07). An end may name a whole part or port family: the connect then lowers to one connector per joined element pair, element i to element i, or every element to one single port (0.5, PRT-S04, PRT-S05), each with route identity name[i]. It preserves ownership, order, occurrence identity and source provenance.",
       "normative": "docs/spec/02-communication.md"
     },
     {
@@ -483,6 +483,15 @@
       "normative": "docs/spec/03-behavior.md"
     },
     {
+      "source": "Expect",
+      "kind": "element",
+      "kernel": [
+        "Feature"
+      ],
+      "semantic": "Expect: a statement of a case script that checks that the run sends a message between two parts of the subject: the sender occurrence, its port and member, optional values and sending operation, the receiver and an optional deadline (0.5, EXP-G01, EXP-S01). It sends nothing and binds nothing; it lowers to an assertion action of the script on the message transfer the route carries (EXP-M01), preserving script order, occurrence identity and source provenance.",
+      "normative": "docs/spec/04-systems-and-conformance.md"
+    },
+    {
       "source": "StateAction",
       "kind": "lowering",
       "kernel": [
@@ -573,78 +582,6 @@
       "normative": "docs/spec/04-systems-and-conformance.md"
     },
     {
-      "source": "ViewDef",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "ViewDef: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "View",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "View: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "ViewSelection",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "ViewSelection: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterExpression",
-      "kind": "value",
-      "kernel": [
-        "Expression"
-      ],
-      "semantic": "FilterExpression: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterOr",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterOr: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterAnd",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterAnd: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterPrimary",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterPrimary: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
-      "source": "FilterComparison",
-      "kind": "element",
-      "kernel": [
-        "Feature"
-      ],
-      "semantic": "FilterComparison: preserve seven library view definitions, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
-      "normative": "docs/spec/04-systems-and-conformance.md"
-    },
-    {
       "source": "Duration",
       "kind": "lexical",
       "kernel": [],
@@ -659,12 +596,21 @@
       "normative": "docs/spec/01-structure-and-types.md"
     },
     {
+      "source": "PortIndex",
+      "kind": "element",
+      "kernel": [
+        "Feature"
+      ],
+      "semantic": "PortIndex: the index of a port family element in a member path, a literal or, in behaviour, a name (0.5, PRT-S06 to PRT-S08). A literal selects the element; a name in an input position binds the element index of the message taken, and in an output position reads a visible integral value. It lowers to the element feature, or to a choice among element features by the bound or read index, preserving source provenance.",
+      "normative": "docs/spec/02-communication.md"
+    },
+    {
       "source": "MemberPath",
       "kind": "reference",
       "kernel": [
         "Feature"
       ],
-      "semantic": "MemberPath: preserve directed port members, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
+      "semantic": "MemberPath: a port member of the owner, p.m, or of a port family element, p[i].m (0.5, PRT-S06); it references the member feature of that port element and preserves types, order and source provenance.",
       "normative": "docs/spec/02-communication.md"
     },
     {
@@ -675,6 +621,15 @@
       ],
       "semantic": "EndpointPath: preserve executable case scripts, ownership, types, order, occurrence identity and source provenance as defined in its normative chapter.",
       "normative": "docs/spec/04-systems-and-conformance.md"
+    },
+    {
+      "source": "CallPath",
+      "kind": "reference",
+      "kernel": [
+        "Feature"
+      ],
+      "semantic": "CallPath: the target of a call, an operation name, a required port member p.m or p[i].m, or, in a case script, a path to an operation or actor port that indexes a part family with a literal (WP1-S06) and a port family with a literal or a name (PRT-S06, PRT-S10). It references the called feature and preserves source provenance.",
+      "normative": "docs/spec/03-behavior.md"
     },
     {
       "source": "Path",

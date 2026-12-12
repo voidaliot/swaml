@@ -1,4 +1,4 @@
-# AI authoring with swa.ml 0.4
+# AI authoring with swa.ml 0.5
 
 Treat swa.ml as typed source that must be validated, rather than prose to approximate. Start with [the usage guide](USER_GUIDE.md), inspect a relevant [complete example](../examples/), and read the affected normative chapter. Pin parser 3.2 and the exact package revision. Use the portable repository skills [swaml-author](../skills/swaml-author/SKILL.md) and [swaml-validate](../skills/swaml-validate/SKILL.md); they are versioned with the language and may be installed in the user's agent skill directory. They do not authorize publication or external messages.
 
@@ -35,16 +35,17 @@ Run a bounded simulation only after validation. Choose the run target: a package
 
 | Group | Repair direction |
 | --- | --- |
-| SW2000 | Fix the first syntax error; a 2.2 state machine is rewritten with swaml migrate |
+| SW2000 | Fix the first syntax error; a 2.2 state machine, a removed 3.2 form and a 0.4 view are rewritten with swaml migrate (a view becomes a saved view in the editor's side file) |
 | SW2001 | Load/import the correct package, disambiguate a name, remove shadowing |
 | SW2002 | Correct explicit types, record shape, fallback/result or array bounds |
 | SW2003 | Add explicit redefines only for a real compatible inherited member; to add to an inherited part, write it again without a type and without redefines (3.2); break cycles |
 | SW2004/2005 | Repair member direction/type/route/closure, emission provenance or exclusive input owner |
 | SW2006 | Correct nested scope, return/out use, effects or whole-expression suspension |
 | SW2007/2008 | Repair schedule identity/signature/after graph, or the operation with states (one start/every entry, no parameters, never called) and where `exit;`/`to s;` stand |
-| SW2009/2010 | Resolve occurrence/Node paths, case subjects, associate/satisfy/verify targets in the same package, view subject, or a script actor that must be associated and interface-only |
+| SW2009/2010 | Resolve occurrence/Node paths, case subjects, associate/satisfy/verify targets in the same package (up to 0.4 also a view subject), or a script actor that must be associated and interface-only |
 | SW2011/2012 | Recheck live state after resumption; account for inactive interrupt input |
 | SW2013 | Supply complete typed policy values and safe positive durations |
+| SW2026 | A loop of a parallel part waits for an attribute that another part writes: on a Task that part never runs while the loop runs (with an empty body, unplaced too unless the write comes first in the turns); restructure the parts, or make the Task extended and wait a positive time in the loop |
 
 Keep diagnostics/evidence honest. Consult [implementation status](IMPLEMENTATION_STATUS.md) before claiming full V/E/G/K support. Publishing a page or release is a separate user-authorized action; this project requires a design preview before publication.
 
