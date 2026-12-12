@@ -1117,7 +1117,9 @@ export class SwamlValidator {
         const result = constantValue(e, c);
         // A well-typed duration can hide non-constant types inside a comparison.
         // Report those even in an unselected arm. Do not evaluate its arithmetic.
-        if (result.problem?.kind === 'type' && before === this.errorCount)
+        // An unrepresentable literal already receives the token-level WP4-S01 range diagnostic.
+        if (result.problem?.kind === 'type' && before === this.errorCount
+            && !(a.isLiteral(result.problem.node) && result.problem.node.duration))
             this.constantProblem(e, { kind: 'value', node: result.problem.node }, c);
         else if (result.problem)
             this.constantProblem(e, result.problem, c);
