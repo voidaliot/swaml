@@ -1,24 +1,28 @@
 // The published edition that the site shows, and its exact files.
 // The site reader shows the published book, never the working tree: book sources are read from the edition's tag when
-// it is available and always verified against the sha256 digests of the edition's PDF manifest.
+// it is available and always verified against the sha256 digests of the edition's manifest.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { releaseTag, resolveReleaseTag } from './release-tags.mjs';
 import { editionRank } from '../out/src/language/edition.js';
 
-const published = (root, edition) => ['pdf', 'manifest.json'].every(suffix => existsSync(new URL(`output/pdf/SWAML-${edition}-Specification.${suffix}`, root)));
+import { publishedEditions, referenceEditions } from './check-frozen-publications.mjs';
 
-/** The latest MAJOR.MINOR edition whose PDF and manifest are published under output/pdf, by editionRank: 0.4 follows 3.2. */
+const reference = (root, edition) => new URL(`docs/publications/${edition}.json`, root);
+/** Latest reference publication by editionRank, including the historical books. */
 export function publishedEdition(root) {
-    const editions = readdirSync(new URL('output/pdf/', root)).map(f => /^SWAML-(\d+\.\d+)-Specification\.pdf$/.exec(f)?.[1]).filter(e => e && published(root, e))
-        .sort((x, y) => editionRank(x) - editionRank(y));
-    if (!editions.length) throw Error('No published MAJOR.MINOR edition under output/pdf');
-    return editions.at(-1);
+    const editions = [...publishedEditions.keys(), ...referenceEditions.keys()];
+    if (!editions.length) throw Error('No published swa.ml edition found.');
+    return editions.sort((x, y) => editionRank(x) - editionRank(y)).at(-1);
 }
 
 export function readManifest(root, edition) {
+    if (referenceEditions.has(edition)) {
+        if (!existsSync(reference(root, edition))) throw Error('Missing published reference for ' + edition);
+        return JSON.parse(readFileSync(reference(root, edition), 'utf8'));
+    }
     return JSON.parse(readFileSync(new URL(`output/pdf/SWAML-${edition}-Specification.manifest.json`, root), 'utf8'));
 }
 

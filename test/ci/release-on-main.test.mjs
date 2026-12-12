@@ -40,6 +40,7 @@ test('the version in package.json releases under the tag the site links for its 
 
 test('the pin of an edition is read from the frozen-publication check', () => {
     const module = readFileSync(new URL('../../scripts/check-frozen-publications.mjs', import.meta.url), 'utf8');
+    assert.ok(pinsEdition(module, '0.5'));
     assert.ok(pinsEdition(module, '3.2'));
     assert.ok(pinsEdition(module, '2.0.0'));
     assert.ok(!pinsEdition(module, '9.9'));
@@ -64,6 +65,18 @@ const ready = (overrides = {}) => ({
     plan: releasePlan('0.4.0'), released: false, tagCommit: null, commit, requested: false, source: commit, checksPassed: true, canTag: true,
     commitVersion: '0.4.0', standard: '0.4', notes: true, changelog: '2026-12-10', commitDay: '2026-12-10', pinned: true, ...overrides,
 });
+test('an edition ships its checked text and source inventory without a PDF', () => {
+    const plan = releasePlan('0.5.0');
+    assert.deepEqual(plan.assets,['docs/SWAML-0.5-Reference.md','docs/publications/0.5.json']);
+    const facts = ready({plan,commitVersion:plan.version,standard:plan.edition});
+    assert.deepEqual(decide(facts),{action:'release',createTag:true});
+    assert.equal(decide({...facts,pinned:false}).action,'skip');
+    assert.equal(decide({...facts,notes:false}).action,'skip');
+    assert.throws(()=>decide({...facts,checksPassed:false}), /Language checks/);
+    assert.match(publication,/pdf:\n    if: github.event_name == 'workflow_dispatch' && inputs.check_pdf == true/u);
+    assert.doesNotMatch(publication.split('  pdf:\n')[0],/ci-pdf-requirements|check-spec-pdf/u);
+});
+
 const skip = facts => { const decision = decide(facts); assert.equal(decision.action, 'skip'); return decision; };
 
 test('the run of the release commit\'s own push releases it, and a tag without its release is released on any run', () => {

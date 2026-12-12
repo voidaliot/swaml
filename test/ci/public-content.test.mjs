@@ -62,6 +62,7 @@ test('only the diagram side-file folder of the editor folder is allowed (ADR 003
     for (const line of [
         folder + '/swaml/diagrams/examples/02-realtime-controller.swaml.json',
         '`' + folder + '/swaml/diagrams`',
+        '&lt;root&gt;/' + folder + '/swaml/diagrams/&lt;source path&gt;.json',
         'the side file <root>/' + folder + '/swaml/diagrams/<source path>.json',
         '"' + folder + '/swaml/diagrams/a/b-c.json"',
     ]) assert.equal(isDisallowed(line), false, line);

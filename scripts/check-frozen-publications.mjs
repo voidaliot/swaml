@@ -12,6 +12,11 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+/** Digest of each edition's independent source inventory. This pins the text and all website inputs. */
+export const referenceEditions = new Map([
+    ['0.5', {reference: 'eeff74419e13ea91aa6dc62d87bc2af11d09323789d2e3c449037011f649a719'}],
+]);
+
 /** SHA-256 of output/pdf/SWAML-<edition>-Specification.{pdf,manifest.json,sha256}. */
 export const publishedEditions = new Map([
     ['0.1.0', {pdf: 'df8dff483eb4b31a93a7ccf140698ff47b53086faf0493dccea978fe2549d9bc', 'manifest.json': '5339a88cde129dec1b34ff70997ec261c66a0201d3408b070ef76d2e3aa3249a', sha256: '8e3deee48e361c0692ff093c03ce334333c207cacc079a479a20a5ffd7a56332'}],
@@ -142,9 +147,35 @@ async function filesUnder(root, directory) {
 }
 
 /** Throws on the first difference; returns the number of pinned and compared files. */
-export async function checkFrozenPublications(root, {editions = [...publishedEditions.keys()], copies: frozenEntries = frozenCopies} = {}) {
+export async function checkFrozenPublications(root, {editions = [...publishedEditions.keys(), ...referenceEditions.keys()], copies: frozenEntries = frozenCopies, releaseDate} = {}) {
     let pinned = 0, copies = 0, exceptions = 0;
     for (const edition of editions) {
+        const reference = referenceEditions.get(edition);
+        if (reference) {
+            const file = `docs/publications/${edition}.json`;
+            if (await digest(root, file) !== reference.reference) throw Error(`Published ${edition} reference manifest changed`);
+            const manifest = JSON.parse(await readFile(join(root, file), 'utf8'));
+            if (manifest.release !== edition || manifest.releaseNumber !== edition + '.0') throw Error('Wrong reference edition ' + edition);
+            const recorded = new Map(manifest.sources.map(s => [s.path, s.sha256]));
+            // A candidate must reproduce every source. Later editions share mutable sources,
+            // so archive checks compare only the edition-specific copies below.
+            if (releaseDate !== undefined) {
+                if (manifest.publicationDate !== releaseDate || manifest.languageVersion !== edition
+                    || manifest.simulationProfile !== 'swaml-reference/' + edition || manifest.tag !== 'v' + manifest.releaseNumber
+                    || manifest.implementationRevision !== manifest.releaseNumber || recorded.size !== manifest.sources.length)
+                    throw Error('Stale reference metadata for ' + edition);
+                for (const [path, expected] of recorded) {
+                    if (await digest(root, path) !== expected) throw Error('Stale reference source: ' + path);
+                }
+            }
+            const number = edition.replace('.', '_');
+            for (const path of [`docs/SWAML-${edition}-Reference.md`, `docs/RELEASE_${number}_0.md`, `docs/MIGRATION_${number}.md`]) {
+                if (await digest(root, path) !== recorded.get(path)) throw Error(`Frozen ${edition} copy differs from its publication: ${path}`);
+                copies++;
+            }
+            pinned++;
+            continue;
+        }
         const pins = publishedEditions.get(edition);
         if (!pins) throw Error(`No pinned publication for edition ${edition}`);
         const base = `output/pdf/SWAML-${edition}-Specification`;
@@ -189,5 +220,5 @@ export async function checkFrozenPublications(root, {editions = [...publishedEdi
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     const root = fileURLToPath(new URL('..', import.meta.url));
     const {pinned, copies, exceptions} = await checkFrozenPublications(root);
-    console.log(`Frozen publications: ${pinned} published files pinned for ${publishedEditions.size} editions; ${copies} frozen copies equal their manifests; ${exceptions} named exceptions.`);
+    console.log(`Frozen publications: ${pinned} published files pinned for ${publishedEditions.size + referenceEditions.size} editions; ${copies} frozen copies equal their manifests; ${exceptions} named exceptions.`);
 }

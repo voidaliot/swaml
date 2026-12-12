@@ -1,5 +1,15 @@
 # Publication and historical editions
 
+Since 0.5, the [release policy](RELEASE_NUMBERS.md) publishes a Markdown reference and a checked source manifest. PDF export is optional and has no part in tagging or deploying the site. To inspect old PDF publications, manually run Publication and compatibility with `check_pdf` selected.
+
+## From release 0.5.0
+
+The language edition follows the major and minor numbers of the package. A new edition publishes the Markdown reference and its source manifest. PDF export is optional. Historical PDF files and their checksums stay frozen.
+
+After checking the release date and running `npm run docs:build`, run `node scripts/freeze-reference.mjs` once for the untagged edition. Check the chapter and model list in `docs/publications/X.Y.json`, record its digest under `referenceEditions` in `scripts/check-frozen-publications.mjs`, and run the showcase build and all release checks. Commit the manifest, pin, reference, notes and site data with the release. A dated main commit with these inputs publishes after successful language and compatibility checks. A patch release continues to use its own release notes.
+
+## Archived PDF workflow through 0.4
+
 swa.ml 0.4 is the current release edition, the edition of release 0.4.0 (tag `v0.4.0`), with parser/host semantics 0.4 and profile swaml-reference/0.4; its reference is SWAML-0.4-Reference.md and its PDF, manifest and checksum are under output/pdf (see "0.4 commands" below). From 0.4 the edition is the major and minor number of the release ([release numbers](RELEASE_NUMBERS.md)), so the files keep X.Y names and the tag names the release. swa.ml 3.2 is the previous edition, with SWAML-3.2-Reference.md and its PDF, manifest and checksum (see "3.2 commands"), 3.1 the edition before it (see "3.1 commands") and 3.0 the one before that (see "3.0 commands"). swa.ml 2.2 came before 3.0. Its dedicated [reference](SWAML-2.2-Reference.md), PDF, source manifest and checksum use new 2.2 paths. Published 2.1 artifacts remain frozen: the [2.1 reference book](SWAML-2.1-Reference.md), PDF, source manifest and checksum use dedicated X.Y files, SWAML-2.1-Reference.md and SWAML-2.1-Specification.pdf, .manifest.json and .sha256. The published 2.0 standard uses the legacy v2.0.0 tag and filenames; preserve those artifacts. Its frozen [reference](../history/2.0.0/docs/SWAML-2.0.0-Reference.md) stays under history/2.0.0, and docs/SWAML-2.0.0-Reference.md remains as a pointer so that existing links work. No compatibility parser is part of the language; the [2.1 release notes](RELEASE_2_1.md) describe the migration from 2.0.
 
 Preserve every published 1.x Markdown/PDF, source manifest, checksum and historical figure file. Their embedded sources retain their own grammar and provenance. The pinned 1.3.1 builder refuses a different workspace edition; do not relabel current development as an archived release. [The tooling pin](../scripts/publication-tooling-1.3.1.json) and archive/rebuild scripts retain the original source/tool hashes. Archive-aware checks compare an older PDF to its own embedded manifest rather than the evolving current chapters.

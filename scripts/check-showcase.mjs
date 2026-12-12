@@ -15,10 +15,10 @@ const source=await readFile(new URL('examples/02-realtime-controller.swaml',root
 // 0.5 (ADR 0030): the example's seven views are saved views of its side file, one of each kind.
 const saved=readSavedViews(JSON.parse(await readFile(new URL(sideFilePath('examples/02-realtime-controller.swaml'),root),'utf8')).views);assert.deepEqual(saved.problems,[]);assert.deepEqual(saved.views.map(v=>v.kind).sort(),['General','Interconnect','Case','Sequence','Grid','Flow','Timing'].sort());
 const data=JSON.parse(await readFile(new URL('showcase/src/generated/model.json',root),'utf8'));assert.equal(data.run.profile,REFERENCE_PROFILE);assert.equal(data.run.stores['Demo.heater'].power,.25);assert.equal(data.projection.nodes.filter(n=>n.kind==='component'&&/^Control::Demo\.[^.]+$/.test(n.id)).length,3);console.log(data.edition+' site model, seven saved views and observed final store checked.');
-// The site links only to a published PDF: the edition's own when it is released, otherwise the latest published one.
-const pdf=edition=>new URL(`output/pdf/SWAML-${edition}-Specification.pdf`,root);
-assert.equal(data.status,existsSync(pdf(data.edition))?'released':'unreleased candidate','site status follows the publication of its edition');
-assert.ok(existsSync(pdf(data.publishedEdition)),`site links to a missing PDF for ${data.publishedEdition}`);
+import { publishedEdition, readManifest } from './site-publication.mjs';
+assert.equal(data.publishedEdition,publishedEdition(root));
+assert.equal(readManifest(root,data.publishedEdition).release,data.publishedEdition);
+assert.equal(data.status,data.edition===data.publishedEdition?'released':'unreleased candidate');
 if(data.status==='released')assert.equal(data.publishedEdition,data.edition);
 
 // The front page presents the current edition only: no other edition number appears in its text, data or downloads
@@ -63,6 +63,6 @@ assert.match(data.parallel.code, /^\s*parallel \{/mu, 'The front-page parallel e
 assert.equal(data.parallel.result, 'pass', 'The front-page parallel test must pass');
 for (const kind of ['fork', 'partEnd', 'join']) assert.ok(data.parallel.observations.some(o => o.kind === kind), `The parallel run shows no ${kind}`);
 assert.match(app, /<code>parallel<\/code>/u, 'The front page names parallel');
-// The hero says in a few words what the edition changes: resting states, inline parts, the removed words and migrate.
-assert.match(app, /New in 0\.4: a state with nothing to look at rests until something leaves it, a part may be written inline inside a component/u, 'The front page says what is new in the edition');
+assert.match(app, /In 0\.5, check a message with <code>expect<\/code>, connect whole port families/u, 'The front page explains the current edition');
+assert.doesNotMatch(app, /Specification\.pdf/u, 'The reader must work without a PDF export');
 console.log(`Front page: ${excerpts.length + 2} code excerpts from validated examples; edition ${data.edition} only.`);

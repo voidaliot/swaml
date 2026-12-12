@@ -16,10 +16,10 @@
 // - carries the version, the edition X.Y in spec/standard.json (docs/RELEASE_NUMBERS.md), its release notes and a
 //   changelog section `## X.Y.Z — YYYY-MM-DD` dated for its own UTC day (a release carries the date of the day it is
 //   made, AGENTS.md), and passed Language checks for its push to main;
-// - for X.Y.0, has the edition's PDF, manifest and checksum pinned in its scripts/check-frozen-publications.mjs and
+// - for X.Y.0, has the edition's publication files pinned in its scripts/check-frozen-publications.mjs and
 //   passes that check for the edition, the frozen reference and release notes included.
 //
-// A version that is not ready (no release notes, no dated changelog section, an X.Y.0 whose PDF is not pinned yet)
+// A version that is not ready (no release notes, no dated changelog section, an X.Y.0 whose reference is not pinned yet)
 // releases nothing. The Language checks run of the release commit's own push releases it, also when main has moved to
 // a newer version meanwhile; another push of the same version never does (it reports what it sees as a warning), so a
 // release that went wrong fails one run, not every run after it. Then re-run that run, or run Release by hand with the
@@ -62,9 +62,11 @@ export function releasePlan(version) {
     const notes = `docs/RELEASE_${major}_${minor}_${patch}.md`;
     const publication = patch === '0';
     const specification = `output/pdf/SWAML-${edition}-Specification`;
-    const assets = publication
+    // The historical 0.4.0 package retains its original assets. New editions publish
+    // the readable reference and its source manifest independently of optional exports.
+    const assets = !publication ? [] : edition === '0.4'
         ? [`${specification}.pdf`, `${specification}.manifest.json`, `${specification}.sha256`, `docs/SWAML-${edition}-Reference.md`]
-        : [];
+        : [`docs/SWAML-${edition}-Reference.md`, `docs/publications/${edition}.json`];
     return { version, tag: `v${version}`, edition, notes, publication, assets, releaseFiles: [notes, ...assets] };
 }
 
@@ -122,7 +124,8 @@ export function evaluate(facts) {
     if (facts.changelog === null) return notReady(`CHANGELOG.md has no ${version} section`);
     if (facts.changelog === 'Unreleased') return notReady(`its changelog section is not dated`);
     if (plan.publication && !facts.pinned)
-        return notReady(`the ${edition} PDF, manifest and checksum are not pinned in scripts/check-frozen-publications.mjs`);
+        return notReady(edition === '0.4' ? `the ${edition} PDF, manifest and checksum are not pinned in scripts/check-frozen-publications.mjs`
+            : `the ${edition} reference manifest is not pinned in scripts/check-frozen-publications.mjs`);
     if (facts.changelog === 'invalid') throw new ReleaseError(facts.changelogError);
     if (facts.standard !== edition)
         throw new ReleaseError(`spec/standard.json at ${facts.commit} names the edition ${facts.standard}, but release ${version} is edition ${edition}`);
@@ -280,9 +283,9 @@ function jsonVersion(text) {
     try { return JSON.parse(text ?? '').version ?? null; } catch { return null; }
 }
 
-/** Whether the text of scripts/check-frozen-publications.mjs pins the edition's PDF, manifest and checksum. */
+/** Whether the text of scripts/check-frozen-publications.mjs pins the edition's publication files. */
 export function pinsEdition(module, edition) {
-    return new RegExp(`^\\s*\\['${edition.replaceAll('.', '\\.')}',\\s*\\{\\s*pdf:`, 'mu').test(module ?? '');
+    return new RegExp(`^\\s*\\['${edition.replaceAll('.', '\\.')}',\\s*\\{\\s*(?:pdf|reference):`, 'mu').test(module ?? '');
 }
 
 /** What a commit says about release version: the facts whose last change on main makes its release commit. */
@@ -426,10 +429,10 @@ async function examine({ root, repository, head, firstParent }, plan, { named = 
     };
     if (commit && !released && plan.publication) {
         const module = await checkout();
-        facts.pinned = Boolean(module?.publishedEditions?.has(plan.edition));
+        facts.pinned = Boolean(module?.publishedEditions?.has(plan.edition) || module?.referenceEditions?.has(plan.edition));
         if (facts.pinned && decide(facts).action === 'release') {
             try {
-                await module.checkFrozenPublications(tree, { editions: [plan.edition] });
+                await module.checkFrozenPublications(tree, { editions: [plan.edition], releaseDate: facts.changelog });
             } catch (error) {
                 throw new ReleaseError(`The ${plan.edition} publication of ${commit} fails its frozen check: ${error.message}`);
             }
@@ -557,7 +560,7 @@ async function main() {
     const latest = !release || !olderThan(plan.version, apiOrNull(`repos/${repository}/releases/latest`, '--jq', '.tag_name'));
     const what = !release ? `${plan.tag} is released from ${commit}`
         : decision.createTag ? `Release ${plan.tag} from ${commit}, tagging it` : `Release ${plan.tag}, which names ${commit}`;
-    const contents = plan.publication ? `edition ${plan.edition}, with its PDF, manifest, checksum and reference` : 'notes only';
+    const contents = plan.publication ? `edition ${plan.edition}, with its reference and publication files` : 'notes only';
     console.log(`${what}: swa.ml ${plan.version}, ${contents}${latest ? '' : ', not as the latest release'}.`);
     summary(`### ${what}\n\nswa.ml ${plan.version}, ${contents}${latest ? '' : ', not as the latest release'}.\n\n<details><summary>Release notes</summary>\n\n${body}\n\n</details>`);
     output({ release: String(release), published: String(!release), tag: plan.tag, version: plan.version, sha: commit,
