@@ -63,6 +63,7 @@ assert.match(data.parallel.code, /^\s*parallel \{/mu, 'The front-page parallel e
 assert.equal(data.parallel.result, 'pass', 'The front-page parallel test must pass');
 for (const kind of ['fork', 'partEnd', 'join']) assert.ok(data.parallel.observations.some(o => o.kind === kind), `The parallel run shows no ${kind}`);
 assert.match(app, /<code>parallel<\/code>/u, 'The front page names parallel');
-assert.match(app, /In 0\.5, check a message with <code>expect<\/code>, connect whole port families/u, 'The front page explains the current edition');
+assert.match(app, /Check a message with <code>expect<\/code>, connect whole port families/u, 'The front page explains the current edition');
+assert.match(app, /Saved views and layouts stay together in diagram files/u);
 assert.doesNotMatch(app, /Specification\.pdf/u, 'The reader must work without a PDF export');
 console.log(`Front page: ${excerpts.length + 2} code excerpts from validated examples; edition ${data.edition} only.`);
