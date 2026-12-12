@@ -13,7 +13,7 @@ The language loads all eight packages automatically. Import the package you need
 | `Swaml::Math` | Real arithmetic, rounding, string length and concatenation | [Math](foundation.swaml#L18) |
 | `Swaml::Numeric` | Integer bounds, clamping and square roots | [Numeric](runtime.swaml#L1) |
 | `Swaml::Text` | Formatting integers, real values and booleans | [Text](runtime.swaml#L9) |
-| `Swaml::Time` | Reading the simulation clock in nanoseconds | [now](runtime.swaml#L15) |
+| `Swaml::Time` | Reading elapsed simulation time as a `duration` | [now](runtime.swaml#L15) |
 
 ## Model a task
 

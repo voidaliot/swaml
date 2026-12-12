@@ -183,7 +183,7 @@ type Yield = {
     durationNs?: number;
 };
 /**
- * WP4-R01: a computed duration is checked as an integer before any widening to uint. A value that is not positive
+ * WP4-R01: waits and timers require a positive duration. A value that is not positive
  * or not a safe integer number of nanoseconds is the runtime failure DurationRange, never Bounds.
  */
 function durationValue(v: Value): number {
