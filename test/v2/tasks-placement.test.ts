@@ -291,7 +291,7 @@ test('WP8-D05 T4: an activation that may suspend needs an extended task; so does
 test('WP4-S01 huge duration tokens keep the range diagnostic while editing a deployment', async () => {
     const huge = '9'.repeat(312) + 'ns';
     const board = task('sampling', { period: '1ms', responseBound: '1ms' });
-    for (const value of [huge, '(' + huge + ')']) {
+    for (const value of [huge, '(' + huge + ')', '(if (true) 1ms else ' + huge + ')']) {
         const source = ONE(`on every ${value} a() deadline ${value};`)(board, 'deploy x on sampling;');
         const messages = await errors(source);
         assert.ok(messages.includes('Duration must be positive safe integer nanoseconds.'), JSON.stringify(messages));

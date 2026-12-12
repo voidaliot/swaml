@@ -843,7 +843,8 @@ function evaluateConstant(e: a.Expression, occurrence: Structure, typesOnly = fa
         const selected = evaluateConstant(c.value ? e.then : e.otherwise, occurrence, typesOnly);
         if (selected.problem) return selected;
         const other = evaluateConstant(c.value ? e.otherwise : e.then, occurrence, true);
-        return other.problem || !!selected.duration !== !!other.duration || typeof selected.value !== typeof other.value ? type() : selected;
+        if (other.problem) return other;
+        return !!selected.duration !== !!other.duration || typeof selected.value !== typeof other.value ? type() : selected;
     }
     if (!a.isBinaryExpression(e))
         return type();
