@@ -15,7 +15,7 @@ const number = edition.replace('.', '_');
 const files = [
     'docs/LANGUAGE_SPECIFICATION.md', ...await list('docs/spec', /^\d+.*\.md$/u),
     'docs/GRAPHICAL_NOTATION.md', 'docs/GRAPHICAL_CATALOG.md',
-    `docs/RELEASE_${number}_0.md`, `docs/MIGRATION_${number}.md`, 'docs/MIGRATION_0_4.md', 'docs/MIGRATION_3_0.md',
+    `docs/RELEASE_${number}_0.md`, `docs/MIGRATION_${number}.md`, 'docs/MIGRATION_0_5.md', 'docs/RELEASE_0_5_0.md', 'docs/MIGRATION_0_4.md', 'docs/MIGRATION_3_0.md',
     ...['QUICK_START','USER_GUIDE','AI_GUIDE','ARCHITECTURE_PATTERNS','ONTOLOGY_AND_VIEWS','SIMULATION',
         'REQUIREMENTS_AND_DOCUMENTATION','KEYWORD_REFERENCE','GRAPHICAL_EXAMPLES','IMPLEMENTATION_STATUS','TOOLING','RELEASE_NUMBERS']
         .map(name => 'docs/' + name + '.md'),

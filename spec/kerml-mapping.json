@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.5",
+  "languageVersion": "0.6",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {

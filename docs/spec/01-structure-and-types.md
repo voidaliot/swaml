@@ -1,6 +1,6 @@
 # 1. Structure, names and types
 
-Normative chapter of [swa.ml 0.5](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md).
 
 ## 1.1 Names and documentation
 
@@ -13,9 +13,9 @@ A name is written as a basic name, an ASCII letter or underscore followed by ASC
 | ID | Rule |
 | --- | --- |
 | WP2-S01 | **Contextual words.** From 3.0, `view`, `state`, `in` and `out` are contextual: they keep their keyword roles (views, states, parameter directions, `for … in`) and are legal names in every name position: attribute, local, parameter, operation, state, component, port, port member and endpoint, view, enum literal, field, package segment, and both positions of `for (x: T in values)`. From 0.5 `view` is no word at all (VEW-G01). `when`, `initial` and `final`, reserved in 2.2, are no words of 3.0 and later editions and are basic names in every position (`RETIRED_IN_3_0`); `defer` is a basic name in every edition (WP5-S01). |
-| WP2-M01 | **Edition-aware spelling.** Name services (`formatName`, `formatQualifiedName` and `formatPath` in `src/language/names.ts`) take the workspace edition. For a 3.0 or later workspace they write a contextual word, and `when`, `initial` and `final`, as a basic name; for a 2.2 or earlier workspace they keep quoting `view`, `state`, `in`, `out`, `when`, `initial` and `final`, which are reserved there. A quoted spelling such as 'state' remains valid and denotes the same name. |
+| WP2-M01 | **Name spelling.** Source names follow the current grammar. `formatName`, `formatQualifiedName` and `formatPath` do not select an older language edition. Quoted and basic spellings name the same declaration. Diagnostic messages keep their stable quoting. |
 | WP5-S01 | *Rejected.* `defer` is not a word of the language; it is a basic name in every position, as in 2.2. Input that must be kept while a state cannot act on it is remembered in a variable (chapter 3.6). |
-| KWR-G01 | **Removed words (0.4).** `record`, `void`, `idempotent`, `publish`, `call` and `interruptible` are no words of 0.4 and later editions and are basic names in every position (`RETIRED_IN_0_4`); `times`, contextual in 3.2, is a basic name too. Name services quote them for a 3.2 or earlier workspace, where they are words. Each 3.2 form that used one is a syntax error in 0.4, reported once at its word with what 0.4 writes and the hint `swaml migrate <file> rewrites it.` (KWR-D01, chapter 4.4; [migration guide](../MIGRATION_0_4.md)): `record T { f = v; }` is written `{ f = v; }` (KWR-S02); `returns void` is left out (an operation without `returns` has no result); `idempotent` is dropped (KWR-S04); `publish p.e(x);` is `send p.e(x);` (KWR-S03); `on call p.m(x)` is `on receive p.m(x)` (KWR-S01); `while (c, 5 times)` is `while (c, 5)`; and `interruptible { … } on receive p.m(x) { … }` is a state whose event line leaves it (chapter 3.6). The language accepts no old spelling as an alias (issue [#80](https://github.com/voidaliot/swaml/issues/80), ADR [0029](../decisions/0029-inline-parts-and-definitions.md)). |
+| KWR-G01 | `record`, `void`, `idempotent`, `publish`, `call`, `interruptible` and `times` are ordinary names. The obsolete syntax has no aliases. Values in braces take their type from context (KWR-S02). A procedure omits `returns`. Use `send` for events, `on receive` to serve an operation and a state to cancel waiting work. |
 
 The words keep their keyword roles next to their name uses:
 

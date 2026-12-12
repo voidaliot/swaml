@@ -1,5 +1,7 @@
 # Standard and implementation version policy
 
+The standard and package are 0.6 and 0.6.0. See [release numbers](RELEASE_NUMBERS.md) and [publication](PDF_PUBLICATION.md). Historical decisions follow.
+
 The swa.ml standard uses **MAJOR.MINOR only**. The current release edition is **3.2**, dated **28 November 2026**; the previous edition is **3.1**, dated 28 November 2026, and before it **3.0**, dated 19 November 2026, and **2.2**, dated 10 November 2026. Publication is established by the immutable `v3.2` (and `v3.1`, `v3.0`, `v2.2`) tag and its verified reference/PDF/manifest/checksum, not by a local build or merge. The reference implementation, consuming tools and websites have separate release lifecycles. Read this before changing versions, changelog entries, published references or release workflows.
 
 On 10 November 2026, the owner selected explicitly associated component access for tests using unchanged syntax. This is a normative addition, so it allocates draft standard 2.2, implementation 3.1.0 and selected host/profile 2.2 / `swaml-reference/2.2`. Remote tags/releases contained no 2.2 or 3.1.0 allocation. The complete 2.1 reference, PDF, manifests, checksums, release notes, tag and figure paths remain unchanged. New draft references and figures use 2.2 paths; no new PDF, release tag or publication is authorized by this work.

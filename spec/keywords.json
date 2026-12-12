@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.5",
-  "edition": "0.5",
+  "languageVersion": "0.6",
+  "edition": "0.6",
   "entries": [
     {
       "keyword": "after",

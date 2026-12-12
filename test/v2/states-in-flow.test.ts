@@ -461,7 +461,7 @@ test('SIF-M01 projection labels the branch a leave stands in: [c] in then, [else
     assert.deepEqual(edges, [['a', 'q', 'p.m [v == 1]'], ['a', 's', 'p.m [v == 2]'], ['a', 's', 'p.m [else]'], ['s', 'q', 'p.k'], ['q', 's', 'p.n [else]']]);
 });
 
-test('D-1 (review 1): a file in 2.2 state-machine syntax gets one error that names the migration, and no dangling projection edge', async () => {
+test('A retired machine is invalid, with no dangling projection edges or obsolete migration advice', async () => {
     const r = await parse(`package Kp {
   port def In { requires event a(); }
   component def M {
@@ -474,7 +474,8 @@ test('D-1 (review 1): a file in 2.2 state-machine syntax gets one error that nam
     schedule { on start run(); }
   }
 }`);
-    assert.deepEqual(r.errors.map(e => [e.range.start.line + 1, String(e.code), e.message]), [[6, 'SW2000', 'This is swa.ml 2.2 state-machine syntax (initial S;, final state, ordered transitions with when and to T { … }), which 3.0 replaces by states that are steps of the flow; swaml migrate <file> rewrites it.']]);
+    assert.ok(r.errors.some(e => e.code === 'SW2000'));
+    assert.ok(r.errors.every(e => !String(e.message).includes('swaml migrate')));
     // No dangling edge: a transition the recovered parse keeps (0.4 reads { } after to S1 as a value in braces) ends at a
     // state node of the projection.
     const projection = projectModel([r.model]), ids = new Set(projection.nodes.map(n => n.id));

@@ -1,5 +1,5 @@
 // WP8 mutation check (review F8): applies one mutation at a time to the BUILD OUTPUT (out/) of this checkout, runs the
-// WP8 unit tests (tasks-placement, binding), the example cases and the extended 2.2 sets, records killed or survived,
+// WP8 unit tests (tasks-placement, binding), the example cases and the current behavior checks, records killed or survived,
 // and restores the file byte for byte.
 //
 // It edits out/ in place: never run it beside other work on the same build (other tests, probes, a watch build or a
@@ -122,8 +122,8 @@ for (const [id, what, file, from, to] of MUTATIONS.filter(m => !ONLY || ONLY.inc
         const all = process.argv.includes('--all');
         const unit = run(['--test', 'out/test/v2/tasks-placement.test.js', 'out/test/v2/binding.test.js']);
         const cases = unit || all ? run(['scripts/check-simulations.mjs']) : true;
-        const extended = unit && cases || all ? run(['scripts/compatibility-2-2-extended.mjs']) : true;
-        rows.push([id, what, !unit || !cases || !extended ? 'killed' : 'SURVIVED', [!unit && 'WP8 unit tests', !cases && 'example cases', !extended && 'extended 2.2 sets'].filter(Boolean).join(', ')]);
+        const extended = unit && cases || all ? run(['scripts/check-behavior.mjs']) : true;
+        rows.push([id, what, !unit || !cases || !extended ? 'killed' : 'SURVIVED', [!unit && 'WP8 unit tests', !cases && 'example cases', !extended && 'current behavior checks'].filter(Boolean).join(', ')]);
     }
     finally {
         writeFileSync(path, original);

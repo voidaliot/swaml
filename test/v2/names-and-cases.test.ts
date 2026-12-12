@@ -40,10 +40,8 @@ test('reserved and contextual words match the grammar', () => {
 test('name spelling quotes only when needed and round-trips', () => {
     assert.equal(formatName('Pump'), 'Pump');
     assert.equal(formatName('Withdraw cash'), "'Withdraw cash'");
-    // WP2-M01: a 3.0 workspace writes the contextual words view, state, in and out unquoted; 2.2 keeps quoting them.
     assert.equal(formatName('state'), 'state');
     assert.equal(formatName('operation'), "'operation'");
-    assert.equal(formatName('state', '2.2'), "'state'");
     assert.equal(formatName('name'), 'name');
     assert.equal(formatName("it's"), "'it\\'s'");
     assert.equal(formatQualifiedName('Cash Machine::Teller'), "'Cash Machine'::Teller");
@@ -53,7 +51,6 @@ test('name spelling quotes only when needed and round-trips', () => {
     assert.equal(parseNameInput('Withdraw cash'), 'Withdraw cash');
     assert.equal(parsePathInput("Shop :: 'Order Service' . port[ 2 ].ready"), 'Shop::Order Service.port[2].ready');
     assert.equal(formatPath(parsePathInput("'Cash Machine'::Branch.'state'")), "'Cash Machine'::Branch.state");
-    assert.equal(formatPath(parsePathInput("'Cash Machine'::Branch.'state'"), '2.2'), "'Cash Machine'::Branch.'state'");
     assert.equal(formatPath(parsePathInput("'Cash Machine'::Branch.'operation'")), "'Cash Machine'::Branch.'operation'");
     assert.equal(formatPath(parsePathInput('Cash Machine::Branch.atm')), "'Cash Machine'::Branch.atm");
     for (const bad of ['', ' padded', 'two  spaces', 'a.b', 'a::b', 'x[1]', 'tab\there'])

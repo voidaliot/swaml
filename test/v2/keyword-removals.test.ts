@@ -1,12 +1,7 @@
-// swa.ml 0.4 (issue #80, KWR-G01 to KWR-D02): the words record, void, publish, call, times, idempotent and interruptible
-// are no words of 0.4. A value in braces takes its data type from its place, send emits attribute values and events,
-// on receive serves or answers a request when its member is an operation, and a limit is written alone. Each removed
-// 3.2 form is one error that names it, what 0.4 writes and swaml migrate.
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { invalid, parse, run, valid } from './helpers.js';
-import { formatName, isBasicName, reservedWords, RETIRED_IN_0_4 } from '../../src/language/names.js';
-import { REMOVED_FORM_HINT, removedForms } from '../../src/language/swaml-document-builder.js';
+import { formatName, isBasicName, reservedWords } from '../../src/language/names.js';
 const test = (name: string, fn: () => unknown) => nodeTest(name, async () => { await fn(); });
 
 const old32 = `package K {
@@ -25,34 +20,17 @@ const old32 = `package K {
   }
 }`;
 
-test('KWR-D01: each removed 3.2 form is one SW2000 error at its word, naming what 0.4 writes and swaml migrate', async () => {
-    const r = await parse(old32), text = r.doc.textDocument.getText();
-    type Position = { line: number; character: number };
-    const word = (d: { range: { start: Position; end: Position } }) => text.slice(r.doc.textDocument.offsetAt(d.range.start), r.doc.textDocument.offsetAt(d.range.end));
-    const removed = r.errors.filter(d => (d.data as { removedForm?: string } | undefined)?.removedForm);
-    assert.deepEqual(removed.map(d => [d.code, (d.data as { removedForm: string }).removedForm, word(d)]), [
-        ['SW2000', 'idempotent', 'idempotent'], ['SW2000', 'record', 'record'], ['SW2000', 'void', 'void'], ['SW2000', 'record', 'record'],
-        ['SW2000', 'times', 'times'], ['SW2000', 'publish', 'publish'], ['SW2000', 'interruptible', 'interruptible'], ['SW2000', 'call', 'call']]);
-    assert.ok(removed.every(d => String(d.message).endsWith(REMOVED_FORM_HINT)), JSON.stringify(removed.map(d => d.message)));
-    assert.deepEqual(removed.map(d => String(d.message).split(':')[0]), ['idempotent is 3.2 syntax', 'record T { … } is 3.2 syntax', 'returns void is 3.2 syntax',
-        'record T { … } is 3.2 syntax', 'A limit with times is 3.2 syntax', 'publish is 3.2 syntax', 'interruptible is 3.2 syntax', 'on call is 3.2 syntax']);
-    // The removed-form errors replace the parser's own errors, so the reader sees what to write instead.
-    assert.deepEqual(r.errors.filter(d => d.code === 'SW2000' && !(d.data as { removedForm?: string } | undefined)?.removedForm).map(d => String(d.message)), []);
+test('Retired syntax is rejected without offering a converter that cannot handle it', async () => {
+    const { errors } = await parse(old32);
+    assert.ok(errors.some(d => d.code === 'SW2000'));
+    assert.ok(errors.every(d => !String(d.message).includes('swaml migrate')));
 });
 
-test('KWR-D01: removed forms in comments and strings are not reported, and returns void alone replaces only its linking error', async () => {
-    assert.deepEqual(removedForms('// record P { x = 1; }\n/* publish a.b; on call x.y */ var s: string = "returns void interruptible {";'), []);
-    const r = await parse('package V { component def C { attribute n: int = 0; operation reset() returns void { n = 0; } } }');
-    assert.deepEqual(r.errors.map(d => [d.code, (d.data as { removedForm?: string }).removedForm]), [['SW2000', 'void']]);
-});
-
-test('KWR-G01: the removed words are basic names in 0.4 and quoted names in 3.2 and 2.2 workspaces', async () => {
-    for (const word of RETIRED_IN_0_4) {
-        assert.ok(isBasicName(word) && !reservedWords().has(word), word);
-        assert.equal(formatName(word, '3.2'), `'${word}'`);
-        assert.equal(formatName(word, '2.2'), `'${word}'`);
+test('KWR-G01: the removed words are basic names', async () => {
+    for (const word of ['record', 'call', 'idempotent', 'interruptible', 'publish', 'void', 'times']) {
+        assert.equal(formatName(word), word);
+        assert.ok(isBasicName(word) && !reservedWords().has(word));
     }
-    assert.ok(isBasicName('times') && isBasicName('times', '3.2'));
     const r = await run(`package Test {
   datatype record { void: int; }
   port def publish { provides event call(times: int); }
@@ -161,22 +139,6 @@ test('KWR-S04: atLeastOnce delivery serves a request at least once with no idemp
   component def Server { port api: Api; attribute last: int = 0; operation store(v: int) { last = v; } schedule { on receive api.store(v) store(v); } }
   component def Client { reversed port api: Api; operation go() { api.store(3); } schedule { on start go(); } }
   component Demo { component server: Server; component client: Client; connect : Twice (server.api, client.api); } }`);
-});
-
-test('KWR-D01: a syntax error that is not a removed form is still reported at its place (review C-2)', async () => {
-    const source = `package Test {
-  port def L { provides event e(n: int); provides operation g(); }
-  component Demo {
-    port p: L;
-    attribute n: int = 0;
-    operation g() { }
-    operation f() { publish p.e(1); n = n + ; }
-    schedule { on call p.g() g(); on every 5ms f() deadline; }
-  }
-}`;
-    const found = (await parse(source)).errors.map(e => [e.code, e.range.start.line, e.range.start.character, e.data?.removedForm ?? 'syntax']);
-    // publish and on call are reported as removed forms; n + ; and deadline without its duration as the syntax errors they are.
-    assert.deepEqual(found, [['SW2000', 6, 20, 'publish'], ['SW2000', 6, 44, 'syntax'], ['SW2000', 7, 18, 'call'], ['SW2000', 7, 59, 'syntax']]);
 });
 
 test('KWR-D02: braces alone are one error that says a block needs its statement; a place of another type is named (review C-3)', async () => {

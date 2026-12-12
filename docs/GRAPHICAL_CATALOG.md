@@ -1,12 +1,12 @@
-# swa.ml 0.5 canonical graphical catalog
+# swa.ml 0.6 canonical graphical catalog
 
 Generated from spec/notation.json. Original monochrome notation; no OMG notation-conformance claim. Every drawing preserves source ownership and identity.
 
 ## Packages and imports
 
-swa.ml 0.5; Hello::Demo.
+swa.ml 0.6; Hello::Demo.
 
-![Packages and imports](notation/0.5/package.svg)
+![Packages and imports](notation/0.6/package.svg)
 
 **Source:** [Hello::Demo](../examples/01-hello.swaml). **Grammar:** Model, Package, Import, QualifiedName.
 
@@ -14,9 +14,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Typed copied values
 
-swa.ml 0.5; Values::Demo.
+swa.ml 0.6; Values::Demo.
 
-![Typed copied values](notation/0.5/values.svg)
+![Typed copied values](notation/0.6/values.svg)
 
 **Source:** [Values::Demo](../examples/05-values-and-flow.swaml). **Grammar:** DataType, Field, EnumType, TypeRef, ValueType, RecordLiteral, FieldValue, ArrayLiteral.
 
@@ -24,9 +24,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Component definitions and usages
 
-swa.ml 0.5; Reuse::Demo.
+swa.ml 0.6; Reuse::Demo.
 
-![Component definitions and usages](notation/0.5/components.svg)
+![Component definitions and usages](notation/0.6/components.svg)
 
 **Source:** [Reuse::Demo](../examples/15-component-specialization.swaml). **Grammar:** ComponentDef, ComponentUsage, ComponentMember, Element.
 
@@ -34,9 +34,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Indexed occurrence identity
 
-swa.ml 0.5; Multiplicity::Demo.
+swa.ml 0.6; Multiplicity::Demo.
 
-![Indexed occurrence identity](notation/0.5/multiplicity.svg)
+![Indexed occurrence identity](notation/0.6/multiplicity.svg)
 
 **Source:** [Multiplicity::Demo](../examples/23-multiplicity.swaml).
 
@@ -44,9 +44,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Attributes and lexical locals
 
-swa.ml 0.5; Values::Demo.
+swa.ml 0.6; Values::Demo.
 
-![Attributes and lexical locals](notation/0.5/attributes.svg)
+![Attributes and lexical locals](notation/0.6/attributes.svg)
 
 **Source:** [Values::Demo](../examples/05-values-and-flow.swaml). **Grammar:** Attribute, LocalVariable, Argument.
 
@@ -54,9 +54,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Mixed directed port members
 
-swa.ml 0.5; Mixed::Boundary.
+swa.ml 0.6; Mixed::Boundary.
 
-![Mixed directed port members](notation/0.5/ports.svg)
+![Mixed directed port members](notation/0.6/ports.svg)
 
 **Source:** [Mixed::Boundary](../examples/27-mixed-port.swaml). **Grammar:** PortDef, PortUsage, PortMember, PortIndex, MemberPath, Send.
 
@@ -64,9 +64,9 @@ One square boundary can contain attribute, event and operation members together.
 
 ## Policy-bearing connection
 
-swa.ml 0.5; Policies::Demo.
+swa.ml 0.6; Policies::Demo.
 
-![Policy-bearing connection](notation/0.5/connection.svg)
+![Policy-bearing connection](notation/0.6/connection.svg)
 
 **Source:** [Policies::Demo](../examples/10-reusable-qos.swaml). **Grammar:** Connect, MemberPolicy, QosPolicy, PolicySetting.
 
@@ -74,9 +74,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Queue-free boundary forwarding
 
-swa.ml 0.5; Boundary::Demo.
+swa.ml 0.6; Boundary::Demo.
 
-![Queue-free boundary forwarding](notation/0.5/forwarding.svg)
+![Queue-free boundary forwarding](notation/0.6/forwarding.svg)
 
 **Source:** [Boundary::Demo](../examples/26-boundary-forwarding.swaml).
 
@@ -84,9 +84,9 @@ Preserve owned source and distinct definition/occurrence identities. Boundary al
 
 ## Operations and nested ownership
 
-swa.ml 0.5; OperationUsage::Demo.
+swa.ml 0.6; OperationUsage::Demo.
 
-![Operations and nested ownership](notation/0.5/operations.svg)
+![Operations and nested ownership](notation/0.6/operations.svg)
 
 **Source:** [OperationUsage::Demo](../examples/24-operation-usage.swaml). **Grammar:** Operation, OperationUsage, Executable, OperationBody.
 
@@ -94,9 +94,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Expression calls and copied out values
 
-swa.ml 0.5; ClientServer::Client.
+swa.ml 0.6; ClientServer::Client.
 
-![Expression calls and copied out values](notation/0.5/calls.svg)
+![Expression calls and copied out values](notation/0.6/calls.svg)
 
 **Source:** [ClientServer::Client](../examples/07-client-server.swaml). **Grammar:** CallExpression, CallPath, ExpressionStatement, Return.
 
@@ -104,9 +104,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Runtime failure and lazy fallback
 
-swa.ml 0.5; ClientServer::Client.
+swa.ml 0.6; ClientServer::Client.
 
-![Runtime failure and lazy fallback](notation/0.5/try.svg)
+![Runtime failure and lazy fallback](notation/0.6/try.svg)
 
 **Source:** [ClientServer::Client](../examples/07-client-server.swaml). **Grammar:** TryExpression, Fail, Assert.
 
@@ -114,9 +114,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Statements and decisions
 
-swa.ml 0.5; Values::Demo.
+swa.ml 0.6; Values::Demo.
 
-![Statements and decisions](notation/0.5/flow.svg)
+![Statements and decisions](notation/0.6/flow.svg)
 
 **Source:** [Values::Demo](../examples/05-values-and-flow.swaml). **Grammar:** Block, Statement, Assign, If, ElseIf.
 
@@ -124,9 +124,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Loops and copied iteration
 
-swa.ml 0.5; Loops::Demo.
+swa.ml 0.6; Loops::Demo.
 
-![Loops and copied iteration](notation/0.5/loops.svg)
+![Loops and copied iteration](notation/0.6/loops.svg)
 
 **Source:** [Loops::Demo](../examples/18-control-loops.swaml). **Grammar:** While, Until, For, ForUpdate, ForEach.
 
@@ -134,9 +134,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Schedule entry and successful chaining
 
-swa.ml 0.5; Chaining::Demo.
+swa.ml 0.6; Chaining::Demo.
 
-![Schedule entry and successful chaining](notation/0.5/schedule.svg)
+![Schedule entry and successful chaining](notation/0.6/schedule.svg)
 
 **Source:** [Chaining::Demo](../examples/25-function-completion.swaml). **Grammar:** Schedule, ScheduleEntry.
 
@@ -144,9 +144,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Suspending wait and receive
 
-swa.ml 0.5; Receiving::Receiver.
+swa.ml 0.6; Receiving::Receiver.
 
-![Suspending wait and receive](notation/0.5/receive.svg)
+![Suspending wait and receive](notation/0.6/receive.svg)
 
 **Source:** [Receiving::Receiver](../examples/21-receive-and-try.swaml). **Grammar:** Wait, Receive, ReceiveBranch.
 
@@ -154,9 +154,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## States as steps of the flow
 
-swa.ml 0.5; States::Demo.lamp.
+swa.ml 0.6; States::Demo.lamp.
 
-![States as steps of the flow](notation/0.5/states.svg)
+![States as steps of the flow](notation/0.6/states.svg)
 
 **Source:** [States::Demo.lamp](../examples/04-stateful-function.swaml). **Grammar:** StateAction, StateStep, StateMember, EventLine, ShortBody, Leave, Exit, Jump, Parallel.
 
@@ -164,9 +164,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Platform Nodes and placement
 
-swa.ml 0.5; Placement::Demo.
+swa.ml 0.6; Placement::Demo.
 
-![Platform Nodes and placement](notation/0.5/deployment.svg)
+![Platform Nodes and placement](notation/0.6/deployment.svg)
 
 **Source:** [Placement::Demo](../examples/22-platform-deployment.swaml). **Grammar:** Deployment, Placement.
 
@@ -174,9 +174,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Requirements and package intent links
 
-swa.ml 0.5; Traceability::Delivery.
+swa.ml 0.6; Traceability::Delivery.
 
-![Requirements and package intent links](notation/0.5/requirements.svg)
+![Requirements and package intent links](notation/0.6/requirements.svg)
 
 **Source:** [Traceability::Delivery](../examples/16-requirements-and-views.swaml). **Grammar:** Requirement, Satisfaction, Verification.
 
@@ -184,9 +184,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Use cases, tests and associations
 
-swa.ml 0.5; Cash Machine::Withdraw cash.
+swa.ml 0.6; Cash Machine::Withdraw cash.
 
-![Use cases, tests and associations](notation/0.5/cases.svg)
+![Use cases, tests and associations](notation/0.6/cases.svg)
 
 **Source:** [Cash Machine::Withdraw cash](../examples/28-use-cases.swaml). **Grammar:** Scenario, CaseKind, Association.
 
@@ -194,9 +194,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Executable case scripts
 
-swa.ml 0.5; AtmTests::Bank refusal.
+swa.ml 0.6; AtmTests::Bank refusal.
 
-![Executable case scripts](notation/0.5/scripts.svg)
+![Executable case scripts](notation/0.6/scripts.svg)
 
 **Source:** [AtmTests::Bank refusal](../examples/29-executable-cases.swaml). **Grammar:** EndpointPath, Expect.
 
@@ -204,9 +204,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Declared and observed timing
 
-swa.ml 0.5; Timing::Demo.sample.
+swa.ml 0.6; Timing::Demo.sample.
 
-![Declared and observed timing](notation/0.5/timing.svg)
+![Declared and observed timing](notation/0.6/timing.svg)
 
 **Source:** [Timing::Demo.sample](../examples/17-function-timing.swaml).
 
@@ -214,9 +214,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Owned documentation and lexical notes
 
-swa.ml 0.5; Traceability::Delivery.
+swa.ml 0.6; Traceability::Delivery.
 
-![Owned documentation and lexical notes](notation/0.5/documentation.svg)
+![Owned documentation and lexical notes](notation/0.6/documentation.svg)
 
 **Source:** [Traceability::Delivery](../examples/16-requirements-and-views.swaml). **Grammar:** Documentation, DOC_COMMENT.
 
@@ -224,9 +224,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Typed expressions and operators
 
-swa.ml 0.5; Values::Demo.
+swa.ml 0.6; Values::Demo.
 
-![Typed expressions and operators](notation/0.5/expressions.svg)
+![Typed expressions and operators](notation/0.6/expressions.svg)
 
 **Source:** [Values::Demo](../examples/05-values-and-flow.swaml). **Grammar:** Expression, OrExpression, AndExpression, EqualityExpression, RelationalExpression, AdditiveExpression, MultiplicativeExpression, UnaryExpression, PrimaryExpression, BinaryExpression, ConditionalExpression, ReferenceExpression, Selector, ValuePath, Literal, Numeric.
 
@@ -234,9 +234,9 @@ Preserve owned source and distinct definition/occurrence identities. Drawing is 
 
 ## Lexical and path spelling
 
-swa.ml 0.5; Hello::Demo.
+swa.ml 0.6; Hello::Demo.
 
-![Lexical and path spelling](notation/0.5/lexical.svg)
+![Lexical and path spelling](notation/0.6/lexical.svg)
 
 **Source:** [Hello::Demo](../examples/01-hello.swaml). **Grammar:** Duration, Name, Path, WS, ID, UNRESTRICTED_NAME, NUMBER, INT, STRING, ML_COMMENT, SL_COMMENT.
 

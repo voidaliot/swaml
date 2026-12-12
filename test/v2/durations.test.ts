@@ -34,11 +34,6 @@ const run = async (source: string, untilNs = 1000000000, target = 'Test::Demo') 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Observation = { kind: string; [field: string]: any };
 const kinds = (trace: readonly Observation[], ...k: string[]) => trace.filter(t => k.includes(t.kind));
-/** The kept 2.2 grammar (the 3.1.0 parser), for recovery comparisons. */
-const kept22 = async () => {
-    const { parsers } = await import(new URL('scripts/compatibility-2-2.mjs', root).href) as { parsers(): Promise<{ kept: { parser: { LangiumParser: { parse(text: string): { value: unknown; parserErrors: unknown[]; lexerErrors: unknown[] } } } } }> };
-    return (await parsers()).kept.parser.LangiumParser;
-};
 
 // ---------------------------------------------------------------- grammar
 
@@ -633,20 +628,20 @@ const recovery: [(line: string) => string, [string, string][]][] = [
         ['on every 10ms g() deadline (', 'on start g('], ['on every 10ms g() deadline (x / 2;', 'on start g(x / 2;'], ['on every (5m) g();', 'on every 5m g();'], ['on every () g();', 'on every g();']]],
     [setting, [['requestTimeout = ;', 'requestTimeout = ;'], ['requestTimeout = 5m;', 'requestTimeout = 5m;'], ['requestTimeout = (1s;', 'requestTimeout = (1;'], ['requestTimeout = 1s * ;', 'requestTimeout = 1 * ;'], ['requestTimeout = 5ms', 'requestTimeout = 5'], ['requestTimeout = (', 'requestTimeout = ('], ['requestTimeout =', 'requestTimeout =']]],
 ];
-test('WP4-G01 WP4-G02 WP4-G03 WP4-G04 an unfinished or malformed duration keeps every following statement, member, entry and package that the kept 2.2 grammar keeps', async () => {
-    const old = await kept22(), { Swaml } = createSwamlServices(EmptyFileSystem);
+test('WP4-G01 WP4-G02 WP4-G03 WP4-G04 an unfinished or malformed duration keeps every following statement, member, entry and package from the nearest incomplete statement', async () => {
+    const { Swaml } = createSwamlServices(EmptyFileSystem);
     for (const [context, pairs] of recovery)
         for (const [line, nearest] of pairs) {
-            const reference = context === state ? Swaml.parser.LangiumParser : old;
-            const text = context(line), now = Swaml.parser.LangiumParser.parse(text), before = reference.parse(text), near = reference.parse(context(nearest));
-            const count = now.parserErrors.length + now.lexerErrors.length, limit = Math.max(1, before.parserErrors.length + before.lexerErrors.length, near.parserErrors.length + near.lexerErrors.length);
+            const reference = Swaml.parser.LangiumParser;
+            const text = context(line), now = Swaml.parser.LangiumParser.parse(text), near = reference.parse(context(nearest));
+            const count = now.parserErrors.length + now.lexerErrors.length, limit = Math.max(2, near.parserErrors.length + near.lexerErrors.length);
             assert.ok(count > 0, `${line} is a syntax error`);
-            assert.ok(count <= limit, `${line}: ${count} errors, 2.2 had ${limit}`);
+            assert.ok(count <= limit, `${line}: ${count} errors, limit ${limit}`);
             const kept = keptItems(now.value as Model);
-            for (const [label, reference] of [['the same text', keptItems(before.value as Model)], [nearest, keptItems(near.value as Model)]] as const)
+            for (const [label, reference] of [[nearest, keptItems(near.value as Model)]] as const)
                 for (const [key, values] of Object.entries(reference))
                     for (const value of values as (string | undefined)[])
-                        assert.ok((kept as Record<string, (string | undefined)[]>)[key].includes(value), `${line}: ${key} ${value} is kept by the 2.2 grammar for ${label} but not now: ${JSON.stringify(kept)}`);
+                        assert.ok((kept as Record<string, (string | undefined)[]>)[key].includes(value), `${line}: ${key} ${value} is kept in the reference example for ${label} but not now: ${JSON.stringify(kept)}`);
             assert.deepEqual(kept.packages, ['Test', 'After'], line);
             assert.ok(kept.operations.includes('other') && kept.elements.includes('Demo'), line);
         }

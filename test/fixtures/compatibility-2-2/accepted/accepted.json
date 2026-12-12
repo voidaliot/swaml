@@ -1,8 +1,0 @@
-{
-  "comment": "The accepted behaviour changes of the migration of 2.2 machines, each model with the kind of difference it shows against its 3.1.0 result (scripts/compatibility-machines.mjs, acceptedDifferences).",
-  "models": [
-    {"file": "c3-component-order-7129.swaml", "kind": "componentOrder", "difference": "r10 (C-3 closed in 0.5 by SCH-R01, which makes the if test a step as in 2.2): owned input is looked at in delivery order; 2.2 looked at the queue created first and made a noEnabledTransition discard before the machine's next line at 0 ms, 0.5 runs that line first (b(2), delivered first) and discards later in the instant"},
-    {"file": "c3-store-5299.swaml", "kind": "stores", "difference": "r10 (C-3 closed in 0.5 by SCH-R01, which makes the if test a step as in 2.2): owned input is looked at in delivery order; at 5 ms c, delivered before a, takes S2 to S0, which takes a(6) that 2.2 discarded in S2 by looking at the queue of a first"},
-    {"file": "r10-delivery-order-drop.swaml", "kind": "stores", "difference": "r10: owned input is looked at in delivery order, not in the order the queues were created, which also decides what is dropped"}
-  ]
-}

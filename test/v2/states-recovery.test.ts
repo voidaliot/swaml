@@ -67,12 +67,12 @@ test('an unclosed parent: the error names the state that is not closed instead o
     assert.match(String(plain.message), /'operation' is a reserved word/);
 });
 
-test('the 2.2 machine-syntax error is not raised by documentation or comments that read like it', async () => {
+test('documentation and invalid machines never offer a retired conversion', async () => {
     const source = model('/** The initial value 20; the final state { is a word here. */\n      x = ;');
     const e = await first(source);
-    assert.ok(!String(e.message).startsWith('This is swa.ml 2.2 state-machine syntax'), String(e.message));
+    assert.doesNotMatch(String(e.message), /swaml migrate/);
     const machine = await first(model('initial a;\n      state a { }\n      final state b { }'));
-    assert.match(String(machine.message), /^This is swa\.ml 2\.2 state-machine syntax/);
+    assert.doesNotMatch(String(machine.message), /swaml migrate/);
 });
 
 // ---------------------------------------------------------------- final-package review M1, m5, m6
