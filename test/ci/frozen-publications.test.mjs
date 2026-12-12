@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { canonicalDigest, checkFrozenPublications, frozenCopies, pinnedAtEdition, publishedEditions } from '../../scripts/check-frozen-publications.mjs';
+import { canonicalDigest, checkFrozenPublications, frozenCopies, pinnedAtEdition, publishedEditions, referenceEditions } from '../../scripts/check-frozen-publications.mjs';
+import { changelogDate } from '../../scripts/release-on-main.mjs';
 import { releaseTag, resolveReleaseTag } from '../../scripts/release-tags.mjs';
 
 const repository = fileURLToPath(new URL('../..', import.meta.url));
@@ -33,8 +34,8 @@ async function scratch(t, editions) {
 
 test('published editions and their frozen workspace copies are unchanged', async () => {
     const {pinned, copies, exceptions} = await checkFrozenPublications(repository);
-    assert.equal(pinned, 45);
-    assert.equal(copies, 679);
+    assert.equal(pinned, 46);
+    assert.equal(copies, 682);
     assert.equal(exceptions, 39);
 });
 
@@ -79,8 +80,25 @@ test('pins equal the publication files at their release tags', async t => {
             checked++;
         }
     }
+    for (const [edition, {reference}] of referenceEditions) {
+        const name = resolveReleaseTag(repository, edition);
+        if (!name) { absent.add(releaseTag(edition).tag); continue; }
+        const path = `docs/publications/${edition}.json`, tag = `refs/tags/${name}`;
+        assert.equal(canonicalDigest(path, git('show', `${tag}:${path}`)), reference, `${path} at ${tag}`);
+        checked++;
+    }
     if (absent.size) t.diagnostic(`Release tags not available locally, not compared: ${[...absent].join(', ')}`);
     if (!checked) t.skip('No release tags are available locally; fetch them to compare the pins');
+});
+
+test('an edition candidate reproduces every reference source and its release date', async t => {
+    const {version} = JSON.parse(await readFile(join(repository, 'package.json'), 'utf8'));
+    const edition = version.split('.').slice(0, 2).join('.');
+    if (!referenceEditions.has(edition) || version !== edition + '.0' || resolveReleaseTag(repository, edition))
+        return t.skip('No untagged reference candidate');
+    const publicationDate = changelogDate(await readFile(join(repository, 'CHANGELOG.md'), 'utf8'), version);
+    await checkFrozenPublications(repository, {editions: [edition], releaseDate: publicationDate});
+    await assert.rejects(checkFrozenPublications(repository, {editions: [edition], releaseDate: '2000-01-01'}), /Stale reference metadata/u);
 });
 
 test('a regenerated PDF fails even when its manifest and checksum are re-signed', async t => {

@@ -1,7 +1,7 @@
 {
   "specLinks": {
-    "releaseNotes": "./spec/release-0-4-0/",
-    "migration": "./spec/migration-0-4/"
+    "releaseNotes": "./spec/release-0-5-0/",
+    "migration": "./spec/migration-0-5/"
   },
   "keywords": [
     "after",
@@ -322,8 +322,8 @@
   ],
   "languageVersion": "0.5",
   "edition": "0.5",
-  "status": "unreleased candidate",
-  "publishedEdition": "0.4",
+  "status": "released",
+  "publishedEdition": "0.5",
   "model": "examples/02-realtime-controller.swaml",
   "source": "package Control {\n  port def Temperature {\n    provides attribute temperature: real;\n  }\n  port def Commands {\n    provides event set(value: real);\n  }\n  component def Sensor {\n    port reading: Temperature;\n    operation sample() {\n      wait 1ms;\n      send reading.temperature(18.5);\n    }\n    schedule {\n      on every 10ms sample();\n    }\n  }\n  component def Controller {\n    reversed port reading: Temperature;\n    port command: Commands;\n    attribute target: real = 21.0;\n    operation regulate(measured: real) {\n      var power: real = (target - measured) * 0.1;\n      send command.set(power);\n    }\n    schedule {\n      on receive reading.temperature(t) regulate(t) deadline 5ms;\n    }\n  }\n  component def Heater {\n    reversed port command: Commands;\n    attribute power: real = 0.0;\n    operation apply(value: real) {\n      power = value;\n    }\n    schedule {\n      on receive command.set(value) apply(value);\n    }\n  }\n  component Demo {\n    component sensor: Sensor;\n    component controller: Controller;\n    component heater: Heater;\n    connect samples (sensor.reading, controller.reading);\n    connect commands (controller.command, heater.command);\n  }\n  requirement Responsive {\n    attribute limitMs: uint = 5;\n  }\n  test ControlLoop of Demo {\n    /** A sample reaches the controller, which commands the heater within its deadline. */\n    wait 12ms;\n    assert Demo.heater.power > 0.2 and Demo.heater.power < 0.3;\n  }\n  satisfy Responsive by Demo.controller;\n  verify Responsive by ControlLoop;\n}\n",
   "sha256": "9b66200f0cbee82feed00887ba3c4727e94a777bdf51adfd1ba1830c7ab567d0",

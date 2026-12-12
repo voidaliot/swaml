@@ -1,6 +1,6 @@
 // Builds the browsable specification of the site from the repository Markdown at build time.
 // The pages, their order and their sources follow the published book of the current edition:
-// the source inventory comes from the edition's PDF manifest, the book order from scripts/build-spec-pdf-X.Y.py.
+// the edition manifest supplies both the source digests and the chapter order.
 // Output: showcase/public/spec/ (git-ignored), copied unchanged into the production artifact by Vite.
 import {readFile, writeFile, mkdir, rm, copyFile, stat} from 'node:fs/promises';
 import {publishedEdition, publishedReader, readManifest, editionTree} from '../../scripts/site-publication.mjs';
@@ -40,7 +40,7 @@ if (!chapters.includes(keywords) || chapters.slice(0, normative.length).some(p =
 // Links name the edition's release tag (scripts/release-tags.json); scripts/check-site-spec.mjs resolves it the same way.
 const tag = releaseTagName(root, standard);
 const REPO = `https://github.com/voidaliot/swaml/blob/${tag}/`;
-const PDF = `https://github.com/voidaliot/swaml/releases/download/${tag}/SWAML-${standard}-Specification.pdf`;
+const reference = `https://github.com/voidaliot/swaml/releases/download/${tag}/SWAML-${standard}-Reference.md`;
 const date = new Date(manifest.publicationDate + 'T00:00:00Z').toLocaleDateString('en-GB', {day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC'});
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -265,24 +265,20 @@ ${onPage.length ? `<aside class="spec-toc" aria-label="On this page"><span class
 `;
 }
 
-// The start page is the book's "About this edition", read from the edition's own PDF builder (a published source), with
-// the edition and date stated once; the PDF-only navigation table is replaced by one sentence on this site's links.
-const builder = await read(`scripts/build-spec-pdf-${standard}.py`);
-const about = /heading\('About this edition'[\s\S]*?\n\s*toc_title=/.exec(builder)?.[0];
-if (!about) throw Error(`No "About this edition" in scripts/build-spec-pdf-${standard}.py`);
-// From 0.4 the book also names its release number and tag (manifest releaseNumber and tag, docs/RELEASE_NUMBERS.md).
-const values = {RELEASE: manifest.release, LANGUAGE: manifest.languageVersion, SIMULATION_PROFILE: manifest.simulationProfile, IMPLEMENTATION: manifest.implementationRevision, 'PUBLICATION_DATE.upper()': date.toUpperCase(),
-    ...manifest.releaseNumber ? {RELEASE_NUMBER: manifest.releaseNumber} : {}, ...manifest.tag ? {TAG: manifest.tag} : {}};
-const aboutParagraphs = [...about.matchAll(/Paragraph\((f?)'((?:[^'\\]|\\.)*)',STYLES\['(\w+)'\]\)/g)].map(([, f, text, style]) => ({style, text: (f ? text.replace(/\{([^}]+)\}/g, (_, k) => { if (!(k in values)) throw Error('Unknown value in the About text: ' + k); return values[k]; }) : text).replace(/\\(.)/g, '$1')}));
-const aboutLabel = aboutParagraphs.find(x => x.style === 'label'), aboutBody = aboutParagraphs.filter(x => x.style !== 'label');
-if (!aboutLabel || aboutBody.length < 3) throw Error('Unexpected "About this edition" in the book builder');
+// The site is built from the same frozen text as the downloadable reference.
+const aboutLabel = {text: `swa.ml ${standard} · ${date}`};
+const aboutBody = [
+  {text: `This edition of the Software Architecture Modeling Language defines how to write, validate and run a model. Its reference execution profile is ${manifest.simulationProfile}.`},
+  {text: 'Start with the Quick Start to build a model. The normative chapters define the language. The guides, design decisions and examples explain how to use it.'},
+  {text: 'The release notes and migration guide cover changes to existing models and tools.', style: 'small'}
+];
 const start = pages[0];
 start.label = aboutLabel.text;
 start.headings = [section('contents', 2, 'Contents')];
 start.html = `<span class="eyebrow">${esc(start.label)}</span><h1 id="top">About this edition</h1>
 ${aboutBody.map(x => `<p${x.style === 'small' ? ' class="muted"' : ''}>${esc(x.text)}</p>`).join('\n')}
 <p>Links between included documents stay on this site; other repository links open at the <code>${tag}</code> release tag. Rule identifiers and diagnostics codes link to the rows that define them.</p>
-<div class="spec-pdf"><strong>Specification PDF</strong><a class="button primary" href="${PDF}">Download the PDF ${svg(icon.arrow)}</a></div>
+<div class="spec-pdf"><strong>Complete reference</strong><a class="button primary" href="${reference}">Download Markdown ${svg(icon.arrow)}</a></div>
 <h2 id="contents"><a class="heading-link" href="#contents">Contents</a></h2>
 <div class="spec-index">${groups.map(g => `<section><p class="spec-group">${esc(g)}</p><ol>${pages.filter(p => p.group === g).map(p => `<li><a href="${href(start, p)}">${esc(p.title)}</a></li>`).join('')}</ol></section>`).join('')}</div>`;
 

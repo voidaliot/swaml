@@ -14,13 +14,10 @@ import {editionRank} from '../out/src/language/edition.js';
 import {releaseTag} from './release-tags.mjs';
 const standardVersion=await readStandardVersion();
 const root=new URL('../',import.meta.url), check=process.argv.includes('--check');
-// An edition is released when its PDF and manifest are published under output/pdf. An unreleased candidate
-// links to the latest published MAJOR.MINOR edition instead, never to a tag or PDF that does not exist.
-const published=edition=>['pdf','manifest.json'].every(suffix=>existsSync(new URL(`output/pdf/SWAML-${edition}-Specification.${suffix}`,root)));
-// Editions are ordered by editionRank: the 0.x editions from 0.4 follow 3.2 (docs/RELEASE_NUMBERS.md, review P1).
-const publishedEditions=readdirSync(new URL('output/pdf/',root)).map(f=>/^SWAML-(\d+\.\d+)-Specification\.pdf$/.exec(f)?.[1]).filter(e=>e&&published(e)).sort((x,y)=>editionRank(x)-editionRank(y));
-const publication={edition:published(standardVersion)?standardVersion:publishedEditions.at(-1),status:published(standardVersion)?'released':'unreleased candidate'};
-if(!publication.edition)throw Error('No published MAJOR.MINOR edition under output/pdf');
+import {publishedEdition, readManifest} from './site-publication.mjs';
+const edition = publishedEdition(root);
+if (!edition) throw Error('No published swa.ml reference');
+const publication = {edition, status: edition === standardVersion ? 'released' : 'unreleased candidate'};
 const source=await readFile(new URL('examples/02-realtime-controller.swaml',root),'utf8');
 const {Swaml}=createSwamlServices(EmptyFileSystem);const doc=await parseHelper(Swaml)(source,{documentUri:URI.parse('memory:///examples/02-realtime-controller.swaml'),validation:true});
 if(doc.diagnostics?.some(d=>d.severity===1))throw Error(JSON.stringify(doc.diagnostics));
@@ -71,7 +68,7 @@ const parallel={model:parallelModel,sha256:createHash('sha256').update(parallelS
     subject:e.kind==='write'?e.subject.split('.').at(-1):e.activation,value:e.kind==='fork'?e.parts.join(', '):e.kind==='write'?e.value:null}))};
 for(const kind of parallelKinds)if(!parallel.observations.some(o=>o.kind===kind))throw Error('The site parallel run has no '+kind);
 // Front-page links into the specification reader, which shows the latest published edition (showcase/scripts/build-spec.mjs).
-const publishedSources=JSON.parse(await readFile(new URL(`output/pdf/SWAML-${publication.edition}-Specification.manifest.json`,root),'utf8')).sources.map(x=>x.path),underscore=publication.edition.replace('.','_');
+const publishedSources=readManifest(root,publication.edition).sources.map(x=>x.path),underscore=publication.edition.replace('.','_');
 // Release notes are named by edition up to 3.2 (RELEASE_3_2.md) and by release from 0.4 on (RELEASE_0_4_0.md); the migration
 // guide is the one into the latest edition (MIGRATION_0_4.md before MIGRATION_3_0.md). Reader slugs are lower case with dashes.
 const readerPage=p=>p?`./spec/${p.replace(/^docs\//,'').replace(/\.md$/,'').toLowerCase().replaceAll('_','-')}/`:null;

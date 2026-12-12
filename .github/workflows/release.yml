@@ -4,12 +4,12 @@ name: Release
 # pass for the push of a commit to main, scripts/release-on-main.mjs releases the version in that commit's package.json
 # (not main's head, which a later merge may have moved on): its release commit (the last main commit carrying the
 # version that changed the version, the edition, the date of its changelog section, its release notes or, for X.Y.0,
-# the edition's reference, PDF, manifest, checksum or pin) must carry the version, the edition, notes and a changelog
+# the edition's reference, manifest or pin) must carry the version, the edition, notes and a changelog
 # section dated for its day, and for X.Y.0 keep the pinned bytes of the edition. A version that is not ready releases
 # nothing, another push of the same version never releases it (it warns instead), and the first pushes of the next
 # version warn while it looks passed over (ready or tagged, but not released). For an X.Y.0 release, Publication and
 # compatibility then runs on that exact commit. This tags the commit, creates the GitHub release with the notes and,
-# for X.Y.0, the edition's PDF, manifest, checksum and reference (not as the latest release when a newer one exists),
+# for X.Y.0, the edition's manifest and reference (not as the latest release when a newer one exists),
 # checks what the release serves and deploys the site (a tag pushed with the workflow token starts no other workflow,
 # so Pages is dispatched). GitHub refuses the workflow token a tag on a commit that changed a workflow file once it is
 # no longer a branch head: such a commit is tagged by hand, and a re-run of its run, or a run by hand with the commit,
@@ -153,8 +153,13 @@ jobs:
           mapfile -t assets < "$RELEASE_ASSETS"
           downloaded=$(mktemp -d)
           gh release download "$RELEASE_TAG" --repo "$REPOSITORY" --dir "$downloaded"
-          for file in "${assets[@]}"; do cmp "$file" "$downloaded/$(basename "$file")"; done
-          (cd "$downloaded" && sha256sum --check --strict ./*-Specification.sha256)
+          for file in "${assets[@]}"; do
+            name=$(basename "$file")
+            cmp "$file" "$downloaded/$name"
+            if [[ "$name" == *-Specification.sha256 ]]; then
+              (cd "$downloaded" && sha256sum --check --strict "$name")
+            fi
+          done
       - name: Deploy the site
         if: steps.release.outputs.release == 'true' || steps.release.outputs.published == 'true'
         env:

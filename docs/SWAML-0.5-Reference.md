@@ -2473,7 +2473,7 @@ swa.ml 0.5; Mixed::Boundary.
 
 ![Mixed directed port members](notation/0.5/ports.svg)
 
-**Source:** [Mixed::Boundary](../examples/27-mixed-port.swaml). **Grammar:** PortDef, PortUsage, PortMember, MemberPath, Send.
+**Source:** [Mixed::Boundary](../examples/27-mixed-port.swaml). **Grammar:** PortDef, PortUsage, PortMember, PortIndex, MemberPath, Send.
 
 One square boundary can contain attribute, event and operation members together. Arrowheads show data/event direction; an outward arrow means provides and inward means requires. A ball marks a provided operation; an open socket marks a required operation. These are member glyphs, not port types. A compact double arrow summarizes opposite data/event directions only; expanded labels retain each member name and type. Reversed flips every direction, arrow and operation glyph; geometry never adds members or routes. A canonical source-backed projection; geometry is separate from semantics.
 
@@ -2513,7 +2513,7 @@ swa.ml 0.5; ClientServer::Client.
 
 ![Expression calls and copied out values](notation/0.5/calls.svg)
 
-**Source:** [ClientServer::Client](../examples/07-client-server.swaml). **Grammar:** CallExpression, ExpressionStatement, Return.
+**Source:** [ClientServer::Client](../examples/07-client-server.swaml). **Grammar:** CallExpression, CallPath, ExpressionStatement, Return.
 
 Preserve owned source and distinct definition/occurrence identities. Drawing is a projection; it does not add execution semantics. A canonical source-backed projection; geometry is separate from semantics.
 
@@ -2613,7 +2613,7 @@ swa.ml 0.5; AtmTests::Bank refusal.
 
 ![Executable case scripts](notation/0.5/scripts.svg)
 
-**Source:** [AtmTests::Bank refusal](../examples/29-executable-cases.swaml). **Grammar:** EndpointPath.
+**Source:** [AtmTests::Bank refusal](../examples/29-executable-cases.swaml). **Grammar:** EndpointPath, Expect.
 
 Preserve owned source and distinct definition/occurrence identities. Drawing is a projection; it does not add execution semantics. A canonical source-backed projection; geometry is separate from semantics.
 

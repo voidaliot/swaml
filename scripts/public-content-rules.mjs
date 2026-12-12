@@ -58,7 +58,7 @@ export function waivesLocalPaths(path, source) {
  * views there, so the repository names that one path, and only that path, of the editor's folder: the folder itself, or a
  * file, folder or <placeholder> below it whose name does not start with a dot. Every other path of the editor's folder stays disallowed.
  */
-const sideFileFolder = new RegExp(String.raw`\.v${'s'}code/swaml/diagrams(?:(?=/[\w<-])|(?![\w./-]))`, 'g');
+const sideFileFolder = new RegExp(String.raw`\.v${'s'}code/swaml/diagrams(?:(?=/(?:[\w<-]|&lt;))|(?![\w./-]))`, 'g');
 /** True when one line of public text contains a disallowed reference. */
 export function isDisallowed(line, { allowLocalPaths = false } = {}) {
     const text = line.replace(sideFileFolder, '');
