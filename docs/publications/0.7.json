@@ -13,7 +13,7 @@
     },
     {
       "path": "docs/spec/01-structure-and-types.md",
-      "sha256": "8b3cc5a2e109625dca409db0162057a3022ad0e46b3dda318608db37198da6c7"
+      "sha256": "9e236af84338db053b03103ddc56e17db9c43460b35aba531da3b9a515733baf"
     },
     {
       "path": "docs/spec/02-communication.md",
@@ -25,7 +25,7 @@
     },
     {
       "path": "docs/spec/04-systems-and-conformance.md",
-      "sha256": "337d73f6671f645246e7a6ebcf18cb50b782c0bec6faf94977b596792d49b84d"
+      "sha256": "7656a49ef339e5ade68fd1eb0d249a4744c5c2d2c75afe3042d5fb847be4b9a6"
     },
     {
       "path": "docs/spec/05-kerml-mapping.md",
@@ -41,7 +41,7 @@
     },
     {
       "path": "docs/spec/08-conformance-obligations.md",
-      "sha256": "daf87dfa3a8bcf51de08f0c0a320a55a18f1195d1afcc382d53bb6c78c3fc3c9"
+      "sha256": "4cbb5d78056bd34e40a068cd5721611ef3830f484391d25b259f9a1da98e769b"
     },
     {
       "path": "docs/spec/09-formal-semantics.md",
@@ -521,7 +521,7 @@
     },
     {
       "path": "docs/SWAML-0.7-Reference.md",
-      "sha256": "6afdb9debc0442ef7f737dd6cfb3937aab5ebbc901fdd3c40bfbc9600569169d"
+      "sha256": "4efb2c43b499babd2325a4893cf958f8bfce970bc655a1cca775d16dc40a9993"
     },
     {
       "path": "spec/binding.schema.json",
