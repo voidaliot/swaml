@@ -1,6 +1,6 @@
 # Instructions for agents working on swa.ml
 
-The current draft is swa.ml 0.7 (package 0.7.0, profile swaml-reference/0.7). Read docs/MIGRATION_0_7.md. Preserve saved selections and results when updating time values. The only importer extracts 0.4 views to version 13 diagram files, preserving version 12 layouts. Do not restore earlier converters or historical source spelling. Current behavior is checked against the released 0.6.0 baseline by scripts/check-behavior.mjs.
+The current edition is swa.ml 0.7 (package 0.7.0, profile swaml-reference/0.7). Read docs/MIGRATION_0_7.md. Preserve saved selections and results when updating time values. The only importer extracts 0.4 views to version 13 diagram files, preserving version 12 layouts. Do not restore earlier converters or historical source spelling. Current behavior is checked against the released 0.6.0 baseline by scripts/check-behavior.mjs.
 
 Read docs/LANGUAGE_SPECIFICATION.md, the affected normative chapter, docs/IMPLEMENTATION_STATUS.md, docs/spec/06-execution-contract.md through 09-formal-semantics.md, docs/decisions/0016-swaml-2-0.md, docs/decisions/0019-package-context.md and CONTRIBUTING.md before changing meaning.
 

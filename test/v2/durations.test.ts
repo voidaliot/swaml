@@ -356,6 +356,17 @@ test('WP4-S05 WP4-D03 the constant sublanguage: literals, const attributes, arit
     assert.ok((await errors(periodic('on receive p.m(v) tock() deadline (v * 1ms);', 'port p { requires event m(v: uint); }').replace('operation tock()', 'operation tock()'))).some(([c, m]) => c === 'SW2007' && m === 'v * 1ms is not a constant duration: mutable state are not allowed.'));
 });
 
+test('WP4-S05 comparisons cannot hide non-constant types inside a duration', async () => {
+    for (const expr of ['if (1.0 == 1.0) 10ms else 1ms', 'if ("a" == "b") 1ms else 2ms', 'if (true) 10ms else (if (1.1 == 2.2) 1ms else 0ms)']) {
+        for (const entry of [`on every (${expr}) tick();`, `on every 10ms tick() deadline (${expr});`])
+            assert.deepEqual((await errors(periodic(entry))).map(([code]) => code), ['SW2007'], entry);
+    }
+    const inherited = periodic('on every (step) tick();', 'const attribute step: duration = 1ms;',
+        'component Other: D { redefines const attribute step: duration = if (1.0 == 1.0) 10ms else 1ms; }');
+    assert.deepEqual((await errors(inherited)).map(([code]) => code), ['SW2007']);
+    assert.deepEqual(await errors(periodic('on every (if (true) 1ms else 0ms / 0) tick();')), []);
+});
+
 test('WP3-S01 WP4-S05 now() is not in the constant sublanguage (SW2007); isClockRead identifies it, a user operation named now does not', async () => {
     assert.deepEqual(await errors(periodic('on every (Swaml::Time::now() + 1ms) tick();')), [['SW2007', 'Swaml::Time::now() + 1ms is not a constant duration: now() are not allowed.']]);
     assert.deepEqual(await errors(periodic('on every 1ms tick() deadline (now());')), [['SW2007', 'now() is not a constant duration: now() are not allowed.']]);

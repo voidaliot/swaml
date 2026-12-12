@@ -175,6 +175,11 @@ export class SwamlValidator {
         const fix = m.$cstNode && this.replacement(old, m) ? [{ range: { start: m.$cstNode.range.start, end: m.$cstNode.range.start }, newText: 'redefines ' }] : undefined;
         if (a.isComponentUsage(m) && a.isComponentUsage(old)) {
             const definition = partDefinition(old), size = partSize(old);
+            if (m.size !== undefined && m.size !== size) {
+                const expected = size === undefined ? name : name + '[' + size + ']';
+                this.report(m, 'SW2003', `Inherited part ${expected} keeps its count. Omit the count and write component ${name} { … } to add to the entire part (INL-D02).`, false, { related: [old], data, noFix: true });
+                return;
+            }
             if (!hasDefinition(old)) {
                 const family = size === undefined ? '' : `[${size}]`;
                 this.report(m, 'SW2003', `Inherited inline part ${name}${family} keeps its count. Write component ${name} { … } to add to it or redefines component ${name}${family} { … } to replace it.`, false, { edits: fix, related: [old], data });
@@ -210,7 +215,7 @@ export class SwamlValidator {
         // 0.4 (INL-S01): a child usage with a body that names no definition and adds to no inherited part is an inline part,
         // whose structure is its body. A usage with neither a definition nor a body stays an error (INL-D03).
         const replaced = a.isComponentUsage(c) && c.redefines && (a.isComponentUsage(c.$container) || a.isComponentDef(c.$container)) ? inheritedMember(c.$container, c.name) : undefined;
-        if (a.isComponentUsage(c) && !c.definition && !adds && (!c.redefines || a.isComponentUsage(replaced) && !hasDefinition(replaced)) && c.$cstNode?.text.trimEnd().endsWith(';')) {
+        if (a.isComponentUsage(c) && !c.definition && (!adds || c.size !== undefined) && (!c.redefines || a.isComponentUsage(replaced) && !hasDefinition(replaced)) && c.$cstNode?.text.trimEnd().endsWith(';')) {
             const name = formatName(c.name, MESSAGE_SPELLING);
             this.report(c, 'SW2003', `Component ${name} needs a definition or a body: write component ${name}: Def; or component ${name} { … } (INL-D03).`);
         }
@@ -218,7 +223,7 @@ export class SwamlValidator {
         const meant = a.isComponentUsage(c) ? misspelledPart(c) : undefined;
         if (a.isComponentUsage(c) && meant) {
             const name = formatName(c.name, MESSAGE_SPELLING), target = formatName(meant.name, MESSAGE_SPELLING), where = this.at(c, 'name');
-            this.report(c, 'SW2025', `Part ${name} is a new inline part, and ${target} is an inherited part: to add to ${target}, write component ${target} { … } (INL-D01).`, true, { ...where, related: [meant], data: { inherited: identity(meant) }, edits: where.range ? [{ range: where.range, newText: target }] : undefined });
+            this.report(c, 'SW2025', `Part ${name} is a new inline part, and ${target} is an inherited part: to add to ${target}, write component ${target} { … } (INL-D01).`, true, { ...where, related: [meant], data: { inherited: identity(meant) }, edits: where.range && (c.size === undefined || c.size === partSize(meant)) ? [{ range: where.range, newText: target }] : undefined });
         }
         if (a.isComponentUsage(c) && c.size !== undefined && (!Number.isSafeInteger(c.size) || c.size < 1 || a.isPackage(c.$container)))
             this.report(c, 'SW2003', a.isPackage(c.$container)
@@ -242,7 +247,7 @@ export class SwamlValidator {
                 this.partRedefinition(m as a.ComponentUsage, old as a.ComponentUsage);
             if (a.isComponentUsage(m) && a.isComponentUsage(old) && m.redefines && !refused && partSize(old) !== partSize(m))
                 this.report(m, 'SW2003', `Redefinition of ${formatName(m.name, MESSAGE_SPELLING)} must preserve multiplicity. ${partSize(old) === undefined ? 'Remove the count' : 'Repeat [' + partSize(old) + ']'} on the replacement (INL-D02).`);
-            else if (old && !addition && !refused && !this.replacement(old as Node, m))
+            else if (old && !addition && !refused && !(a.isComponentUsage(m) && !m.redefines && a.isComponentUsage(old) && m.size !== undefined && m.size !== partSize(old)) && !this.replacement(old as Node, m))
                 this.report(m, 'SW2003', `Redefinition of ${m.name} must preserve category, signature and type.`);
             if (a.isAttribute(m))
                 this.value(m.value, typeKey(m.type), new Map(), c);
@@ -1102,6 +1107,7 @@ export class SwamlValidator {
         this.requireDuration(e, this.infer(e, env, c, op));
     }
     private constantDuration(e: a.Expression, c: Structure): void {
+        const before = this.errorCount;
         this.constantDivision = true;
         try {
             this.requireDuration(e, this.infer(e, this.env(c), c));
@@ -1109,7 +1115,11 @@ export class SwamlValidator {
             this.constantDivision = false;
         }
         const result = constantValue(e, c);
-        if (result.problem)
+        // A well-typed duration can hide non-constant types inside a comparison.
+        // Report those even in an unselected arm. Do not evaluate its arithmetic.
+        if (result.problem?.kind === 'type' && before === this.errorCount)
+            this.constantProblem(e, { kind: 'value', node: result.problem.node }, c);
+        else if (result.problem)
             this.constantProblem(e, result.problem, c);
     }
     /** Reports a membership problem of a period or deadline expression (WP4-D03); value problems are per occurrence. */
@@ -1159,6 +1169,12 @@ export class SwamlValidator {
                         once(problem.node, 'division', () => this.report(expression, 'SW2013', problem.node.operator === '%'
                             ? `${displayText(problem.node)} takes the remainder of ${problem.left} by ${problem.right} in ${occurrence.path}, which is not defined for a zero divisor.`
                             : `${displayText(problem.node)} divides ${problem.left} by ${problem.right} in ${occurrence.path}, which is not an exact integral division.`));
+                        return undefined;
+                    }
+                    if (result.problem?.kind === 'type') {
+                        // An override can replace a constant used by an inherited schedule.
+                        // Recheck the expression in this occurrence, including both conditional arms.
+                        once(expression, 'type:' + identity(occurrence.structure), () => this.constantDuration(expression, occurrence.structure));
                         return undefined;
                     }
                     if (result.problem) {

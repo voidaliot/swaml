@@ -158,9 +158,16 @@ test('INL-S02 counted inline parts retain indices, stores and counts through add
     assert.deepEqual(run.stores['demo.cells[0]'], { y: 2, z: 3 });
     assert.deepEqual(run.stores['demo.cells[1]'], { y: 2, z: 3 });
     assert.deepEqual(simulate([model.model], 'Test::other', { untilNs: 1 }).stores['other.cells[1]'], { x: 1, q: 4 });
-    for (const bad of ['component x[2] {}', 'component x { component a[0] {} }', 'component x: Base { component cells[3] {} }',
+    for (const bad of ['component x[2] {}', 'component x { component a[0] {} }', 'component x: Base { component cells[3] {} }', 'component x: Base { component cells[2]; }',
         'component x: Base { redefines component cells {} }', 'component x: Base { redefines component cells[2]; }',
         'component x: Base { redefines component cells[3] {} }']) {
         assert.ok((await diagnostics(`package Test { ${base} ${bad} }`)).some(d => d.code === 'SW2003'), bad);
+    }
+});
+
+test('INL-D01 a misspelling fix never changes the inherited count', async () => {
+    for (const [count, fix] of [['', undefined], ['[3]', undefined], ['[2]', ['cells']]] as const) {
+        const d = await diagnostics(`package Test { component def Rack { component cells${count} {} } component Demo: Rack { component celss[2] {} } }`);
+        assert.deepEqual(d.map(issue => [issue.code, issue.fix]), [['SW2025', fix]]);
     }
 });

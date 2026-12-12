@@ -189,6 +189,19 @@ export function misspelledPart(u: a.ComponentUsage): a.ComponentUsage | undefine
     }
     return best;
 }
+/** ADD-M02. An explicit replacement and any subsequent additions share the original part's name. */
+export function originalPart(part: a.ComponentUsage): a.ComponentUsage {
+    const seen = new Set<a.ComponentUsage>();
+    while (!seen.has(part)) {
+        seen.add(part);
+        const owner = part.$container;
+        if (!a.isComponentUsage(owner) && !a.isComponentDef(owner)) break;
+        const previous = part.redefines ? inheritedMember(owner, part.name) : additionTarget(part);
+        if (!a.isComponentUsage(previous)) break;
+        part = previous;
+    }
+    return part;
+}
 /** The effective definition of a part: the one it names, or for an addition that names none, its inherited part's (ADD-S02). */
 export function partDefinition(u: a.ComponentUsage): a.ComponentDef | undefined {
     if (u.definition)

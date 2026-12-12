@@ -13,7 +13,7 @@
     },
     {
       "path": "docs/spec/01-structure-and-types.md",
-      "sha256": "c112f24862f1e0ddf7d983eeb31852838ea026eab335e481e369aa96f0784d56"
+      "sha256": "8b3cc5a2e109625dca409db0162057a3022ad0e46b3dda318608db37198da6c7"
     },
     {
       "path": "docs/spec/02-communication.md",
@@ -41,7 +41,7 @@
     },
     {
       "path": "docs/spec/08-conformance-obligations.md",
-      "sha256": "7e090205fbb65246b5704449b70045bc1e328abe0e65414bc4c71e212d589533"
+      "sha256": "daf87dfa3a8bcf51de08f0c0a320a55a18f1195d1afcc382d53bb6c78c3fc3c9"
     },
     {
       "path": "docs/spec/09-formal-semantics.md",
@@ -85,7 +85,7 @@
     },
     {
       "path": "docs/USER_GUIDE.md",
-      "sha256": "936ca6ae37ac73899503ce7c387394c494a0feac1b22a765f3d62951326432bd"
+      "sha256": "107358459b741f8de5de0df8a3e72e64fbdfcfe13db040dff8371489a89de82f"
     },
     {
       "path": "docs/AI_GUIDE.md",
@@ -117,7 +117,7 @@
     },
     {
       "path": "docs/IMPLEMENTATION_STATUS.md",
-      "sha256": "fa08b3836a3cbe862d60c958aa7b7cd13b6496b7773fdf858ec77d4455a483fc"
+      "sha256": "5337f62feb142ec7dab7356a9a2a1d74ceba519258e082dd1629b0ddba987d9c"
     },
     {
       "path": "docs/TOOLING.md",
@@ -521,7 +521,7 @@
     },
     {
       "path": "docs/SWAML-0.7-Reference.md",
-      "sha256": "ca126c097fbb01bac715b0969f0ab00953940c96b3490fdeaec3a5da8c361773"
+      "sha256": "6afdb9debc0442ef7f737dd6cfb3937aab5ebbc901fdd3c40bfbc9600569169d"
     },
     {
       "path": "spec/binding.schema.json",

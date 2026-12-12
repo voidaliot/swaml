@@ -84,7 +84,7 @@ package AddGuide {
 
 Use const attribute for a fixed per-occurrence configuration value, attribute for mutable component state, var for lexical activation data and typed parameters/results for copied calls. Requirements own immutable attributes. Never read another component's private state by a dotted path.
 
-Primitive types are bool, byte, uint, int, real and string; arrays have fixed extents. Define nominal records with datatype and enums with enum. Construct records with every field in braces, as in attribute last: Reading = { value = 2.5; unit = "C"; };: the value takes its type from its place, and from 0.4 the word `record` before it is gone. Access an enum with Mode.active, or a qualified package name if a local value shadows Mode. Check [the values example](../examples/05-values-and-flow.swaml) for a complete model. Numeric overflow, division by zero and dynamic invalid indexes fail at runtime; narrowing real to int uses the checked Math conversions.
+Primitive types are bool, byte, uint, int, real, duration and string; arrays have fixed extents. Define nominal records with datatype and enums with enum. Construct records with every field in braces, as in attribute last: Reading = { value = 2.5; unit = "C"; };: the value takes its type from its place, and from 0.4 the word `record` before it is gone. Access an enum with Mode.active, or a qualified package name if a local value shadows Mode. Check [the values example](../examples/05-values-and-flow.swaml) for a complete model. Numeric overflow, division by zero and dynamic invalid indexes fail at runtime; narrowing real to int uses the checked Math conversions.
 
 ## Compute with operations
 
