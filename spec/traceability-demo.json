@@ -1,5 +1,5 @@
 {
-  "languageVersion": "0.6",
+  "languageVersion": "0.7",
   "source": "examples/16-requirements-and-views.swaml",
   "requirements": [
     {

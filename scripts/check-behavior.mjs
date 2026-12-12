@@ -1,7 +1,8 @@
-// Recorded with 9724f5f21cc246e7cba78ddab4c8a59381f7b572 (v0.5.0).
-// 0.6 keeps the 0.5 model language and scheduling unchanged. Compare unmodified
-// examples with the built 0.5.0 release, including complete ordered traces,
-// stores, case observations, validation diagnostics and saved selections.
+// The 0.6.0 baseline was collected from 1b64496 and verified against every
+// published 0.5.0 observation before separating source text from behavior.
+// Compare ordered traces, stores, diagnostics, targets and saved selections.
+// Check embedded sources against the exact inputs of this run, including the
+// runtime library, so a change of spelling does not mask a stale source.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const baseline = join(root, 'test/fixtures/behavior-0-5.json');
+const baseline = join(root, 'test/fixtures/behavior-0-6.json');
 const read = file => readFileSync(join(root, file), 'utf8');
 const models = readdirSync(join(root, 'examples'), { recursive: true })
     .map(p => 'examples/' + p.replaceAll('\\', '/')).sort();
@@ -74,16 +75,26 @@ async function savedSelections(model, models, base) {
     return Object.keys(out).length ? out : undefined;
 }
 
+const librarySources = new Map([
+    ['builtin:/swaml-2.0.swaml', read('libraries/foundation.swaml')],
+    ['builtin:/swaml-3.0.swaml', read('libraries/runtime.swaml')],
+]);
 const observed = {};
 const list = await subjects(read, exampleFiles(models), root);
-for await (const [id, , value] of results(root, list, read, savedSelections)) {
+for await (const [id, model, value] of results(root, list, read, savedSelections)) {
     assert(!Object.hasOwn(observed, id), 'duplicate subject ' + id);
     // Normalize only the reference run's profile. Store values, even ones
     // called profile or languageVersion, are part of the observed behavior.
     const run = value.run ?? value;
     if (Array.isArray(run.trace)) {
-        assert.equal(run.profile, 'swaml-reference/0.6');
-        run.profile = 'swaml-reference/0.5';
+        assert.equal(run.profile, 'swaml-reference/0.7');
+        run.profile = 'swaml-reference/0.6';
+        for (const source of run.sources) {
+            const expected = source.uri === 'file:///' + model ? read(model) : librarySources.get(source.uri);
+            assert.ok(expected !== undefined, 'Unexpected run input ' + source.uri);
+            assert.equal(source.text, expected, 'Stale embedded source ' + source.uri);
+            delete source.text;
+        }
     }
     const bytes = JSON.stringify(value);
     observed[id] = createHash('sha256').update(bytes).digest('hex');
@@ -91,5 +102,5 @@ for await (const [id, , value] of results(root, list, read, savedSelections)) {
 const expected = JSON.parse(readFileSync(baseline, 'utf8'));
 assert.deepEqual(Object.keys(observed).sort(), Object.keys(expected).sort());
 const changed = Object.keys(expected).filter(id => expected[id] !== observed[id]);
-assert.deepEqual(changed, [], '0.5 behavior changed in ' + changed.join(', '));
-console.log('0.5.0 regression baseline, ' + Object.keys(expected).length + ' matches.');
+assert.deepEqual(changed, [], '0.6 behavior changed in ' + changed.join(', '));
+console.log('0.6.0 regression baseline, ' + Object.keys(expected).length + ' matches.');

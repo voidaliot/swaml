@@ -1,7 +1,7 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.6",
-  "edition": "0.6",
+  "languageVersion": "0.7",
+  "edition": "0.7",
   "entries": [
     {
       "keyword": "after",
@@ -81,7 +81,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of the two values true and false.",
       "usage": "attribute ready: bool = false;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -110,7 +110,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of whole numbers from 0 to 255.",
       "usage": "attribute level: byte = 200;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -250,6 +250,19 @@
       "contextual": false,
       "productions": [
         "Deployment"
+      ]
+    },
+    {
+      "keyword": "duration",
+      "meaning": "Used in typed copied values; see its grammar contexts and normative constraints.",
+      "concern": "Typed copied values",
+      "normative": "docs/spec/01-structure-and-types.md",
+      "summary": "Stores an interval or elapsed simulation time in ns, us, ms or s.",
+      "usage": "const attribute period: duration = 10ms;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "contextual": false,
+      "productions": [
+        "TypeRef"
       ]
     },
     {
@@ -453,7 +466,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of signed whole numbers between -9007199254740991 and 9007199254740991.",
       "usage": "var delta: int = -4;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -666,7 +679,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of finite numbers with a fraction part, such as 21.5.",
       "usage": "attribute temperature: real = 21.5;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -876,7 +889,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of text written in double quotes.",
       "usage": "attribute label: string = \"ready\";",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"
@@ -945,7 +958,7 @@
       "normative": "docs/spec/01-structure-and-types.md",
       "summary": "The type of whole numbers from 0 to 9007199254740991, which durations also use as nanoseconds.",
       "usage": "attribute count: uint = 0;",
-      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
+      "example": "(primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;",
       "contextual": false,
       "productions": [
         "TypeRef"

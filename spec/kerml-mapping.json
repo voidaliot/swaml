@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.0",
-  "languageVersion": "0.6",
+  "languageVersion": "0.7",
   "status": "proposed contract; no validated kernel exporter",
   "mapping": [
     {
@@ -779,7 +779,7 @@
       "kernel": [
         "Expression"
       ],
-      "semantic": "Literal: a number, text, bool or duration literal; a duration literal is a uint value in nanoseconds (WP4-S01). It preserves types and source provenance.",
+      "semantic": "Literal: a number, text, bool or duration literal; a duration literal has type duration (DUR-S01). It preserves types and source provenance.",
       "normative": "docs/spec/01-structure-and-types.md"
     },
     {

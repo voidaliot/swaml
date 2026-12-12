@@ -359,8 +359,8 @@ test('reading sample 8: a look reads the values when it runs; Q2 reverses; the f
 const machine = (control: string, entry = 'run'): Sample => ({
     pkg: 'Values', entry, control, types: 'import Swaml::Time;',
     ports: { p: [['n', 'requires event n()'], ['k', 'requires event k()']].filter(([m]) => control.includes(`p.${m}(`)).map(([, d]) => d) },
-    attributes: 'attribute x: uint = 0; attribute t0: uint = 0;',
-    ops: 'operation late() returns bool { return now() > t0 + 5000000; } operation later() returns bool { return late(); }',
+    attributes: 'attribute x: uint = 0; attribute t0: duration = 0ms;',
+    ops: 'operation late() returns bool { return now() > t0 + 5ms; } operation later() returns bool { return late(); }',
 });
 const errorsOf = async (control: string) => (await parseSample(sampleModel(machine(control), ''))).errors.map(e => `${String(e.code)} ${e.message}`);
 
@@ -389,7 +389,7 @@ test('SIF-D04 an if standing in a state of a waiting machine whose condition rea
     }`), []);
     // A periodic machine looks at every release, so its conditions may read the clock.
     const periodic = sampleModel(machine(`run() {
-      state s { if (now() > t0 + 5000000000) exit; }
+      state s { if (now() > t0 + 5s) exit; }
     }`), '').replace('on start run();', 'on every 10ms run();');
     assert.deepEqual((await parseSample(periodic)).errors.map(e => e.message), []);
 });

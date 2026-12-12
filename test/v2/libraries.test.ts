@@ -69,10 +69,10 @@ test('WP3-L02 Swaml::Text declares intText and realText as host intrinsics and b
       schedule { on start go(); }`));
     assert.deepEqual(r.stores.Demo, { s: ['true', 'false'] });
 });
-test('WP3-L03 Swaml::Time declares now() returns uint as a host intrinsic', () => {
+test('WP3-L03 Swaml::Time declares now() returns duration as a host intrinsic', () => {
     const ops = libraryOperations();
     const time = [...ops].filter(([k]) => k.startsWith('Swaml::Time::')).map(([, o]) => o);
-    assert.deepEqual(time.map(signatureText), ['now() returns uint']);
+    assert.deepEqual(time.map(signatureText), ['now() returns duration']);
     assert.equal(libraryIntrinsic(time[0]), 'now');
     assert.equal(isClockRead(time[0]), true);
 });
@@ -111,7 +111,7 @@ test('WP3-M01 the packages are imported explicitly; qualified names need no impo
   component Demo: D;
 }`), [['SW2006', 'Unknown operation sqrt; remote calls require an owned port.']]);
     const r = await runStores(`package Test {
-  component def D { attribute r: real = 0.0; attribute s: string = ""; attribute t: uint = 1;
+  component def D { attribute r: real = 0.0; attribute s: string = ""; attribute t: duration = 1ns;
     operation go() { wait 2ms; r = Swaml::Numeric::sqrt(16.0); s = Swaml::Text::intText(-7); t = Swaml::Time::now(); }
     schedule { on start go(); } }
   component Demo: D;
@@ -136,7 +136,7 @@ test('WP3-M01 a run lists the 3.0 library document among its sources only when t
     const imported = await runStores(wrap('attribute r: real = 0.0; operation go() { r = sqrt(4.0); } schedule { on start go(); }'));
     assert.deepEqual(builtins(imported), ['builtin:/swaml-2.0.swaml', 'builtin:/swaml-3.0.swaml']);
     const qualified = await runStores(`package Test {
-  component def D { attribute t: uint = 1; operation go() { t = Swaml::Time::now(); } schedule { on start go(); } }
+  component def D { attribute t: duration = 1ns; operation go() { t = Swaml::Time::now(); } schedule { on start go(); } }
   component Demo: D;
 }`);
     assert.deepEqual(builtins(qualified), ['builtin:/swaml-2.0.swaml', 'builtin:/swaml-3.0.swaml']);
@@ -499,7 +499,7 @@ test('WP3-R02 intText and realText in a run: uint and byte arguments, failures B
 // ---------------------------------------------------------------- now()
 
 test('WP3-R03 now() is the logical time of the evaluating step: at start, after waits and in periodic activations', async () => {
-    const r = await runStores(wrap(`attribute t: uint[4] = [9, 9, 9, 9]; attribute ticks: uint[3] = [0, 0, 0]; attribute n: uint = 0;
+    const r = await runStores(wrap(`attribute t: duration[4] = [9ns, 9ns, 9ns, 9ns]; attribute ticks: duration[3] = [0ns, 0ns, 0ns]; attribute n: uint = 0;
       operation go() { t[0] = now(); wait 1500us; t[1] = now(); wait 2ms; t[2] = now(); t[3] = now() - t[0]; }
       operation tick() { if (n < 3) { ticks[n] = now(); n = n + 1; } }
       schedule { on start go(); on every 4ms tick(); }`), { untilNs: 20000000 });
@@ -509,10 +509,10 @@ test('WP3-R03 now() inside handlers after latency and fault delays reads the del
     const source = `package Test {
   import Swaml::Time;
   import Swaml::Qos;
-  port def P { provides event e(sent: uint); }
+  port def P { provides event e(sent: duration); }
   component def Tx { port p: P; operation go() { wait 1ms; send p.e(now()); } schedule { on start go(); } }
-  component def Rx { reversed port p: P; attribute sent: uint = 0; attribute got: uint = 0;
-    operation h(v: uint) { sent = v; got = now(); } schedule { on receive p.e(v) h(v); } }
+  component def Rx { reversed port p: P; attribute sent: duration = 0ns; attribute got: duration = 0ns;
+    operation h(v: duration) { sent = v; got = now(); } schedule { on receive p.e(v) h(v); } }
   component tx: Tx;
   component rx: Rx;
   connect : Reliable (tx.p, rx.p);
@@ -527,13 +527,13 @@ test('WP3-R03 now() inside handlers after latency and fault delays reads the del
 test('WP3-R03 a concurrent activation reads live time, not its dispatch snapshot', async () => {
     const source = `package Test {
   import Swaml::Time;
-  port def P { provides event e(dispatched: uint, before: uint, later: uint, seen: uint); }
+  port def P { provides event e(dispatched: duration, before: duration, later: duration, seen: uint); }
   component def Sampler { port p: P; attribute level: uint = 0;
     operation bump() { level = level + 1; }
-    operation sample() { var before: uint = now(); var seen: uint = level; wait 3ms; send p.e(before, before, now(), level); }
+    operation sample() { var before: duration = now(); var seen: uint = level; wait 3ms; send p.e(before, before, now(), level); }
     schedule { on every 4ms sample() concurrent; on every 1ms bump(); } }
-  component def Log { reversed port p: P; attribute befores: uint[2] = [0, 0]; attribute afters: uint[2] = [0, 0]; attribute levels: uint[2] = [0, 0]; attribute n: uint = 0;
-    operation h(d: uint, b: uint, x: uint, s: uint) { if (n < 2) { befores[n] = b; afters[n] = x; levels[n] = s; n = n + 1; } }
+  component def Log { reversed port p: P; attribute befores: duration[2] = [0ms, 0ms]; attribute afters: duration[2] = [0ms, 0ms]; attribute levels: uint[2] = [0, 0]; attribute n: uint = 0;
+    operation h(d: duration, b: duration, x: duration, s: uint) { if (n < 2) { befores[n] = b; afters[n] = x; levels[n] = s; n = n + 1; } }
     schedule { on receive p.e(d, b, x, s) h(d, b, x, s); } }
   component sampler: Sampler;
   component log: Log;
@@ -549,19 +549,19 @@ test('WP3-R03 a concurrent activation reads live time, not its dispatch snapshot
 test('WP3-R03 now() in case scripts and tests: the script reads the run clock', async () => {
     const r = await valid(`package Test {
   import Swaml::Time;
-  component def D { attribute stamp: uint = 0; operation mark() { stamp = now(); } operation stamped() returns uint { return stamp; } }
+  component def D { attribute stamp: duration = 0ns; operation mark() { stamp = now(); } operation stamped() returns duration { return stamp; } }
   component demo: D;
   test 'Clock in a test' of demo {
-    var t0: uint = now();
+    var t0: duration = now();
     wait 3ms;
     demo.mark();
-    assert t0 == 0 and now() == 3000000 and demo.stamp == 3000000;
+    assert t0 == 0ms and now() == 3ms and demo.stamp == 3ms;
   }
   use case 'Clock in a use case' of demo {
     wait 1ms;
     demo.mark();
-    var s: uint = demo.stamped();
-    assert now() - s == 0 and now() == 1000000;
+    var s: duration = demo.stamped();
+    assert now() - s == 0ms and now() == 1ms;
   }
 }`);
     for (const name of ['Test::Clock in a test', 'Test::Clock in a use case'])
@@ -571,7 +571,7 @@ test('WP3-R03 now() in case scripts and tests: the script reads the run clock', 
 // ---------------------------------------------------------------- now(): effect, placement, stale reads
 
 test('WP3-S01 now() reads state: an operation calling it has the reads effect and nothing more', async () => {
-    const r = await valid(wrap(`attribute t: uint = 0; operation stamp() returns uint { return now(); } operation pure() returns uint { return 1; }`));
+    const r = await valid(wrap(`attribute t: uint = 0; operation stamp() returns duration { return now(); } operation pure() returns uint { return 1; }`));
     const ops = AstUtils.streamAllContents(r.model).filter(a.isOperation).toArray();
     const d = r.model.packages[0].elements.find(a.isComponentDef)!;
     assert.deepEqual(effects(ops.find(o => o.name === 'stamp')!, d), { reads: true, writes: false, communicates: false, suspends: false });
@@ -581,39 +581,39 @@ test('WP3-S01 now() reads state: an operation calling it has the reads effect an
     assert.equal(signature(clock), clock);
 });
 test('WP3-S01 WP3-D01 now() is rejected in attribute and member initializers with the purity message naming now() (SW2006)', async () => {
-    assert.deepEqual(await errors(wrap('attribute t: uint = now();')), [['SW2006', 'Initializer of t must be pure; now() reads state.']]);
-    assert.deepEqual(await errors(wrap('const attribute t0: uint = 5 + now() * 2;')), [['SW2006', 'Initializer of t0 must be pure; now() reads state.']]);
-    assert.deepEqual(await errors(wrap(`attribute 'start time': uint = Swaml::Time::now();`)), [['SW2006', `Initializer of 'start time' must be pure; now() reads state.`]]);
+    assert.deepEqual(await errors(wrap('attribute t: duration = now();')), [['SW2006', 'Initializer of t must be pure; now() reads state.']]);
+    assert.deepEqual(await errors(wrap('const attribute t0: duration = 5ns + now() * 2;')), [['SW2006', 'Initializer of t0 must be pure; now() reads state.']]);
+    assert.deepEqual(await errors(wrap(`attribute 'start time': duration = Swaml::Time::now();`)), [['SW2006', `Initializer of 'start time' must be pure; now() reads state.`]]);
     // A 2.2 spelling: a contextual word is quoted in messages (MESSAGE_SPELLING).
-    assert.deepEqual(await errors(wrap(`attribute 'state': uint = now();`)), [['SW2006', `Initializer of 'state' must be pure; now() reads state.`]]);
-    assert.deepEqual(await errors(wrap('', 'requirement R { attribute limit: uint = now(); }')), [['SW2006', 'Initializer of limit must be pure; now() reads state.']]);
+    assert.deepEqual(await errors(wrap(`attribute 'state': duration = now();`)), [['SW2006', `Initializer of 'state' must be pure; now() reads state.`]]);
+    assert.deepEqual(await errors(wrap('', 'requirement R { attribute limit: duration = now(); }')), [['SW2006', 'Initializer of limit must be pure; now() reads state.']]);
     assert.deepEqual(await errors(`package Test {
   import Swaml::Time;
-  component def D { attribute t: uint = 0; }
-  component Demo: D { redefines attribute t: uint = now(); }
+  component def D { attribute t: duration = 0ns; }
+  component Demo: D { redefines attribute t: duration = now(); }
 }`), [['SW2006', 'Initializer of t must be pure; now() reads state.']]);
     // Through a helper, the existing message (the helper reads state).
-    assert.deepEqual(await errors(wrap('attribute t: uint = stamp(); operation stamp() returns uint { return now(); }')), [['SW2006', 'Attribute initializers must be pure.']]);
+    assert.deepEqual(await errors(wrap('attribute t: duration = stamp(); operation stamp() returns duration { return now(); }')), [['SW2006', 'Attribute initializers must be pure.']]);
     // Other library operations are pure and allowed in initializers.
     await valid(wrap('attribute r: real = sqrt(2.0); attribute s: string = realText(2.5, 0); attribute k: int = clampInt(9, 0, 5); attribute b: string = boolText(true);'));
 });
 test('WP3-S01 now() makes a package operation def read state, which package definitions may not (SW2006)', async () => {
     assert.deepEqual(await errors(`package Test {
   import Swaml::Time;
-  operation def age(since: uint) returns int { return now() - since; }
+  operation def age(since: duration) returns duration { return now() - since; }
 }`), [['SW2006', 'Package definitions may use only parameters and nested operations.']]);
 });
 test('WP3-S01 now() is allowed in every other expression: statements, receive and state guards, schedule arguments, concurrent entries, scripts', async () => {
     await valid(`package Test {
   import Swaml::Time;
-  port def P { provides event e(v: uint); }
+  port def P { provides event e(v: duration); }
   component def D {
     reversed port p: P;
     reversed port q: P;
-    attribute last: uint = 0;
-    operation h(v: uint) { last = now() + v; }
-    operation watch() { var t: uint = now(); }
-    operation arg(v: uint) { }
+    attribute last: duration = 0ns;
+    operation h(v: duration) { last = now() + v; }
+    operation watch() { var t: duration = now(); }
+    operation arg(v: duration) { }
     operation machine() {
       state Idle { on receive q.e(v) { if (now() >= v) { last = now(); exit; } } }
       state Done { }
@@ -625,7 +625,7 @@ test('WP3-S01 now() is allowed in every other expression: statements, receive an
   component demo: D;
   connect (env.p, demo.p);
   connect (env.q, demo.q);
-  test 'T' of demo { assert now() >= 0; }
+  test 'T' of demo { assert now() >= 0ms; }
 }`);
 });
 // SIF (proposal 4.4, 4.8): 'WP3-S01 hook for WP5-S03', now() in a completion guard, left with completion transitions; its
@@ -636,18 +636,23 @@ test('WP3-S01 hook for WP4-S05: now() is not in the constant sublanguage (SW2007
     assert.deepEqual((await parse(source('Swaml::Time::now() + 1ms'))).errors.map(e => [e.code, e.message]), [['SW2007', 'Swaml::Time::now() + 1ms is not a constant duration: now() are not allowed.']]);
 });
 test('WP3-S02 SW2011 never reports a value obtained from now(), directly, through a helper or in a condition', async () => {
-    const component = (op: string) => wrap(`attribute clock: uint = 0; attribute last: uint = 0; attribute flag: bool = false;
-      operation stamp() returns uint { return now(); }
+    const checkedWarnings = async (source: string) => {
+        const parsed = await parse(source);
+        assert.deepEqual(parsed.errors.map(e => e.message), []);
+        return parsed.warnings.map(e => [e.code, e.message]);
+    };
+    const component = (op: string) => wrap(`attribute clock: uint = 0; attribute last: duration = 0ms; attribute flag: bool = false;
+      operation stamp() returns duration { return now(); }
       operation tick() { clock = clock + 1; }
       operation go() { ${op} }
       schedule { on start go(); on every 500us tick(); }`);
-    assert.deepEqual(await warnings(component('var t: uint = now(); wait 1ms; last = t;')), []);
-    assert.deepEqual(await warnings(component('var t: uint = stamp(); wait 1ms; last = t + 1;')), []);
-    assert.deepEqual(await warnings(component('var t: uint = now(); if (t > 5) { wait 1ms; flag = true; }')), []);
-    assert.deepEqual(await warnings(component('var t: uint = now() + 3; wait 1ms; last = now() - t;')), []);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = now(); wait 1ms; last = t;')), []);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = stamp(); wait 1ms; last = t + 1ns;')), []);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = now(); if (t > 5ns) { wait 1ms; flag = true; }')), []);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = now() + 3ns; wait 1ms; last = now() - t;')), []);
     // An attribute read before the suspension is still stale, next to now().
-    assert.deepEqual(await warnings(component('var t: uint = now() + clock; wait 1ms; last = t;')), [['SW2011', 'A read before suspension may influence this write. Recheck live attributes after resuming.']]);
-    assert.deepEqual(await warnings(component('var t: uint = clock; wait 1ms; last = t;')), [['SW2011', 'A read before suspension may influence this write. Recheck live attributes after resuming.']]);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = now() + clock * 1ns; wait 1ms; last = t;')), [['SW2011', 'A read before suspension may influence this write. Recheck live attributes after resuming.']]);
+    assert.deepEqual(await checkedWarnings(component('var t: duration = clock * 1ns; wait 1ms; last = t;')), [['SW2011', 'A read before suspension may influence this write. Recheck live attributes after resuming.']]);
 });
 test('WP3-S02 a 2.2 operation named now that reads state keeps its stale-read warning and initializer message', async () => {
     assert.deepEqual(await warnings(`package Test {
@@ -663,7 +668,7 @@ test('WP3-S02 a 2.2 operation named now that reads state keeps its stale-read wa
 }`), [['SW2006', 'Attribute initializers must be pure.']]);
 });
 test('WP3-L01 WP3-L02 WP3-L03 operation usages of the library definitions inherit the intrinsic unless they replace the body', async () => {
-    const r = await runStores(wrap(`attribute r: real[2] = [0.0, 0.0]; attribute t: uint = 1;
+    const r = await runStores(wrap(`attribute r: real[2] = [0.0, 0.0]; attribute t: duration = 1ns;
       operation root: sqrt;
       operation fixed: sqrt { return 1.0; }
       operation clock: now;

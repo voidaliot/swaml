@@ -18,8 +18,8 @@ const word = (keyword: string) => new RegExp(`(^|[^A-Za-z_'"])${keyword}($|[^A-Z
 
 test('every keyword has its own plain summary', () => {
     // 0.5 retires the seven view words view, include, recursive, where, name, kind and path (ADR 0030) and adds expect,
-    // from and within (ADR 0033).
-    assert.equal(keywords.length, 76);
+    // from and within (ADR 0033). The 0.7 draft adds duration.
+    assert.equal(keywords.length, 77);
     const seen = new Map<string, string>();
     for (const entry of keywords) {
         const summary = entry.summary ?? '';

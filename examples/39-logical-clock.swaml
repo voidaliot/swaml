@@ -9,7 +9,7 @@ package ReceptionAge {
     reversed port bus: Bus;
     const attribute rxTimeoutMs: uint = 100;
     attribute rxAgeMs: uint = 0;
-    attribute lastRxNs: uint = 0;
+    attribute lastRxNs: duration = 0ms;
     attribute timedOutByTicks: bool = false;
     attribute timedOutByClock: bool = false;
     attribute frames: uint = 0;
@@ -27,11 +27,11 @@ package ReceptionAge {
         timedOutByTicks = true;
       }
       // 3.0 shape: the age is now() - lastRxNs.
-      if (now() - lastRxNs >= rxTimeoutMs * 1000000) {
+      if (now() - lastRxNs >= rxTimeoutMs * 1ms) {
         timedOutByClock = true;
       }
     }
-    operation ageNs() returns uint {
+    operation ageNs() returns duration {
       return now() - lastRxNs;
     }
     schedule {
@@ -72,13 +72,13 @@ package ReceptionAge {
     /** At 50 ms the counter claims 100 ms; the clock age is 50 ms. A frame at 60 ms restarts both. */
     wait 50ms;
     assert fast.timedOutByTicks and not fast.timedOutByClock;
-    var age: uint = fast.ageNs();
-    assert age == 50000000 and now() == 50000000;
+    var age: duration = fast.ageNs();
+    assert age == 50ms and now() == 50ms;
     wait 10ms;
     send gateway.toFast.frame(1);
     wait 90ms;
-    assert fast.frames == 1 and fast.lastRxNs == 60000000 and not fast.timedOutByClock;
+    assert fast.frames == 1 and fast.lastRxNs == 60ms and not fast.timedOutByClock;
     wait 10ms;
-    assert fast.timedOutByClock and now() - fast.lastRxNs == 100000000;
+    assert fast.timedOutByClock and now() - fast.lastRxNs == 100ms;
   }
 }

@@ -9,8 +9,8 @@ package CoolingFan {
     const attribute offCelsius: int = 80;
     attribute fanOn: bool = false;
     attribute starts: uint = 0;
-    attribute startedAtNs: uint = 0;
-    attribute stoppedAtNs: uint = 0;
+    attribute startedAtNs: duration = 0ms;
+    attribute stoppedAtNs: duration = 0ms;
     operation control() {
       while (true) {
         state off {
@@ -55,7 +55,7 @@ package CoolingFan {
     assert not fan.fanOn;
     send engine.toFan.celsius(95);
     wait 1ms;
-    assert fan.fanOn and fan.startedAtNs == 10000000;
+    assert fan.fanOn and fan.startedAtNs == 10ms;
   }
   test 'Runs at least the minimum time' of fan {
     /** Started at 0 ms; the coolant is cold again at 20 ms, but the fan stops only when the minimum run time ends, at 50 ms, without a new delivery. */
@@ -65,7 +65,7 @@ package CoolingFan {
     wait 20ms;
     assert fan.fanOn;
     wait 20ms;
-    assert not fan.fanOn and fan.stoppedAtNs == 50000000;
+    assert not fan.fanOn and fan.stoppedAtNs == 50ms;
   }
   test 'Stops below the lower threshold' of fan {
     /** After the minimum time, 80 degrees at 60 ms, the lower threshold itself, keeps the fan running; 75 degrees at 70 ms stops the fan. 90 degrees at 80 ms does not start it again. */
@@ -78,6 +78,6 @@ package CoolingFan {
     wait 10ms;
     send engine.toFan.celsius(90);
     wait 1ms;
-    assert not fan.fanOn and fan.stoppedAtNs == 70000000 and fan.starts == 1;
+    assert not fan.fanOn and fan.stoppedAtNs == 70ms and fan.starts == 1;
   }
 }

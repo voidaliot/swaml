@@ -34,7 +34,7 @@ package LinMasterGating {
     attribute missed: uint = 0;
     attribute headers: uint = 0;
     attribute checkpoints: uint = 0;
-    attribute lastSlotNs: uint = 0;
+    attribute lastSlotNs: duration = 0ms;
     operation storeResponse(frame: LinResponse) {
       response = frame;
       received = true;
@@ -90,7 +90,7 @@ package LinMasterGating {
     wait 25ms;
     send slave.bus.response({ switches = 5; alive = 1; });
     wait 40ms;
-    assert lin.headers == 3 and lin.checkpoints == 3 and lin.lastSlotNs == 60000000;
+    assert lin.headers == 3 and lin.checkpoints == 3 and lin.lastSlotNs == 60ms;
     assert lin.lastAlive == 1 and lin.missed == 1;
   }
   test 'No headers while asleep, checkpoints continue' of lin {
@@ -98,7 +98,7 @@ package LinMasterGating {
     wait 30ms;
     send ecu.mode.current(PowerMode.sleep);
     wait 75ms;
-    assert lin.headers == 1 and lin.checkpoints == 5 and lin.lastSlotNs == 20000000;
+    assert lin.headers == 1 and lin.checkpoints == 5 and lin.lastSlotNs == 20ms;
   }
   test 'Responses while asleep are dropped' of lin {
     /** A response at 25 ms is evaluated at 40 ms. The response at 50 ms arrives while asleep and is discarded, so after waking at 70 ms the slot at 80 ms counts a missed response instead of publishing a stale one. */
@@ -120,6 +120,6 @@ package LinMasterGating {
     wait 37ms;
     send ecu.mode.current(PowerMode.run);
     wait 18ms;
-    assert lin.headers == 1 and lin.lastSlotNs == 60000000 and lin.checkpoints == 3;
+    assert lin.headers == 1 and lin.lastSlotNs == 60ms and lin.checkpoints == 3;
   }
 }

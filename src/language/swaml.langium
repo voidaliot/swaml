@@ -8,7 +8,7 @@ Element: DataType | EnumType | ComponentDef | ComponentUsage | PortDef | Operati
 DataType: 'datatype' name=Name '{' documentation=Documentation? fields+=Field* '}';
 Field: name=Name ':' type=TypeRef documentation=Documentation? ';';
 EnumType: 'enum' name=Name '{' documentation=Documentation? literals+=Name (',' literals+=Name)* '}';
-TypeRef: (primitive=('bool'|'byte'|'uint'|'int'|'real'|'string') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;
+TypeRef: (primitive=('bool'|'byte'|'uint'|'int'|'real'|'string'|'duration') | type=[ValueType:QualifiedName]) ('[' size=INT ']')?;
 type ValueType = DataType | EnumType;
 Argument: (direction=('in'|'out'))? name=Name ':' type=TypeRef;
 ComponentDef: 'component' 'def' name=Name ('specializes' specializes=[ComponentDef:QualifiedName])? '{' documentation=Documentation? members+=ComponentMember* '}';

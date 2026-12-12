@@ -1,6 +1,6 @@
 # Concern guide
 
-swa.ml 0.6.
+swa.ml 0.7.
 
 | Concern | Read or try |
 | --- | --- |

@@ -1,6 +1,7 @@
 import { AstUtils, CstUtils, type AstNode, type Reference } from 'langium';
 import { indexText, indexName, decodeQuotedName, formatName, type MESSAGE_SPELLING } from './names.js';
 import * as a from './generated/ast.js';
+import { durationResult } from './duration.js';
 import { STANDARD_LIBRARY, STANDARD_LIBRARY_3_0 } from './standard-library.js';
 /** Shared semantic algorithms have no filesystem or host dependencies. */
 export type Node = AstNode & {
@@ -719,6 +720,8 @@ export type ConstantProblem =
     | { kind: 'cycle'; node: a.ReferenceExpression; attribute: a.Attribute }
     /** A / whose quotient is not an exact integer, or a / or % whose divisor is zero, in this occurrence. */
     | { kind: 'division'; node: a.BinaryExpression; left: bigint; right: bigint }
+    /** A duration operation left its domain before the final period or deadline was calculated. */
+    | { kind: 'durationRange'; node: a.Expression; value: bigint }
     /** Operands of the wrong type, which the type rules report (SW2002). */
     | { kind: 'type'; node: a.Expression };
 export type ConstantResult = { value: bigint | boolean; problem?: undefined } | { value?: undefined; problem: ConstantProblem };
@@ -734,9 +737,14 @@ export type ConstantResult = { value: bigint | boolean; problem?: undefined } | 
  * before value problems; within each, the first in evaluation order. The occurrence is the component usage of an
  * expanded occurrence, or a definition, whose own const attribute values a definition-level check uses.
  */
-export function constantValue(e: a.Expression, occurrence: Structure): ConstantResult {
+export function constantValue(e: a.Expression, occurrence: Structure, expected?: 'duration' | 'count'): ConstantResult {
     const problem = constantMembership(e, occurrence, new Set());
-    return problem ? { problem } : evaluateConstant(e, occurrence);
+    if (problem) return { problem };
+    const result = evaluateConstant(e, occurrence);
+    if (result.problem) return result;
+    if (expected && (typeof result.value !== 'bigint' || !!result.duration !== (expected === 'duration')))
+        return { problem: { kind: 'type', node: e } };
+    return { value: result.value };
 }
 /** The const attribute a single-name reference names in the occurrence, if any. */
 function constantAttribute(e: a.ReferenceExpression, occurrence: Structure): a.Attribute | undefined {
@@ -782,31 +790,63 @@ function resolveCall(n: a.CallExpression): AstNode | undefined {
     const model = AstUtils.getDocument(n).parseResult.value as a.Model;
     return localOperation(n, n.target, container(n)) ?? resolve(n, n.target, workspaceModels.get(model) ?? [model]);
 }
-function evaluateConstant(e: a.Expression, occurrence: Structure): ConstantResult {
+// Preserve units across references and intermediate operations. Integer counts
+// retain their exact bigint arithmetic until they produce a duration.
+type ConstantTerm = ConstantResult & { duration?: boolean };
+function timeConstant(node: a.Expression, value: bigint): ConstantTerm {
+    return value < 0n || value > BigInt(Number.MAX_SAFE_INTEGER)
+        ? { problem: { kind: 'durationRange', node, value } }
+        : { value, duration: true };
+}
+function evaluateConstant(e: a.Expression, occurrence: Structure, typesOnly = false): ConstantTerm {
     const type = (): ConstantResult => ({ problem: { kind: 'type', node: e } });
+    if (a.isLiteral(e) && e.duration) {
+        const value = nanos(e.duration);
+        // An incomplete or excessively large editor token already has SW2013.
+        return Number.isSafeInteger(value) ? timeConstant(e, BigInt(value)) : type();
+    }
     if (a.isLiteral(e))
-        return e.duration ? { value: BigInt(nanos(e.duration)) } : e.boolean !== undefined ? { value: e.boolean === 'true' } : e.number !== undefined && Number.isSafeInteger(e.number) ? { value: BigInt(e.number) } : type();
-    if (a.isReferenceExpression(e))
-        return evaluateConstant(constantAttribute(e, occurrence)!.value, occurrence);
+        return e.boolean !== undefined ? { value: e.boolean === 'true' } : e.number !== undefined && !e.$cstNode?.text.includes('.') && Number.isSafeInteger(e.number) ? { value: BigInt(e.number) } : type();
+    if (a.isReferenceExpression(e)) {
+        const attribute = constantAttribute(e, occurrence)!;
+        const value = evaluateConstant(attribute.value, occurrence, typesOnly);
+        if (value.problem) return value;
+        const primitive = attribute.type?.primitive ?? '';
+        if (attribute.type?.size !== undefined || (value.duration ? primitive !== 'duration'
+            : typeof value.value === 'boolean' ? primitive !== 'bool' : !['byte', 'uint', 'int'].includes(primitive))) return type();
+        return value;
+    }
     if (a.isUnaryExpression(e)) {
-        const v = evaluateConstant(e.operand, occurrence);
+        const v = evaluateConstant(e.operand, occurrence, typesOnly);
         if (v.problem)
             return v;
+        if (v.duration) return type();
         return e.operator === 'not' ? typeof v.value === 'boolean' ? { value: !v.value } : type() : typeof v.value === 'bigint' ? { value: -v.value } : type();
     }
     if (a.isConditionalExpression(e)) {
-        const c = evaluateConstant(e.condition, occurrence);
-        return c.problem ? c : typeof c.value !== 'boolean' ? type() : evaluateConstant(c.value ? e.then : e.otherwise, occurrence);
+        const c = evaluateConstant(e.condition, occurrence, typesOnly);
+        if (c.problem) return c;
+        if (typeof c.value !== 'boolean') return type();
+        // Both arms need the same kind even while editing an invalid model.
+        // Leave arithmetic in the unselected arm unevaluated (WP4-S05).
+        const selected = evaluateConstant(c.value ? e.then : e.otherwise, occurrence, typesOnly);
+        if (selected.problem) return selected;
+        const other = evaluateConstant(c.value ? e.otherwise : e.then, occurrence, true);
+        return other.problem || !!selected.duration !== !!other.duration || typeof selected.value !== typeof other.value ? type() : selected;
     }
     if (!a.isBinaryExpression(e))
         return type();
-    const l = evaluateConstant(e.left, occurrence);
+    const l = evaluateConstant(e.left, occurrence, typesOnly);
     if (l.problem)
         return l;
-    const r = evaluateConstant(e.right, occurrence);
+    const r = evaluateConstant(e.right, occurrence, typesOnly);
     if (r.problem)
         return r;
     const x = l.value, y = r.value, op = e.operator;
+    if (l.duration || r.duration) {
+        const operand = (term: ConstantTerm) => term.duration ? 'duration' : typeof term.value === 'boolean' ? 'bool' : 'int';
+        if (!durationResult(op, operand(l), operand(r))) return type();
+    }
     if (op === 'and' || op === 'or')
         return typeof x === 'boolean' && typeof y === 'boolean' ? { value: op === 'and' ? x && y : x || y } : type();
     if (op === '==' || op === '!=')
@@ -815,9 +855,11 @@ function evaluateConstant(e: a.Expression, occurrence: Structure): ConstantResul
         return type();
     if (['<', '<=', '>', '>='].includes(op))
         return { value: op === '<' ? x < y : op === '<=' ? x <= y : op === '>' ? x > y : x >= y };
+    if (typesOnly) return { value: 0n, duration: l.duration || r.duration };
     if ((op === '/' || op === '%') && (y === 0n || op === '/' && x % y !== 0n))
         return { problem: { kind: 'division', node: e, left: x, right: y } };
-    return { value: op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === '/' ? x / y : x % y };
+    const value = op === '+' ? x + y : op === '-' ? x - y : op === '*' ? x * y : op === '/' ? x / y : x % y;
+    return l.duration || r.duration ? timeConstant(e, value) : { value };
 }
 /** Whether a constant value is a duration: a positive integer number of nanoseconds that is a safe integer (WP4-S06). */
 export const representableDuration = (v: bigint | boolean | undefined): v is bigint => typeof v === 'bigint' && v > 0n && v <= BigInt(Number.MAX_SAFE_INTEGER);
@@ -828,11 +870,13 @@ export const representableDuration = (v: bigint | boolean | undefined): v is big
  * periods through this function rather than entry.period, which a computed period leaves undefined.
  */
 export function entryPeriod(e: a.ScheduleEntry, occurrence?: Structure): number | undefined {
-    if (e.period)
-        return nanos(e.period);
+    if (e.period) {
+        const value = nanos(e.period);
+        return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+    }
     if (!e.periodValue || !occurrence)
         return undefined;
-    const v = constantValue(e.periodValue, occurrence).value;
+    const v = constantValue(e.periodValue, occurrence, 'duration').value;
     return representableDuration(v) ? Number(v) : undefined;
 }
 /**
@@ -842,12 +886,14 @@ export function entryPeriod(e: a.ScheduleEntry, occurrence?: Structure): number 
  * here, so they cannot disagree. Without an occurrence (a definition), computed parts are undefined.
  */
 export function entryDeadline(e: a.ScheduleEntry, occurrence?: Structure): number | undefined {
-    if (e.deadline)
-        return nanos(e.deadline);
+    if (e.deadline) {
+        const value = nanos(e.deadline);
+        return Number.isSafeInteger(value) && value > 0 ? value : undefined;
+    }
     if (e.deadlineValue) {
         if (!occurrence)
             return undefined;
-        const v = constantValue(e.deadlineValue, occurrence).value;
+        const v = constantValue(e.deadlineValue, occurrence, 'duration').value;
         return representableDuration(v) ? Number(v) : undefined;
     }
     return entryPeriod(e, occurrence);

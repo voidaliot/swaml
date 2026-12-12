@@ -16,7 +16,7 @@ package SensorWarmup {
     attribute power: uint = 0;
     attribute attempts: uint = 0;
     attribute faults: uint = 0;
-    attribute readyAtNs: uint = 0;
+    attribute readyAtNs: duration = 0ms;
     operation drive(percent: uint) {
       power = percent;
       send heater.power(percent);
@@ -88,9 +88,9 @@ package SensorWarmup {
     wait 5ms;
     send exhaust.toSensor.reading(400);
     wait 5ms;
-    assert sensor.readyAtNs == 0;
+    assert sensor.readyAtNs == 0ms;
     wait 10ms;
-    assert sensor.readyAtNs == 30000000 and sensor.power == 20 and sensor.faults == 0;
+    assert sensor.readyAtNs == 30ms and sensor.power == 20 and sensor.faults == 0;
   }
   test 'Too cold at the deadline' of sensor {
     /** At 30 ms the last reading is 100: a fault, heater off. A hot reading at 35 ms changes nothing, because fault does not read the probe. The retry starts heating at 80 ms; a hot reading at 90 ms makes the sensor ready at its deadline, 110 ms. */
@@ -103,7 +103,7 @@ package SensorWarmup {
     wait 50ms;
     send exhaust.toSensor.reading(400);
     wait 25ms;
-    assert sensor.attempts == 2 and sensor.readyAtNs == 110000000;
+    assert sensor.attempts == 2 and sensor.readyAtNs == 110ms;
   }
   test 'Cooling heats again' of sensor {
     /** Ready at 30 ms. A reading of 320 at 40 ms is below readiness but not below the cool limit: the sensor stays ready. A reading of 280 at 50 ms starts heating again at full power. */

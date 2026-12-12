@@ -13,6 +13,7 @@ const initialized = (e: AstNode): string => { for (let n: AstNode | undefined = 
 const isExpression = (n: unknown): n is a.Expression => !!n && typeof n === 'object' && EXPRESSION_TYPES.has((n as AstNode).$type);
 import { ignoredEntries, servesRequest, recordTypes, unreachableStatements, hasNothingToLookAt, exitInsertion, statementIdentity, additionTarget, baseChain, inheritedMember, partDefinition, partSize, structureBase, misspelledPart, hasDefinition } from './semantic.js';
 import { localVisible as localVisibleName, connectionResolver, packageConnectionPairs, expandPackageEnd, portSize, portElements, elementKeys, memberPath, indexBinding, isLiteralIndex, segment, expectation, sendsExpected, type PairProblem, type ConnectionPair, type ExpectationProblem } from './semantic.js';
+import { durationResult } from './duration.js';
 import { flowStates, innerStates, enclosingParts, isStateful, forwardedPorts, isSampledMember, sampledElements, memberPolicy, memberQos, optsIn, sampledMembers, sampledReadForm, sampledReads, useEffectCache, isClockRead, declaredIntrinsic, LIBRARY_3_0_URI, container, constantValue, displayText, entryDeadline, entryPeriod, representableDuration, settingDuration, triggerIdentity, type ConstantProblem } from './semantic.js';
 import { ambiguousNameMessage } from './swaml-scope.js';
 import type { Occurrence } from './semantic.js';
@@ -125,7 +126,7 @@ export class SwamlValidator {
                     this.report(n, 'SW2002', 'Array extent must be a positive safe integer.');
             }
             // A duration literal in a 2.2 position (wait 5ms, every, deadline, after, a policy setting) is positive; in
-            // any other expression it is a uint value that must only be representable (WP4-S01).
+            // any other expression it is a duration value that must only be representable (WP4-S01).
             if (a.isDuration(n) && (!Number.isSafeInteger(nanos(n)) || nanos(n) <= 0 && (!a.isLiteral(n.$container) || a.isPolicySetting(n.$container.$container))))
                 this.report(n, 'SW2013', 'Duration must be positive safe integer nanoseconds.');
         }
@@ -834,9 +835,8 @@ export class SwamlValidator {
         if (!e)
             return 'void';
         if (a.isLiteral(e)) {
-            // A duration literal is a uint value in nanoseconds (WP4-S01).
             if (e.duration)
-                return 'uint';
+                return 'duration';
             if (e.number !== undefined) {
                 if (!Number.isFinite(e.number) || !e.$cstNode?.text.includes('.') && !Number.isSafeInteger(e.number))
                     this.report(e, 'SW2002', 'Numeric literal is outside its domain.');
@@ -932,7 +932,7 @@ export class SwamlValidator {
             if (!d) {
                 if (!this.unknownPlaces.has(e)) {
                     const place = this.placeTypes.get(e), parts = place && /^(.*?)((?:\[\d+\])*)$/.exec(place)!;
-                    const shown = parts && (/^(?:bool|byte|uint|int|real|string)$/.test(parts[1]) ? parts[1] : formatQualifiedName(parts[1], MESSAGE_SPELLING)) + parts[2];
+                    const shown = parts && (/^(?:bool|byte|uint|int|real|string|duration)$/.test(parts[1]) ? parts[1] : formatQualifiedName(parts[1], MESSAGE_SPELLING)) + parts[2];
                     this.report(e, 'SW2002', `A value in braces needs a data type from its place${shown ? `, and its place has the type ${shown}` : ''}: write it where a data type is expected, such as the value of a typed variable, attribute, field, parameter or result, or compare it with a typed value (KWR-D02).`);
                 }
                 e.fields.forEach(f => this.infer(f.value, env, c, op));
@@ -1067,6 +1067,12 @@ export class SwamlValidator {
                 this.report(e, 'SW2002', 'Boolean operators need bool.');
             return 'bool';
         }
+        if (l === 'duration' || r === 'duration') {
+            if (l === '?' || r === '?') return '?';
+            const result = durationResult(e.operator, l, r);
+            if (!result) this.report(e, 'SW2002', `Cannot apply ${e.operator} to ${l} and ${r}. Use a duration such as 10ms or multiply an integer count by a unit.`);
+            return result ?? '?';
+        }
         if (['==', '!=', '<', '<=', '>', '>='].includes(e.operator)) {
             if(l==='void'||r==='void')this.report(e,'SW2002','Void completion is not an expression value.');
             if (['==', '!='].includes(e.operator) ? !(l === r || numeric(l) && numeric(r)) : !(numeric(l) && numeric(r)))
@@ -1082,59 +1088,24 @@ export class SwamlValidator {
     }
     /** True while a period or deadline expression is typed: / on integral operands is integral there (WP4-S05). */
     private constantDivision = false;
-    /**
-     * A computed wait, receive timeout or state timer (WP4-S01, WP4-S03, WP4-S08): an integral expression (SW2002,
-     * WP4-D02) without suspending calls (SW2006, reported by the call rules), with the unit warning (WP4-D06).
-     */
+    /** The trigger and wait rules share the duration type, including through a call or a parameter. */
+    private requireDuration(e: a.Expression, t: string): void {
+        if (t !== '?' && t !== 'duration')
+            this.report(e, 'SW2002', `Expected duration, received ${t}. Write a unit such as 10ms or multiply a count by 1ms.`);
+    }
     private computedDuration(e: a.Expression, env: Env, c: Structure | undefined, op: Executable | undefined): void {
-        const t = this.infer(e, env, c, op);
-        if (t !== '?' && !integral(t))
-            this.report(e, 'SW2002', `A duration must be integral, found ${t}.`);
-        this.unitWarning(e, c);
+        this.requireDuration(e, this.infer(e, env, c, op));
     }
-    /**
-     * SW2016 (WP4-D06): a computed duration with no duration literal, no now() call and no reference to a const
-     * attribute whose effective initializer, followed through const references, contains one counts nanoseconds.
-     */
-    private unitWarning(e: a.Expression, c: Structure | undefined): void {
-        if (!this.carriesUnit(e, c, new Set()))
-            this.report(e, 'SW2016', `${displayText(e)} has no time unit and counts nanoseconds; multiply by a unit such as 1ms.`, true);
-    }
-    private carriesUnit(e: a.Expression, c: Structure | undefined, seen: Set<a.Attribute>): boolean {
-        for (const n of nodes(e)) {
-            if (a.isDuration(n))
-                return true;
-            if (a.isCallExpression(n)) {
-                const t = this.callTarget(n, c);
-                if (t && isExecutable(t) && isClockRead(t))
-                    return true;
-            }
-            if (a.isReferenceExpression(n) && c && !n.path.includes('.')) {
-                const attribute = members(c).filter(a.isAttribute).find(x => x.name === n.path && x.constant);
-                if (attribute && !seen.has(attribute)) {
-                    seen.add(attribute);
-                    if (this.carriesUnit(attribute.value, c, seen))
-                        return true;
-                }
-            }
-        }
-        return false;
-    }
-    /**
-     * A period or deadline expression where it is written (WP4-S04, WP4-S05): integral when / is exact integral
-     * division (SW2002, WP4-D02), in the constant sublanguage with the const values of its owner (SW2007, WP4-D03) and
-     * with the unit warning (WP4-D06). Its values are checked per expanded occurrence (occurrenceDurations).
-     */
     private constantDuration(e: a.Expression, c: Structure): void {
         this.constantDivision = true;
-        const t = this.infer(e, this.env(c), c);
-        this.constantDivision = false;
-        if (t !== '?' && !integral(t))
-            this.report(e, 'SW2002', `A duration must be integral, found ${t}.`);
+        try {
+            this.requireDuration(e, this.infer(e, this.env(c), c));
+        } finally {
+            this.constantDivision = false;
+        }
         const result = constantValue(e, c);
         if (result.problem)
             this.constantProblem(e, result.problem, c);
-        this.unitWarning(e, c);
     }
     /** Reports a membership problem of a period or deadline expression (WP4-D03); value problems are per occurrence. */
     private constantProblem(e: a.Expression, problem: ConstantProblem, c?: Structure): boolean {
@@ -1169,6 +1140,14 @@ export class SwamlValidator {
                     if (!expression)
                         return undefined;
                     const result = constantValue(expression, occurrence.structure);
+                    if (result.problem?.kind === 'durationRange') {
+                        const problem = result.problem;
+                        once(expression, 'range', () => this.report(expression, 'SW2013',
+                            problem.node === expression
+                                ? `${what} of ${this.entryText(e)} is ${problem.value} ns in ${occurrence.path}; it must be a positive representable duration.`
+                                : `${displayText(problem.node)} is ${problem.value} ns in ${occurrence.path}, outside the duration range.`));
+                        return undefined;
+                    }
                     if (result.problem?.kind === 'division') {
                         const problem = result.problem;
                         // A zero divisor of % has its own wording (WP4-D07).
@@ -2216,10 +2195,10 @@ export class SwamlValidator {
             for (const t of plan.tasks) {
                 // WP8-D11: every Task attribute is a constant of its type in that occurrence.
                 for (const p of t.problems)
-                    once(d, `${p.attribute} of task ${task(t)} must be a constant ${p.attribute === 'kind' ? 'TaskKind literal' : p.attribute === 'preemptive' ? 'bool' : 'uint'} value${p.tooLarge ? ` up to ${Number.MAX_SAFE_INTEGER}` : ''}.`, platformRange);
-                // T3 (WP8-D04): an isr Task has periodNs = 0 and is preemptive.
-                if (t.kind === 'isr' && t.periodNs !== undefined && t.periodNs !== 0n)
-                    once(d, `ISR task ${task(t)} must have periodNs = 0.`, platformRange);
+                    once(d, `${p.attribute} of task ${task(t)} must be a constant ${p.attribute === 'kind' ? 'TaskKind literal' : p.attribute === 'preemptive' ? 'bool' : p.attribute === 'priority' ? 'uint' : 'duration'} value${p.tooLarge ? ` up to ${Number.MAX_SAFE_INTEGER}` : ''}.`, platformRange);
+                // T3 (WP8-D04): an isr Task has period = 0ms and is preemptive.
+                if (t.kind === 'isr' && t.period !== undefined && t.period !== 0n)
+                    once(d, `ISR task ${task(t)} must have period = 0ms.`, platformRange);
                 if (t.kind === 'isr' && t.preemptive === false)
                     once(d, `ISR task ${task(t)} must be preemptive.`, platformRange);
             }
@@ -2231,6 +2210,10 @@ export class SwamlValidator {
                     once(d, `Tasks ${task(other)} and ${task(t)} of ${coreText(plan, t.core)} share priority ${t.priority}${family(other.path) !== undefined && family(other.path) === family(t.path) ? `; the members of a task family share their definition's priority, so declare the tasks of one core separately` : ''}.`, platformRange);
             }
             for (const e of plan.entries) {
+                // Invalid periods already carry a schedule diagnostic. There is no grid to
+                // compare or use in a placement suggestion until the period is valid.
+                if (e.entry.kind === 'every' && entryPeriod(e.entry, e.occurrence.structure) === undefined)
+                    continue;
                 const at = e.placement?.node, what = `${entryLabel(e.entry)} of ${pathText(e.occurrence.path)}`;
                 if (!e.task) {
                     // T6 (WP8-D07, WP8-S04): an occurrence deployed in a Core that has Tasks, or an entry placed in one, needs a
@@ -2256,18 +2239,18 @@ export class SwamlValidator {
                 }
                 else if (t.kind === 'isr' && e.entry.kind !== 'receive')
                     once(at, `ISR task ${task(t)} accepts only receive entries and their after successors; ${what} is not one.`);
-                else if (t.kind !== 'isr' && t.periodNs && e.entry.kind === 'every' && !this.periodFits(e, t))
-                    once(at, `${what} cannot run on periodic task ${task(t)}: its period ${durationText(entryPeriod(e.entry, e.occurrence.structure) ?? 0)} is not a multiple of ${durationText(t.periodNs)}.`);
-                else if (t.kind !== 'isr' && t.periodNs && e.entry.kind !== 'every')
-                    once(at, `${what} cannot run on periodic task ${task(t)}: event entries need a task with periodNs = 0.`);
+                else if (t.kind !== 'isr' && t.period && e.entry.kind === 'every' && !this.periodFits(e, t))
+                    once(at, `${what} cannot run on periodic task ${task(t)}: its period ${durationText(entryPeriod(e.entry, e.occurrence.structure)!)} is not a multiple of ${durationText(t.period)}.`);
+                else if (t.kind !== 'isr' && t.period && e.entry.kind !== 'every')
+                    once(at, `${what} cannot run on periodic task ${task(t)}: event entries need a task with period = 0ms.`);
                 // T4 (WP8-D05): an activation that may suspend runs on an extended Task.
                 const site = t.kind !== 'extended' ? this.suspends(e) : undefined;
                 if (site)
                     once(at, `${what} may suspend in ${statementText(site)} and needs an extended task; ${task(t)} is ${t.kind}.`);
                 // T5 (WP8-D06): an explicit deadline is not shorter than the Task's response bound; an implicit one is not checked.
                 const deadline = e.entry.deadline || e.entry.deadlineValue ? entryDeadline(e.entry, e.occurrence.structure) : undefined;
-                if (t.responseNs && deadline !== undefined && BigInt(deadline) < t.responseNs)
-                    once(at, `Deadline ${durationText(deadline)} of ${what} is shorter than the response bound ${durationText(t.responseNs)} of ${task(t)}.`);
+                if (t.responseBound && deadline !== undefined && BigInt(deadline) < t.responseBound)
+                    once(at, `Deadline ${durationText(deadline)} of ${what} is shorter than the response bound ${durationText(t.responseBound)} of ${task(t)}.`);
             }
         }
         // T7 (WP8-D08): the entries of one component occurrence reach at most one Core.
@@ -2282,7 +2265,7 @@ export class SwamlValidator {
     /** T2: the evaluated period of an every entry is a positive multiple of a periodic Task's period. */
     private periodFits(e: EntryPlacement, t: OsTask): boolean {
         const period = entryPeriod(e.entry, e.occurrence.structure);
-        return period !== undefined && !!t.periodNs && BigInt(period) % t.periodNs === 0n;
+        return period !== undefined && !!t.period && BigInt(period) % t.period === 0n;
     }
     /** T4: where an activation of the entry's operation may suspend, if anywhere. */
     private suspends(e: EntryPlacement): AstNode | undefined {
@@ -2294,7 +2277,7 @@ export class SwamlValidator {
         if (t.problems.length || t.kind !== 'extended' && this.suspends(e))
             return false;
         const deadline = e.entry.deadline || e.entry.deadlineValue ? entryDeadline(e.entry, e.occurrence.structure) : undefined;
-        return !(t.responseNs && deadline !== undefined && BigInt(deadline) < t.responseNs);
+        return !(t.responseBound && deadline !== undefined && BigInt(deadline) < t.responseBound);
     }
     /**
      * T2 to T5 for entry e on Task t. An after successor runs on its predecessor's Task, so t must also accept the
@@ -2308,7 +2291,7 @@ export class SwamlValidator {
             return false;
         if (e.entry.kind === 'after')
             return predecessors(plan, e).every(p => this.accepts(plan, p, t, seen));
-        return t.kind === 'isr' ? e.entry.kind === 'receive' : t.periodNs ? e.entry.kind === 'every' && this.periodFits(e, t) : true;
+        return t.kind === 'isr' ? e.entry.kind === 'receive' : t.period ? e.entry.kind === 'every' && this.periodFits(e, t) : true;
     }
     /**
      * T6 (WP8-D07): an entry that is not on a Task although its occurrence (or its own placement) is in Core core, which
@@ -2352,7 +2335,7 @@ export class SwamlValidator {
             .map(t => ({ t, key: [t.kind === 'isr' ? 1 : 0, ...nearness(t), unplaced.every(x => this.accepts(plan, x, t)) ? 0 : 1, t.rank] }))
             .sort((x, y) => { for (let i = 0; i < x.key.length; i++) if (x.key[i] !== y.key[i]) return x.key[i] < y.key[i] ? -1 : 1; return 0; })[0]?.t;
         const deadline = e.entry.deadline || e.entry.deadlineValue ? entryDeadline(e.entry, e.occurrence.structure) : undefined;
-        const extra = `${this.suspends(e) ? ', of kind extended' : ''}${deadline !== undefined ? `, with responseNs = 0 or at most ${durationText(deadline)}` : ''}`;
+        const extra = `${this.suspends(e) ? ', of kind extended' : ''}${deadline !== undefined ? `, with responseBound = 0ms or at most ${durationText(deadline)}` : ''}`;
         if (e.entry.kind === 'after') {
             const before = predecessors(plan, e), host = before[0]?.task;
             const predecessor = formatName(e.entry.predecessor ?? '', MESSAGE_SPELLING);
@@ -2368,7 +2351,7 @@ export class SwamlValidator {
         const host = choose(t => this.accepts(plan, e, t));
         if (host)
             return example(host);
-        const need = e.entry.kind === 'every' ? `a task that is no ISR, with periodNs = 0 or a period that divides ${durationText(entryPeriod(e.entry, e.occurrence.structure) ?? 0)}` : e.entry.kind === 'receive' ? 'a task with periodNs = 0' : 'a task with periodNs = 0 that is no ISR';
+        const need = e.entry.kind === 'every' ? `a task that is no ISR, with period = 0ms or a period that divides ${durationText(entryPeriod(e.entry, e.occurrence.structure)!)}` : e.entry.kind === 'receive' ? 'a task with period = 0ms' : 'a task with period = 0ms that is no ISR';
         return `${head}; ${where} has no task that accepts it (it needs ${need}${extra}), so add one and place ${operation} or ${occurrence} on it.`;
     }
     /** The range of one property of a node, for diagnostics on the offending reference. */

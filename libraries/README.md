@@ -34,9 +34,9 @@ package SensorExample {
     component cpu: Core {
       component sampling: Task {
         redefines const attribute priority: uint = 5;
-        redefines const attribute periodNs: uint = 10ms;
+        redefines const attribute period: duration = 10ms;
         redefines const attribute preemptive: bool = false;
-        redefines const attribute responseNs: uint = 2ms;
+        redefines const attribute responseBound: duration = 2ms;
       }
     }
   }
@@ -53,7 +53,7 @@ In a reference run through 11 ms, the first release at 10 ms names `board.cpu.sa
 
 - **Basic** runs work that does not suspend. This is the default.
 - **Extended** supports work that can suspend, including a wait or a suspending call. Set `kind` to `TaskKind.extended`.
-- **Interrupt service routine** handles receive entries and their permitted successors. Set `kind` to `TaskKind.isr`. Leave `periodNs` at zero and `preemptive` true.
+- **Interrupt service routine** handles receive entries and their permitted successors. Set `kind` to `TaskKind.isr`. Leave `period` at zero and `preemptive` true.
 
 ### Read the scheduling fields
 
@@ -61,11 +61,11 @@ In a reference run through 11 ms, the first release at 10 ms names `board.cpu.sa
 |---|---|---|
 | `priority` | `0` | Higher values run first. Each task on a core needs a different priority. |
 | `preemptive` | `true` | A higher-priority ordinary task may interrupt this task between statements. With `false`, a higher-priority ISR can still interrupt. The component lock still applies. |
-| `periodNs` | `0` | Zero imposes no periodic grid. A 10 ms grid admits periods of 10 or 20 ms, for example. It does not create an extra release. |
-| `responseNs` | `0` | Zero means no bound. A positive bound must fit every explicit deadline on the task. This check adds no simulated delay. |
+| `period` | `0ms` | Zero imposes no periodic grid. A 10 ms grid admits periods of 10 or 20 ms, for example. It does not create an extra release. |
+| `responseBound` | `0ms` | Zero means no bound. A positive bound must fit every explicit deadline on the task. This check adds no simulated delay. |
 
 The nearest enclosing `Core` groups tasks. Tasks outside an explicit core share an implicit core on their platform. To see operation placement, periodic tasks and an ISR together, open the [door deployment](../examples/52-door-deployment.swaml#L136). See the [placement rules](../docs/spec/04-systems-and-conformance.md) and [execution contract](../docs/spec/06-execution-contract.md).
 
 ## Why an editor can show an older number
 
-The 0.6 reference names the sources `swaml-2.0.swaml` and `swaml-3.0.swaml`. The same definitions now live in `foundation.swaml` and `runtime.swaml`. The build embeds them as two read-only documents. Their stable identifiers are `builtin:/swaml-2.0.swaml` and `builtin:/swaml-3.0.swaml`, respectively. Those identifiers keep source locations and recorded traces reproducible. Both documents are part of the current language.
+The 0.6 reference names the sources `swaml-2.0.swaml` and `swaml-3.0.swaml`. The 0.7 draft uses `foundation.swaml` and `runtime.swaml` and introduces [typed time values](../docs/MIGRATION_0_7.md). The build embeds them as two read-only documents. Their stable identifiers are `builtin:/swaml-2.0.swaml` and `builtin:/swaml-3.0.swaml`, respectively. Those identifiers keep source locations and recorded traces reproducible. Both documents are part of the current language.

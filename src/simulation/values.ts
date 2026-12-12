@@ -1,3 +1,4 @@
+import { durationResult } from '../language/duration.js';
 export type Value = {
     type: string;
     data: number | boolean | string | Value[] | {
@@ -22,6 +23,8 @@ export function plain(v: Value): unknown { if (Array.isArray(v.data))
     return v.data.map(plain); if (v.data !== null && typeof v.data === 'object')
     return Object.fromEntries(Object.entries(v.data).map(([k, v]) => [k, plain(v)])); return v.data; }
 export function checked(type: string, n: number | bigint): Value {
+    if (type === 'duration' && (n < 0 || n > Number.MAX_SAFE_INTEGER || typeof n === 'number' && !Number.isSafeInteger(n)))
+        throw new RuntimeFault('DurationRange', 'A duration must be a nonnegative safe integer number of nanoseconds');
     if (typeof n === 'bigint') {
         if (n < -9007199254740991n || n > 9007199254740991n)
             throw new RuntimeFault('Arithmetic', 'Integer overflow');
@@ -48,6 +51,17 @@ function equal(l: Value, r: Value): boolean { if (typeof l.data !== 'object' || 
     return false; return Object.keys(l.data).length === Object.keys(r.data).length && Object.entries(l.data).every(([k, v]) => !!(r.data as Record<string, Value>)[k] && equal(v, (r.data as Record<string, Value>)[k])); }
 export function binary(op: string, l: Value, r: Value): Value {
     const x = l.data as number, y = r.data as number;
+    if (l.type === 'duration' || r.type === 'duration') {
+        const result = durationResult(op, l.type, r.type);
+        if (!result) throw new RuntimeFault('Type', `Cannot apply ${op} to ${l.type} and ${r.type}`);
+        if (result === 'duration') {
+            const a = BigInt(x), b = BigInt(y);
+            if (op === '%' && b === 0n) throw new RuntimeFault('Arithmetic', 'Division by zero');
+            if (op === '/' && (b === 0n || a % b !== 0n))
+                throw new RuntimeFault('Arithmetic', 'Duration division requires a nonzero divisor and whole nanoseconds');
+            return checked('duration', op === '+' ? a + b : op === '-' ? a - b : op === '*' ? a * b : op === '%' ? a % b : a / b);
+        }
+    }
     if (op === '==' || op === '!=')
         return scalar('bool', op === '==' ? equal(l, r) : !equal(l, r));
     if (['<', '<=', '>', '>='].includes(op))

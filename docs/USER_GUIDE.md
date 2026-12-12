@@ -1,10 +1,10 @@
-# swa.ml 0.6 usage guide
+# swa.ml 0.7 usage guide
 
 Start with a component, give each persistent value a typed attribute, and write named operations for behavior. Add a schedule to say when those operations run. Add directed ports and explicit connections when behavior crosses component boundaries.
 
-swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. See the [upgrade guide](MIGRATION_0_6.md).
+The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
-To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.6 model.swaml`. Files have no language header. The host and the installed package select the edition.
+To validate a model from this repository, use Node.js 26.12.0 from `.node-version` and npm 10.2.3 or later. Run `npm ci`, then `npm run build` and `node out/src/cli/main.js --language-version 0.7 model.swaml`. Files have no language header. The host and the installed package select the edition.
 
 ## A first model
 
@@ -109,7 +109,7 @@ package OperationGuide {
 
 A declaration has parentheses and optional returns; a usage has a type and inherits its signature. Its optional body replaces the whole definition body. Nested operations come first and never capture the outer operation's parameters/locals. Pass values explicitly. Component operations may read/write their own attributes. Package definitions can use only parameters/nested operations. Calls are expressions; a call of an operation without `returns` is a statement; a value result cannot be discarded. Out arguments name mutable compatible cells and copy back only after success. Recursion and overloading are absent.
 
-Import Swaml::Math explicitly for abs/min/max/floor/round/trunc/length/concat. From 3.0, import Swaml::Numeric for minInt/maxInt/clampInt/clamp and the correctly rounded sqrt, Swaml::Text for intText/realText/boolText (realText(v, decimals) rounds ties away from zero and fails with Bounds above 15 decimals or from 1e21) and Swaml::Time for now(), the logical time in nanoseconds, which reads state and is not allowed in attribute initializers ([square root](../examples/38-square-root.swaml), [logical clock](../examples/39-logical-clock.swaml) and [number text](../examples/40-number-text.swaml) examples). View, QoS, CallFailure and Platform libraries are also loaded and explicitly imported when using their short names. Do not invent host built-ins or assume an arbitrary library exists.
+Import Swaml::Math explicitly for abs/min/max/floor/round/trunc/length/concat. From 3.0, import Swaml::Numeric for minInt/maxInt/clampInt/clamp and the correctly rounded sqrt, Swaml::Text for intText/realText/boolText (realText(v, decimals) rounds ties away from zero and fails with Bounds above 15 decimals or from 1e21) and Swaml::Time for now(), elapsed simulation time as a duration, which reads state and is not allowed in attribute initializers ([square root](../examples/38-square-root.swaml), [logical clock](../examples/39-logical-clock.swaml) and [number text](../examples/40-number-text.swaml) examples). The Os, Qos, Calls and Platform libraries are also loaded and explicitly imported when using their short names. Do not invent host built-ins or assume an arbitrary library exists.
 
 ## Connect components
 
@@ -135,7 +135,7 @@ on start runs once; on every D runs periodically; on receive binds an incoming e
 
 wait, requests and receive statements release the component's serial lock. Another activation can change attributes before resumption. Recheck conditions after resuming before writing state. A concurrent entry cannot write state, even through a helper or out argument, and always reads its dispatch snapshot. Entry deadlines include suspension/backlog; an every entry defaults to its period. WCET belongs to target binding/evidence.
 
-From 3.0 a duration literal such as 250ms is a uint value in nanoseconds, so durations can be computed. Write them in parentheses: wait (delayMs * 1ms);, or after (ackTimeoutMs * 1ms) { … }, a state timer after (pulseMs * 1ms) to locked; (evaluated when the state's on entry finishes) and on every (periodMs * 1ms) poll() deadline (periodMs * 1ms / 2);. A period or deadline uses only literals, const attributes, arithmetic with exact integral division, comparisons and the conditional, and is evaluated for each occurrence, so a usage that redefines periodMs gets its own period. Multiply by a unit: after (pulseMs) would count nanoseconds (warning SW2016). A computed delay that is not positive fails with DurationRange, which try catches ([computed backoff](../examples/41-computed-backoff.swaml), [lock pulse](../examples/42-lock-pulse.swaml) and [derived period](../examples/43-derived-period.swaml) examples).
+Use `duration` for time values. A count multiplied by an interval gives an interval, so `wait (delayMs * 1ms);` waits for that many milliseconds. A period or deadline uses only literals, const attributes, arithmetic with exact division, comparisons and the conditional. Each occurrence gets its own effective value. A computed delay that is zero or out of range fails with DurationRange. See [computed backoff](../examples/41-computed-backoff.swaml), [lock pulse](../examples/42-lock-pulse.swaml) and [derived period](../examples/43-derived-period.swaml).
 
 while tests first; until tests after its body. An optional limit, `while (c, n)`, evaluates once and exits normally after n iterations. Counted for and copied-array for in have lexical loop scopes. [The loop model](../examples/18-control-loops.swaml) covers every form. Unbounded loops are permitted but a finite run has a step budget/deadline.
 

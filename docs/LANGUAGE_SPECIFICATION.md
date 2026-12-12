@@ -1,6 +1,6 @@
-# swa.ml 0.6 language specification
+# swa.ml 0.7 language specification
 
-**Edition** 0.6 · **Parser** 0.6 · **Reference profile** swaml-reference/0.6. swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. [Release notes](RELEASE_0_6_0.md) · [Upgrade guide](MIGRATION_0_6.md).
+**Draft edition** 0.7 · **Parser** 0.7 · **Reference profile** swaml-reference/0.7. The 0.7 draft gives time values their own type. See [the duration guide](MIGRATION_0_7.md) for the changes from 0.6.
 
 swa.ml is the Software Architecture Modeling Language: a textual language for explicit software structure, communication and executable behavior. [ADR 0016](decisions/0016-swaml-2-0.md) accepts the clean restart; [ADR 0019](decisions/0019-package-context.md) adds the package context and executable cases of 2.1. The language has one component concept and one operation concept. It does not accept 1.x source. Published books and PDFs retain their original bytes.
 

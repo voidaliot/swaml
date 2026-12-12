@@ -54,15 +54,54 @@ test('WP4-G01 WP4-M01 a policy setting is name = Expression; a 2.2 duration sett
     assert.ok(library.length > 0 && library.every(s => a.isLiteral(s.value) && !!s.value.duration));
 });
 
-test('WP4-G02 WP4-S01 a duration literal is a uint expression value in nanoseconds, spaced units included', async () => {
-    const r = await valid(wrap(`attribute d: uint = 5ms; attribute e: uint = 0; attribute ms: uint = 2;
-      operation f() { var x: uint = 1 us + 2 * 3ms; e = x + ms * 1000 + 1s * 0; }
+test('WP4-G02 WP4-S01 a duration literal has a separate type, spaced units included', async () => {
+    const r = await valid(wrap(`attribute d: duration = 5ms; attribute e: duration = 0ms; attribute ms: uint = 2;
+      operation f() { var x: duration = 1 us + 2 * 3ms; e = x + ms * 1us + 1s * 0; }
       schedule { on start f(); }`));
     const literals = nodesOf(r.model, a.isLiteral).filter(l => l.duration);
-    assert.deepEqual(literals.map(l => [l.duration!.value, l.duration!.unit, expressionTypes.get(l)]), [[5, 'ms', 'uint'], [1, 'us', 'uint'], [3, 'ms', 'uint'], [1, 's', 'uint']]);
+    assert.deepEqual(literals.map(l => [l.duration!.value, l.duration!.unit, expressionTypes.get(l)]), [[5, 'ms', 'duration'], [0, 'ms', 'duration'], [1, 'us', 'duration'], [3, 'ms', 'duration'], [1, 'us', 'duration'], [1, 's', 'duration']]);
     assert.ok(nodesOf(r.model, a.isReferenceExpression).some(x => x.path === 'ms'), 'ms stays an ordinary name');
     const out = simulate([r.model], 'Test::Demo', { untilNs: 1 });
     assert.deepEqual(out.stores.Demo, { d: 5000000, e: 6001000 + 2000, ms: 2 });
+});
+
+test('DUR-S01 clock differences, conditional values and exact scaling through operation arguments and returns', async () => {
+    const source = wrap(`attribute elapsed: duration = 0ms;
+      operation scale(interval: duration, count: uint) returns duration { return interval * count / 2; }
+      operation measure() {
+        var startedAt: duration = now();
+        var times: duration[2] = [5ms, 10000us];
+        var selected: duration = if (startedAt == 0ms) times[1] else times[0];
+        wait (scale(selected, 2));
+        elapsed = now() - startedAt;
+        assert now() >= 10ms and elapsed == 10000us;
+        assert elapsed % 3ms == 1ms;
+      }
+      schedule { on start measure(); }`);
+    const result = await run(source, 11000000);
+    assert.deepEqual(result.stores.Demo, { elapsed: 10000000 });
+    assert.equal(result.trace.some(step => step.kind === 'failure'), false);
+});
+
+test('WP4-D02 bare counts cannot substitute for durations, even zero or in comparisons', async () => {
+    for (const statement of [
+        'var delay: duration = 0;', 'var n: uint = now();', 'wait (10);',
+        'var bad: bool = now() >= 10;', 'var bad: bool = now() == 0;',
+        'var bad: duration = 3ms + 5;', 'var bad: duration = 2ms * 3ms;',
+        'var bad: duration = if (true) 2ms else 0;', 'var bad: duration = 1ms * 0.5;',
+        'var bad: int = -1ms;', 'var bad: duration = 10 / 2ms;',
+    ]) {
+        const issues = await errors(wrap(`operation f() { ${statement} } schedule { on start f(); }`));
+        assert.ok(issues.some(([code]) => code === 'SW2002'), statement);
+    }
+});
+
+test('DUR-S02 exact nanosecond arithmetic catches inexact division, underflow and overflow', async () => {
+    for (const [expression, reason] of [['1ns / 2','Arithmetic'], ['1ms / 0','Arithmetic'], ['1ms % 0ns','Arithmetic'],
+        ['1ms - 2ms','DurationRange'], ['9007199254740991ns + 1ns','DurationRange']]) {
+        const out = await run(wrap(`attribute value: duration = 0ms; operation f() { value = ${expression}; } schedule { on start f(); }`), 1);
+        assert.equal(kinds(out.trace, 'failure')[0]?.reason, reason, expression);
+    }
 });
 
 test('WP4-G03 WP4-G04 computed waits, timeouts, timers, periods and deadlines are parenthesized; literal forms keep their 2.2 properties', async () => {
@@ -87,11 +126,12 @@ test('WP4-G03 WP4-G04 computed waits, timeouts, timers, periods and deadlines ar
 
 // ---------------------------------------------------------------- literals and policies
 
-test('WP4-S01 duration literals in expressions must be representable; zero is a value; narrowing follows the literal rules', async () => {
-    assert.deepEqual(await errors(wrap('attribute d: uint = 9007199254740992ns;')), [['SW2013', 'Duration must be positive safe integer nanoseconds.']]);
-    assert.deepEqual(await errors(wrap('attribute d: uint = 0ms; attribute b: byte = 200ns;')), []);
-    assert.deepEqual(await errors(wrap('attribute b: byte = 1us;')), [['SW2002', 'Expected byte, received uint.']]);
-    assert.deepEqual(await errors(wrap('attribute r: real = 1ms; attribute i: int = 1ms; attribute s: string = 1ms;')), [['SW2002', 'Expected string, received uint.']]);
+test('WP4-S01 duration literals in expressions must be representable; zero is a value; no implicit numeric conversion', async () => {
+    assert.deepEqual(await errors(wrap('attribute d: duration = 9007199254740992ns;')), [['SW2013', 'Duration must be positive safe integer nanoseconds.']]);
+    assert.deepEqual(await errors(wrap('attribute d: duration = 0ms;')), []);
+    for (const type of ['byte', 'uint', 'int', 'real', 'string']) {
+        assert.deepEqual(await errors(wrap(`attribute b: ${type} = 200ns;`)), [['SW2002', `Expected ${type}, received duration.`]]);
+    }
     // The 2.2 positions keep the 2.2 rule: positive.
     assert.deepEqual(await errors(wrap('operation f() { wait 0ms; } schedule { on start f(); }')), [['SW2013', 'Duration must be positive safe integer nanoseconds.']]);
 });
@@ -113,23 +153,23 @@ test('WP4-S02 WP4-D01 a timeout setting is a duration literal and no other setti
 
 // ---------------------------------------------------------------- computed waits and timeouts
 
-test('WP4-S03 WP4-D02 a computed wait or timeout is integral and does not suspend', async () => {
+test('WP4-S03 WP4-D02 a computed wait or timeout is duration typed and does not suspend', async () => {
     const component = (op: string) => wrap(`attribute n: uint = 2; attribute r: real = 1.0; const attribute ratio: uint = 2;
       port p { requires event m(); }
       operation pause() returns uint { wait 1ms; return 1; }
       operation f() { ${op} }
       schedule { on start f(); }`, 'port def Q { provides event m(); }');
-    assert.deepEqual(await errors(component('wait (n * 1ms); wait (-n * 1ms + 5ms); wait (n * 1ms % 3);')).then(e => e.filter(x => x[0] !== 'SW2004' && x[0] !== 'SW2005')), []);
-    assert.deepEqual((await errors(component('wait (r * 1ms);'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'A duration must be integral, found real.']]);
-    assert.deepEqual((await errors(component('wait (n * 1ms / 2);'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'A duration must be integral, found real.']], 'outside the constant sublanguage / yields real');
-    assert.deepEqual((await errors(component('wait (true);'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'A duration must be integral, found bool.']]);
-    assert.deepEqual((await errors(component('on receive p.m() { } or after (r * 1ms) { }'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'A duration must be integral, found real.']]);
+    assert.deepEqual(await errors(component('wait (n * 1ms); wait (5ms - n * 1ms); wait (n * 1ms % 3ms);')).then(e => e.filter(x => x[0] !== 'SW2004' && x[0] !== 'SW2005')), []);
+    assert.deepEqual((await errors(component('wait (r * 1ms);'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'Cannot apply * to real and duration. Use a duration such as 10ms or multiply an integer count by a unit.']]);
+    assert.deepEqual((await errors(component('wait (n * 1ms / 2);'))).filter(([code]) => code === 'SW2002'), []);
+    assert.deepEqual((await errors(component('wait (true);'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'Expected duration, received bool. Write a unit such as 10ms or multiply a count by 1ms.']]);
+    assert.deepEqual((await errors(component('on receive p.m() { } or after (r * 1ms) { }'))).filter(x => x[0] === 'SW2002'), [['SW2002', 'Cannot apply * to real and duration. Use a duration such as 10ms or multiply an integer count by a unit.']]);
     assert.ok((await errors(component('wait (pause() * 1ms);'))).some(([c, m]) => c === 'SW2006' && String(m).startsWith('Suspending calls must be standalone')), 'a suspending call (SW2006)');
     assert.ok((await errors(component('on receive p.m() { } or after (pause() * 1ms) { }'))).some(([c, m]) => c === 'SW2006' && String(m).startsWith('Suspending calls must be standalone')));
 });
 
 test('WP4-S03 WP4-R02 WP4-T01 a computed wait and timeout are evaluated when the statement starts waiting and record durationNs', async () => {
-    const out = await run(wrap(`attribute delayMs: uint = 3; attribute woke: uint = 0; attribute timedOut: uint = 0;
+    const out = await run(wrap(`attribute delayMs: uint = 3; attribute woke: duration = 0ms; attribute timedOut: duration = 0ms;
       port p { requires event m(); requires event k(); }
       operation f() {
         wait (delayMs * 1ms);
@@ -150,11 +190,11 @@ test('WP4-S03 WP4-R02 WP4-T01 a computed wait and timeout are evaluated when the
 });
 
 test('WP4-R01 DurationRange: zero, negative through uint arithmetic and overflow fail before waiting; try catches it; Bounds never', async () => {
-    const component = (expression: string) => wrap(`attribute d: uint = 1; attribute ok: bool = true; attribute later: uint = 0;
+    const component = (expression: string) => wrap(`attribute d: uint = 1; attribute ok: bool = true; attribute later: duration = 0ms;
       operation pause() returns bool { wait (${expression}); return true; }
       operation f() { ok = try(pause(), false); later = now(); }
       schedule { on start f(); }`);
-    for (const expression of ['0 * 1ms', '(d - 2) * 1ms', '-d', 'd * 9007199254740991 * 1s', '(d - 1) * 1ms']) {
+    for (const expression of ['0 * 1ms', '(d - 2) * 1ms', '-d * 1ns', 'd * 9007199254740991 * 1s', '(d - 1) * 1ms']) {
         const out = await run(component(expression), 100000000);
         assert.deepEqual(out.stores.Demo, { d: 1, ok: false, later: 0 }, expression);
         const caught = kinds(out.trace, 'caught');
@@ -168,7 +208,7 @@ test('WP4-R01 DurationRange: zero, negative through uint arithmetic and overflow
     assert.equal(failure.reason, 'DurationRange');
     assert.deepEqual(out.stores.Demo, { d: 0 });
     // A computed duration whose expiry leaves the clock is the ClockRange violation, as for literals.
-    const clock = await run(wrap(`attribute d: uint = 9007199254740991; operation f() { wait 1ns; wait (d); } schedule { on start f(); }`), 10);
+    const clock = await run(wrap(`attribute d: uint = 9007199254740991; operation f() { wait 1ns; wait (d * 1ns); } schedule { on start f(); }`), 10);
     assert.equal(clock.status, 'violation');
 });
 
@@ -219,7 +259,7 @@ test('WP4-S08 WP4-R02 a state timer is evaluated when the entry actions finish a
         on entry { delayMs = minInt(delayMs * 2, capMs); }
         after (delayMs * 1ms) exit;
       }
-      state Connecting { on entry { tries = tries + 1; arrived = now(); } after 1ms to Backoff; }`, 'attribute delayMs: uint = 10; const attribute capMs: uint = 50; attribute tries: uint = 0; attribute arrived: uint = 0;'), 50000000);
+      state Connecting { on entry { tries = tries + 1; arrived = now(); } after 1ms to Backoff; }`, 'attribute delayMs: uint = 10; const attribute capMs: uint = 50; attribute tries: uint = 0; attribute arrived: duration = 0ms;'), 50000000);
     // 1 ms, then 20 ms (not the old 10), then 1 ms and 40 ms (not 20).
     const timers = kinds(out.trace, 'timer');
     assert.deepEqual(timers.map(t => [t.timeNs, t.state, t.timerNs, t.expiresNs, t.source]), [[1000000, 'Backoff', 20000000, 21000000, 'Test::D.run/1/1'], [22000000, 'Backoff', 40000000, 62000000, 'Test::D.run/1/1']]);
@@ -235,14 +275,14 @@ test('WP4-R02 a computed timer expires at the state-update time plus its value, 
     // Entry waits 3 ms; the 5 ms timer expires 5 ms after the state update, not 8 ms.
     const suspended = await run(machine(`
       state A { on entry { wait 3ms; } after (delayMs * 1ms) { leftAt = now(); exit; } }
-      state B { }`, 'attribute delayMs: uint = 5; attribute leftAt: uint = 0;'), 50000000);
+      state B { }`, 'attribute delayMs: uint = 5; attribute leftAt: duration = 0ms;'), 50000000);
     assert.equal(suspended.stores.Demo.leftAt, 5000000);
     // Entry suspends past expiry: the elapsed computed timer is selected on resumption.
     const past = await run(machine(`
       state A { on entry { wait 8ms; } after (delayMs * 1ms) { leftAt = now(); exit; } after 20ms to C; }
       state B { }
       return;
-      state C { }`, 'attribute delayMs: uint = 5; attribute leftAt: uint = 0;'), 50000000);
+      state C { }`, 'attribute delayMs: uint = 5; attribute leftAt: duration = 0ms;'), 50000000);
     assert.equal(past.stores.Demo.leftAt, 8000000);
     // Discarded input does not re-evaluate the timer; a write by another operation meanwhile does not move it.
     const once = await run(`package Test {
@@ -250,7 +290,7 @@ test('WP4-R02 a computed timer expires at the state-update time plus its value, 
   component def D {
     reversed port p: P;
     attribute delayMs: uint = 10;
-    attribute leftAt: uint = 0;
+    attribute leftAt: duration = 0ms;
     operation setDelay(v: uint) { delayMs = v; }
     operation run() {
       state A { after (delayMs * 1ms) { leftAt = now(); exit; } on receive p.m() { if (false) exit; } }
@@ -279,11 +319,11 @@ test('WP4-R02 re-entering a state re-evaluates its computed timer; equal expirie
     assert.equal(kinds(literal.trace, 'timer').length, 0);
 });
 
-test('WP4-S08 a computed state timer is integral, pure or reads state (SW2008), and may fail with DurationRange', async () => {
+test('WP4-S08 a computed state timer is duration typed, pure or reads state (SW2008), and may fail with DurationRange', async () => {
     const component = (timer: string) => machine(`state A { after (${timer}) exit; } state B { }`, 'attribute n: uint = 1; attribute r: real = 1.0;', 'operation bump() returns uint { n = n + 1; return n; } operation peek() returns uint { return n; }');
     assert.deepEqual(await errors(component('peek() * 1ms')), []);
     assert.deepEqual(await errors(component('bump() * 1ms')), [['SW2008', 'State timers may only be pure or read state.']]);
-    assert.deepEqual(await errors(component('r * 1ms')), [['SW2002', 'A duration must be integral, found real.']]);
+    assert.deepEqual(await errors(component('r * 1ms')), [['SW2002', 'Cannot apply * to real and duration. Use a duration such as 10ms or multiply an integer count by a unit.']]);
     const out = await run(component('(n - 1) * 1ms'), 1000);
     assert.equal(kinds(out.trace, 'failure')[0]?.reason, 'DurationRange');
     // The failure ends the activation of the operation, which then has no current state (SIF-R13; 2.2 kept the machine live in A).
@@ -326,9 +366,19 @@ test('WP4-S04 WP4-S05 WP4-D02 integral division is exact in the constant sublang
     assert.deepEqual(await errors(periodic('on every (periodMs * 1ms) tick() deadline (periodMs * 1ms / 4);')), []);
     assert.deepEqual(await errors(periodic('on every (periodMs * 1ms) tick() deadline (periodMs * 1ms / 3);')), [['SW2013', 'periodMs * 1ms / 3 divides 10000000 by 3 in Demo, which is not an exact integral division.']]);
     assert.deepEqual(await errors(periodic('on every (periodMs * 1ms / (periodMs - 10)) tick();')), [['SW2013', 'periodMs * 1ms / (periodMs - 10) divides 10000000 by 0 in Demo, which is not an exact integral division.']]);
-    assert.deepEqual(await errors(periodic('on every (periodMs * 1ms % 0) tick();')), [['SW2013', 'periodMs * 1ms % 0 takes the remainder of 10000000 by 0 in Demo, which is not defined for a zero divisor.']]);
-    assert.deepEqual(await errors(periodic('on every (periodMs * 1.5) tick();')), [['SW2002', 'A duration must be integral, found real.']]);
-    assert.deepEqual(await errors(periodic('on every (periodMs > 1) tick();')), [['SW2002', 'A duration must be integral, found bool.']]);
+    assert.deepEqual(await errors(periodic('on every (periodMs * 1ms % 0ns) tick();')), [['SW2013', 'periodMs * 1ms % 0ns takes the remainder of 10000000 by 0 in Demo, which is not defined for a zero divisor.']]);
+    assert.deepEqual(await errors(periodic('on every (periodMs * 1.5) tick();')), [['SW2002', 'Expected duration, received real. Write a unit such as 10ms or multiply a count by 1ms.']]);
+    assert.deepEqual(await errors(periodic('on every (periodMs > 1) tick();')), [['SW2002', 'Expected duration, received bool. Write a unit such as 10ms or multiply a count by 1ms.']]);
+});
+
+test('DUR-S02 periods reject out-of-range intermediates even when the final value would fit', async () => {
+    for (const expression of ['(1ms - 2ms) + 2ms', '1ms / -1 + 2ms', '(9007199254740991ns + 1ns) - 9007199254740991ns']) {
+        const result = await errors(periodic(`on every (${expression}) tick();`));
+        assert.ok(result.some(([code, message]) => code === 'SW2013' && String(message).includes('outside the duration range')), expression);
+    }
+    const result = await errors(periodic('on every ((base - 1ms) + 2ms) tick();', 'const attribute base: duration = 2ms;',
+        'component Other: D { redefines const attribute base: duration = 0ms; }'));
+    assert.deepEqual(result, [['SW2013', '(base - 1ms) is -1000000 ns in Other, outside the duration range.']]);
 });
 
 test('WP4-S06 WP4-D04 WP4-D05 values are checked per expanded occurrence, after redefinition; an uninstantiated definition only for typing', async () => {
@@ -381,6 +431,25 @@ test('WP4-S07 WP4-M04 trigger identity is the canonical text; a parenthesized li
     assert.equal(kinds(out.trace, 'release').length, 3, 'two entries: 10 and 20 ms, then 20 ms');
 });
 
+test('WP4-S05 an unselected duration does not evaluate out-of-range or inexact arithmetic', async () => {
+    const r = await valid(periodic('on every (if (true) 1ms else 0ms - 1ms) tick() deadline (if (false) 1ns / 2 else 1ms);'));
+    const usage = r.model.packages[0].elements.find(a.isComponentUsage)!;
+    const entry = schedule(usage)[0];
+    assert.deepEqual([entryPeriod(entry, usage), entryDeadline(entry, usage)], [1000000, 1000000]);
+});
+
+test('WP4-D02 a unitless invalid draft cannot create nanosecond timing in a projection', async () => {
+    for (const expression of ['5', 'periodMs', 'periodMs + 1', '5ms + 3', '1ms * 2.0', 'scale * 1ms',
+        'if (true) 10ms else 5', 'if (false) 5 else 10ms']) {
+        const r = await parse(periodic(`on every (${expression}) tick() deadline (${expression});`, 'const attribute periodMs: uint = 10; const attribute scale: real = 2;'));
+        assert.ok(r.errors.some(d => d.code === 'SW2002'), expression);
+        const usage = r.model.packages[0].elements.find(a.isComponentUsage)!;
+        const entry = schedule(usage)[0];
+        assert.equal(entryPeriod(entry, usage), undefined);
+        assert.equal(entryDeadline(entry, usage), undefined);
+    }
+});
+
 test('WP4-M02 one evaluator: constantValue per occurrence, entryPeriod and entryDeadline for consumers', async () => {
     const r = await valid(periodic('on every (periodMs * 1ms) tick() deadline (if (periodMs > 5) periodMs * 1ms / 2 else 1ms);', undefined, 'component Fast: D { redefines const attribute periodMs: uint = 4; }'));
     const pkg = r.model.packages[0], def = pkg.elements.find(a.isComponentDef)!, entry = schedule(def)[0];
@@ -404,7 +473,7 @@ test('WP4-M02 one evaluator: constantValue per occurrence, entryPeriod and entry
 });
 
 test('WP4-S04 WP4-S05 places, selectors and the conditional inside durations; a const bool selects the period per usage', async () => {
-    const out = await run(wrap(`attribute delays: uint[3] = [1, 2, 3]; attribute cfg: R = { ms = 4; }; attribute fast: bool = true; attribute at: uint[3] = [0, 0, 0];
+    const out = await run(wrap(`attribute delays: uint[3] = [1, 2, 3]; attribute cfg: R = { ms = 4; }; attribute fast: bool = true; attribute at: duration[3] = [0ms, 0ms, 0ms];
       operation f() { var i: uint = 1; wait (delays[i] * 1ms); at[0] = now(); wait (cfg.ms * 1ms); at[1] = now(); wait ((if (fast) 1 else 5) * 1ms); at[2] = now(); }
       schedule { on start f(); }`, 'datatype R { ms: uint; }'), 100000000);
     assert.deepEqual(out.stores.Demo.at, [2000000, 6000000, 7000000]);
@@ -413,26 +482,22 @@ test('WP4-S04 WP4-S05 places, selectors and the conditional inside durations; a 
     assert.deepEqual([sim.stores.Demo.n, sim.stores.Slow.n], [4, 2]);
 });
 
-// ---------------------------------------------------------------- SW2016
+// ---------------------------------------------------------------- WP4-D02
 
-test('WP4-D06 SW2016 warns on a computed duration without a unit, not on literals, now() or const attributes with a duration initializer', async () => {
-    const component = (op: string, entries = '') => wrap(`attribute n: uint = 250; const attribute pulseMs: uint = 250; const attribute timeoutNs: uint = 5ms; attribute stored: uint = 5ms;
+test('WP4-D02 rejects unitless waits, timeouts, state timers, periods and deadlines', async () => {
+    const component = (op: string, entries = '') => wrap(`attribute n: uint = 250; const attribute pulseMs: uint = 250; const attribute timeout: duration = 5ms; attribute stored: duration = 5ms;
       port p { requires event m(); }
       operation f() { ${op} }
       operation g() { }
       schedule { on start f(); ${entries} }`, 'port def Q { provides event m(); }');
-    const sw2016 = async (op: string, entries = '') => (await warnings(component(op, entries))).filter(w => w[0] === 'SW2016').map(w => w[1]);
-    assert.deepEqual(await sw2016('wait (n);'), ['n has no time unit and counts nanoseconds; multiply by a unit such as 1ms.']);
-    assert.deepEqual(await sw2016('wait (pulseMs);'), ['pulseMs has no time unit and counts nanoseconds; multiply by a unit such as 1ms.']);
-    assert.deepEqual(await sw2016('on receive p.m() { } or after (n + 1) { }'), ['n + 1 has no time unit and counts nanoseconds; multiply by a unit such as 1ms.']);
-    assert.deepEqual(await sw2016('wait (250);'), ['250 has no time unit and counts nanoseconds; multiply by a unit such as 1ms.']);
-    assert.deepEqual(await sw2016('wait 1ms;', 'on every (pulseMs) g() deadline (pulseMs / 2);'), ['pulseMs has no time unit and counts nanoseconds; multiply by a unit such as 1ms.', 'pulseMs / 2 has no time unit and counts nanoseconds; multiply by a unit such as 1ms.']);
-    assert.deepEqual(await sw2016('wait (stored);'), ['stored has no time unit and counts nanoseconds; multiply by a unit such as 1ms.'], 'a mutable attribute does not carry its initializer');
-    for (const op of ['wait (n * 1ms);', 'wait (timeoutNs);', 'wait (timeoutNs * 2);', 'wait (now() % 7 + 1);', 'wait 250ms;', 'on receive p.m() { } or after 2ms { }', 'wait (if (n > 1) 1ms else 2);'])
-        assert.deepEqual(await sw2016(op), [], op);
-    assert.deepEqual(await sw2016('wait 1ms;', 'on every (pulseMs * 1ms) g() deadline (timeoutNs);'), []);
+    for (const op of ['wait (n);', 'wait (pulseMs);', 'wait (250);', 'on receive p.m() { } or after (n + 1) { }'])
+        assert.ok((await errors(component(op))).some(([code, message]) => code === 'SW2002' && String(message).includes('Expected duration')), op);
+    for (const op of ['wait (n * 1ms);', 'wait (timeout);', 'wait (timeout * 2);', 'wait (now() % 7ms + 1ms);', 'wait 250ms;', 'on receive p.m() { } or after 2ms { }', 'wait (if (n > 1) 1ms else 2ms);', 'wait (stored);'])
+        assert.deepEqual((await errors(component(op))).filter(([code]) => code !== 'SW2004' && code !== 'SW2005'), [], op);
+    assert.deepEqual((await errors(component('wait 1ms;', 'on every (pulseMs) g() deadline (pulseMs / 2);'))).filter(([code]) => code === 'SW2002').length, 2);
+    assert.deepEqual((await errors(component('wait 1ms;', 'on every (pulseMs * 1ms) g() deadline (timeout);'))).filter(([code]) => code === 'SW2002'), []);
     const states = machine('state A { after (pulseMs) exit; } state B { }','const attribute pulseMs: uint = 250;');
-    assert.deepEqual((await warnings(states)).map(w => w[0]), ['SW2016']);
+    assert.ok((await errors(states)).some(([code]) => code === 'SW2002'));
 });
 
 // ---------------------------------------------------------------- stale reads

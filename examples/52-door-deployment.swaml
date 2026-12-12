@@ -137,7 +137,7 @@ package DoorDeployment {
     /** Core 0: mode management. */
     component taskEventLow: Task {
       redefines const attribute kind: TaskKind = TaskKind.extended;
-      redefines const attribute responseNs: uint = 10ms;
+      redefines const attribute responseBound: duration = 10ms;
       redefines const attribute priority: uint = 15;
     }
   }
@@ -145,19 +145,19 @@ package DoorDeployment {
     /** Core 1: communication and memory services. */
     component isrCan: Task {
       redefines const attribute kind: TaskKind = TaskKind.isr;
-      redefines const attribute responseNs: uint = 500us;
+      redefines const attribute responseBound: duration = 500us;
       redefines const attribute priority: uint = 60;
     }
     component task10ms: Task {
-      redefines const attribute periodNs: uint = 10ms;
+      redefines const attribute period: duration = 10ms;
       redefines const attribute priority: uint = 40;
     }
     component task20ms: Task {
-      redefines const attribute periodNs: uint = 20ms;
+      redefines const attribute period: duration = 20ms;
       redefines const attribute priority: uint = 30;
     }
     component taskEventLow: Task {
-      redefines const attribute responseNs: uint = 5ms;
+      redefines const attribute responseBound: duration = 5ms;
       redefines const attribute priority: uint = 18;
     }
     component taskBackground: Task {

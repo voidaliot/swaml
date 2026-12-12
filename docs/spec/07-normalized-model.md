@@ -1,6 +1,6 @@
 # 7. Normalized model contract
 
-Normative information-preservation contract of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
+Normative information-preservation contract of [swa.ml 0.7](../LANGUAGE_SPECIFICATION.md). It defines what any exporter/target adapter must retain; it does not claim a kernel exporter exists.
 
 ## 7.1 Identity and provenance
 

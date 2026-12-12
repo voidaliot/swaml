@@ -33,7 +33,7 @@ package ComMainGating {
     attribute txTimerMs: uint = 0;
     attribute txAlive: uint = 0;
     attribute framesSent: uint = 0;
-    attribute lastFrameNs: uint = 0;
+    attribute lastFrameNs: duration = 0ms;
     attribute reports: uint = 0;
     operation networkActive() returns bool {
       return mode.current == PowerMode.run;
@@ -86,7 +86,7 @@ package ComMainGating {
     wait 5ms;
     send ecu.door.ajar(true);
     wait 200ms;
-    assert com.rxCycles == 10 and com.txRuns == 10 and com.framesSent == 2 and com.lastFrameNs == 200000000;
+    assert com.rxCycles == 10 and com.txRuns == 10 and com.framesSent == 2 and com.lastFrameNs == 200ms;
     assert com.reports == 2;
   }
   test 'Transmission pauses while asleep, reception continues' of com {
@@ -103,7 +103,7 @@ package ComMainGating {
     wait 80ms;
     send ecu.mode.current(PowerMode.run);
     wait 55ms;
-    assert com.txRuns == 5 and com.framesSent == 1 and com.lastFrameNs == 180000000 and com.txTimerMs == 0;
+    assert com.txRuns == 5 and com.framesSent == 1 and com.lastFrameNs == 180ms and com.txTimerMs == 0;
     assert com.reports == 0;
   }
 }

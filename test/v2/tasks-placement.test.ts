@@ -22,13 +22,13 @@ const root = new URL('../../../', import.meta.url);
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Observation = { kind: string; [field: string]: any };
 const errors = async (source: string) => (await parse(source)).errors.map(e => String(e.message));
-type TaskSpec = { kind?: 'basic' | 'extended' | 'isr'; priority?: number; periodNs?: string; responseNs?: string; preemptive?: boolean };
+type TaskSpec = { kind?: 'basic' | 'extended' | 'isr'; priority?: number; period?: string; responseBound?: string; preemptive?: boolean };
 /** A Swaml::Os Task usage with the given redefined attributes. */
 const task = (name: string, t: TaskSpec = {}) => `component ${name}: Task { ${[
     t.kind && `redefines const attribute kind: TaskKind = TaskKind.${t.kind};`,
     t.priority !== undefined && `redefines const attribute priority: uint = ${t.priority};`,
-    t.periodNs && `redefines const attribute periodNs: uint = ${t.periodNs};`,
-    t.responseNs && `redefines const attribute responseNs: uint = ${t.responseNs};`,
+    t.period && `redefines const attribute period: duration = ${t.period};`,
+    t.responseBound && `redefines const attribute responseBound: duration = ${t.responseBound};`,
     t.preemptive !== undefined && `redefines const attribute preemptive: bool = ${t.preemptive};`].filter(Boolean).join(' ')} }`;
 /**
  * Package Test with component def C (attribute log; operations a, b, c that append 1, 2, 3; w that waits; take that
@@ -59,7 +59,7 @@ const model = (schedule: string, demo: string, board: string, deploys: string, m
   ${more}
 }`;
 const ONE = (schedule = 'on every 10ms a(); on every 10ms b(); on every 10ms c(); on receive inp.e(v) take(v);') => (board: string, deploys: string, more = '') => model(schedule, 'component x: C; connect (s.out, x.inp);', board, deploys, more);
-const fast = task('fast', { priority: 5, periodNs: '10ms' }), slow = task('slow', { priority: 1, periodNs: '10ms' }), events = task('events', { priority: 3 });
+const fast = task('fast', { priority: 5, period: '10ms' }), slow = task('slow', { priority: 1, period: '10ms' }), events = task('events', { priority: 3 });
 const runOf = async (source: string, untilNs = 10000000) => { const r = await valid(source); return simulate([r.model], 'Test::Demo', { untilNs }); };
 const kinds = (trace: Observation[], kind: string) => trace.filter(o => o.kind === kind);
 
@@ -69,10 +69,10 @@ test('WP8-L01 Swaml::Os declares TaskKind, Core and Task with the library defaul
     assert.deepEqual(os.imports.map(i => i.namespace), ['Swaml::Platform']);
     assert.deepEqual(os.elements.map(e => e.name), ['TaskKind', 'Core', 'Task']);
     const t = os.elements.find(e => e.name === 'Task') as a.ComponentDef;
-    assert.deepEqual(t.members.filter(a.isAttribute).map(x => [x.name, x.constant, x.value.$cstNode?.text]), [['kind', true, 'TaskKind.basic'], ['priority', true, '0'], ['preemptive', true, 'true'], ['periodNs', true, '0'], ['responseNs', true, '0']]);
+    assert.deepEqual(t.members.filter(a.isAttribute).map(x => [x.name, x.constant, x.value.$cstNode?.text]), [['kind', true, 'TaskKind.basic'], ['priority', true, '0'], ['preemptive', true, 'true'], ['period', true, '0ms'], ['responseBound', true, '0ms']]);
     assert.equal(t.specializes?.ref?.name, 'Process');
     const plan = deploymentPlan(r.model.packages[0].elements.find(a.isDeployment)!)!;
-    assert.deepEqual(plan.tasks.map(x => [x.path, x.kind, x.priority, x.preemptive, x.periodNs, x.responseNs, x.core]), [['hw.t', 'basic', 0n, true, 0n, 0n, 'hw']]);
+    assert.deepEqual(plan.tasks.map(x => [x.path, x.kind, x.priority, x.preemptive, x.period, x.responseBound, x.core]), [['hw.t', 'basic', 0n, true, 0n, 0n, 'hw']]);
     // A workspace's own Swaml::Os hides the library package; its Task is an ordinary Process, so no task rule applies.
     const own = await workspace([`package Swaml::Os { import Swaml::Platform; component def Core specializes Node { } component def Task specializes Process { const attribute priority: uint = 0; } }`,
         ONE()(`component t: Task; component u: Task;`, 'deploy x on t; deploy s on u;').replace('import Swaml::Os;', 'import Swaml::Os;')]);
@@ -102,7 +102,7 @@ test('WP8-S01 operation placement on inherited, replaced and redefined-part entr
   component def Derived specializes Base { schedule { on every 10ms tick() deadline 2ms; } }
   component def Holder { component part: Base; }
   component Demo { component d: Derived; component h: Holder { redefines component part: Derived { schedule { on every 40ms tock(); } } } }
-  component def Board specializes Node { ${task('t10', { priority: 2, periodNs: '10ms' })} ${task('t20', { priority: 1, periodNs: '20ms' })} }
+  component def Board specializes Node { ${task('t10', { priority: 2, period: '10ms' })} ${task('t20', { priority: 1, period: '20ms' })} }
   component hw: Board;
   deployment D of Demo on hw { deploy on t10; deploy d.tock on t20; deploy h.part.tock on t20; }
 }`;
@@ -209,7 +209,7 @@ test('WP8-S04 activation: T1 to T5 on Tasks, T6 per Core that has Tasks, T7 with
     assert.deepEqual(await errors(source(ecu, 'deploy x on ecu; deploy x.a on ecu.k1.u;')), [
         'on every 10ms b of Demo.x is not placed on a task of hw.ecu; place b or Demo.x on a task, for example: deploy x.b on ecu.k1.u;']);
     // The Core the occurrence already reaches decides even when its hosting Task does not accept the entry (T5 here).
-    const bounded = ONE('on every 10ms a(); on every 10ms b() deadline 1ms;')(`component ecu: Process { component k0: Core { ${task('t', { priority: 1 })} } component k1: Core { ${task('u', { priority: 1, responseNs: '2ms' })} ${task('v', { priority: 2 })} } }`, 'deploy x on ecu; deploy x.a on ecu.k1.u;').replace('component s: Src; ', '').replace('connect (s.out, x.inp);', '').replace('reversed port inp: P;', '');
+    const bounded = ONE('on every 10ms a(); on every 10ms b() deadline 1ms;')(`component ecu: Process { component k0: Core { ${task('t', { priority: 1 })} } component k1: Core { ${task('u', { priority: 1, responseBound: '2ms' })} ${task('v', { priority: 2 })} } }`, 'deploy x on ecu; deploy x.a on ecu.k1.u;').replace('component s: Src; ', '').replace('connect (s.out, x.inp);', '').replace('reversed port inp: P;', '');
     assert.deepEqual(await errors(bounded), [
         'on every 10ms b of Demo.x is not placed on a task of hw.ecu; place b or Demo.x on a task, for example: deploy x.b on ecu.k1.v;']);
     const plan = deploymentPlan((await valid(source(ecu, 'deploy x on ecu.k1.u;'))).model.packages[0].elements.find(a.isDeployment)!)!;
@@ -242,11 +242,11 @@ test('WP8-D02 T1: priorities are unique per Core, not across Cores', async () =>
 });
 
 test('WP8-D03 T2: periodic tasks take every entries of a multiple period and after successors on the same task', async () => {
-    const board = `${task('t10', { priority: 2, periodNs: '10ms' })} ${task('t5', { priority: 4, periodNs: '5ms' })} ${events}`;
+    const board = `${task('t10', { priority: 2, period: '10ms' })} ${task('t5', { priority: 4, period: '5ms' })} ${events}`;
     const source = (schedule: string, deploys: string) => ONE(schedule)(board, `deploy s on t10; ${deploys}`);
     assert.deepEqual(await errors(source('on every 20ms a(); after a b(); on every 10ms c(); on receive inp.e(v) take(v);', 'deploy x on t10; deploy x.take on events;')), []);
     assert.deepEqual(await errors(source('on every 15ms a(); on receive inp.e(v) take(v);', 'deploy x on t10; deploy x.take on events;')), ['on every 15ms a of Demo.x cannot run on periodic task hw.t10: its period 15ms is not a multiple of 10ms.']);
-    assert.deepEqual(await errors(source('on every 10ms a(); on receive inp.e(v) take(v); on start c();', 'deploy x on t10;')), ['on receive inp.e take of Demo.x cannot run on periodic task hw.t10: event entries need a task with periodNs = 0.', 'on start c of Demo.x cannot run on periodic task hw.t10: event entries need a task with periodNs = 0.']);
+    assert.deepEqual(await errors(source('on every 10ms a(); on receive inp.e(v) take(v); on start c();', 'deploy x on t10;')), ['on receive inp.e take of Demo.x cannot run on periodic task hw.t10: event entries need a task with period = 0ms.', 'on start c of Demo.x cannot run on periodic task hw.t10: event entries need a task with period = 0ms.']);
     assert.deepEqual(await errors(source('on every 10ms a(); after a b(); on receive inp.e(v) take(v);', 'deploy x on t10; deploy x.a on t5; deploy x.take on events;')), ['after a b of Demo.x cannot run on task hw.t10: its predecessor runs on hw.t5, and an after successor runs on the task of its predecessor.']);
     // Review F4: an after successor runs on its predecessor's Task on every Task kind, an event Task included, and a
     // successor whose predecessor is not on a Task is left to T6 (one error for one omission).
@@ -256,13 +256,13 @@ test('WP8-D03 T2: periodic tasks take every entries of a multiple period and aft
     // An every entry on an event task, and an after successor of a receive entry on it, are allowed.
     assert.deepEqual(await errors(source('on every 7ms a(); on receive inp.e(v) take(v); after take b();', 'deploy x on events;')), []);
     // A computed period is evaluated per occurrence.
-    assert.deepEqual(await errors(source('on every (period) a(); on receive inp.e(v) take(v);', 'deploy x on t10; deploy x.take on events;').replace('attribute log: int = 0;', 'attribute log: int = 0; const attribute period: uint = 30ms;')), []);
+    assert.deepEqual(await errors(source('on every (period) a(); on receive inp.e(v) take(v);', 'deploy x on t10; deploy x.take on events;').replace('attribute log: int = 0;', 'attribute log: int = 0; const attribute period: duration = 30ms;')), []);
 });
 
-test('WP8-D04 T3: an isr task has periodNs = 0, is preemptive and takes receive entries and their after successors', async () => {
+test('WP8-D04 T3: an isr task has period = 0ms, is preemptive and takes receive entries and their after successors', async () => {
     const source = (isr: TaskSpec, schedule: string) => ONE(schedule)(`${task('irq', { kind: 'isr', priority: 9, ...isr })} ${fast}`, 'deploy s on fast; deploy x on irq;');
     assert.deepEqual(await errors(source({}, 'on receive inp.e(v) take(v); after take a(); after a b();')), []);
-    assert.deepEqual(await errors(source({ periodNs: '1ms', preemptive: false }, 'on receive inp.e(v) take(v);')), ['ISR task hw.irq must have periodNs = 0.', 'ISR task hw.irq must be preemptive.']);
+    assert.deepEqual(await errors(source({ period: '1ms', preemptive: false }, 'on receive inp.e(v) take(v);')), ['ISR task hw.irq must have period = 0ms.', 'ISR task hw.irq must be preemptive.']);
     assert.deepEqual(await errors(source({}, 'on receive inp.e(v) take(v); on every 10ms a(); on start b();')), ['ISR task hw.irq accepts only receive entries and their after successors; on every 10ms a of Demo.x is not one.', 'ISR task hw.irq accepts only receive entries and their after successors; on start b of Demo.x is not one.']);
 });
 
@@ -288,17 +288,39 @@ test('WP8-D05 T4: an activation that may suspend needs an extended task; so does
         assert.deepEqual(await errors(source(machine(entry, effect), 'on start m();', 'deploy x on basicT;')), [`on start m of Demo.x may suspend in state idle { on receive inp.e(v) { ${effect} exit; } } and needs an extended task; hw.basicT is basic.`]);
 });
 
+test('WP4-S01 huge duration tokens keep the range diagnostic while editing a deployment', async () => {
+    const huge = '9'.repeat(312) + 'ns';
+    const board = task('sampling', { period: '1ms', responseBound: '1ms' });
+    for (const value of [huge, '(' + huge + ')']) {
+        const source = ONE(`on every ${value} a() deadline ${value};`)(board, 'deploy x on sampling;');
+        const messages = await errors(source);
+        assert.ok(messages.includes('Duration must be positive safe integer nanoseconds.'), JSON.stringify(messages));
+        assert.ok(!messages.some(message => /Infinity|BigInt|exception|its period 0ns/i.test(message)), JSON.stringify(messages));
+    }
+});
+
+test('DUR-S02 Task bounds and grids reject out-of-range intermediates and mixed counts', async () => {
+    const source = (values: TaskSpec) => ONE('on every 10ms a();')(task('sampling', values), 'deploy x on sampling;');
+    for (const field of ['period', 'responseBound']) {
+        const messages = await errors(source({ [field]: '(1ms - 2ms) + 2ms' }));
+        assert.ok(messages.some(text => text.includes(field) && text.includes('constant duration')), JSON.stringify(messages));
+    }
+    const mixed = await errors(source({ period: '10ms + 3' }));
+    assert.ok(mixed.some(text => text.includes('Cannot apply +')), JSON.stringify(mixed));
+    assert.ok(!mixed.some(text => text.includes('not a multiple')), JSON.stringify(mixed));
+});
+
 test('WP8-D06 T5: an explicit deadline is not shorter than the task response bound; implicit deadlines are not checked', async () => {
-    const board = `${task('ev', { priority: 1, responseNs: '2ms' })} ${fast}`;
+    const board = `${task('ev', { priority: 1, responseBound: '2ms' })} ${fast}`;
     const source = (schedule: string) => ONE(schedule)(board, 'deploy s on fast; deploy x on ev;');
     assert.deepEqual(await errors(source('on receive inp.e(v) take(v) deadline 2ms; on every 1ms a();')), []);
-    assert.deepEqual(await errors(source('on receive inp.e(v) take(v) deadline 1500us; on every 1ms a() deadline (half);').replace('attribute log: int = 0;', 'attribute log: int = 0; const attribute half: uint = 500us;')), [
+    assert.deepEqual(await errors(source('on receive inp.e(v) take(v) deadline 1500us; on every 1ms a() deadline (half);').replace('attribute log: int = 0;', 'attribute log: int = 0; const attribute half: duration = 500us;')), [
         'Deadline 1500us of on receive inp.e take of Demo.x is shorter than the response bound 2ms of hw.ev.',
         'Deadline 500us of on every 1ms a of Demo.x is shorter than the response bound 2ms of hw.ev.']);
 });
 
 test('WP8-D07 T6: every entry of the deployed tree is on a task; the example names a task of the occurrence or the first task', async () => {
-    const board = `${task('first', { priority: 1 })} ${task('second', { priority: 2, periodNs: '10ms' })}`;
+    const board = `${task('first', { priority: 1 })} ${task('second', { priority: 2, period: '10ms' })}`;
     assert.deepEqual(await errors(ONE('on every 10ms a(); on every 10ms b(); on receive inp.e(v) take(v);')(board, 'deploy s on second; deploy x.a on second; deploy x.take on first;')), [
         'on every 10ms b of Demo.x is not placed on a task of the implicit core of hw; place b or Demo.x on a task, for example: deploy x.b on second;']);
     assert.deepEqual(await errors(ONE('on receive inp.e(v) take(v);')(board, 'deploy s on second;')), [
@@ -320,7 +342,7 @@ test('WP8-D07 T6 (review F2): the example names a Task of the occurrence\'s own 
   component hw: Board;
   deployment D of Demo on hw { deploy s on c0.p10; ${deploys} }
 }`;
-    const cores = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, periodNs: '10ms' })} ${task('ev', { priority: 3 })} ${task('ext', { kind: 'extended', priority: 2 })} } component c1: Core { ${task('far', { priority: 1 })} }`;
+    const cores = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, period: '10ms' })} ${task('ev', { priority: 3 })} ${task('ext', { kind: 'extended', priority: 2 })} } component c1: Core { ${task('far', { priority: 1 })} }`;
     // An every entry is never suggested an ISR (T3), even the ISR that hosts the occurrence's other entry: p10.
     assert.deepEqual(await errors(source('on every 20ms a(); on receive inp.e(v) take(v);', cores, 'deploy x.take on c0.irq;')), [
         'on every 20ms a of Demo.x is not placed on a task of hw.c0; place a or Demo.x on a task, for example: deploy x.a on c0.p10;']);
@@ -337,9 +359,9 @@ test('WP8-D07 T6 (review F2): the example names a Task of the occurrence\'s own 
         'on every 20ms a of Demo.x is not placed on a task of hw.c0; place a or Demo.x on a task, for example: deploy x.a on c0.ev;',
         'on receive inp.e take of Demo.x is not placed on a task of hw.c0; place take or Demo.x on a task, for example: deploy x.take on c0.ev;']);
     // A Core without a Task that accepts the entry says so instead of suggesting one that breaks another rule.
-    const isrOnly = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, periodNs: '10ms' })} }`;
+    const isrOnly = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, period: '10ms' })} }`;
     assert.deepEqual(await errors(source('on start w(); on receive inp.e(v) take(v);', isrOnly, 'deploy x.take on c0.irq;')), [
-        'on start w of Demo.x is not placed on a task of hw.c0; hw.c0 has no task that accepts it (it needs a task with periodNs = 0 that is no ISR, of kind extended), so add one and place w or Demo.x on it.']);
+        'on start w of Demo.x is not placed on a task of hw.c0; hw.c0 has no task that accepts it (it needs a task with period = 0ms that is no ISR, of kind extended), so add one and place w or Demo.x on it.']);
     // An after successor names its predecessor's Task, or asks to place the predecessor first.
     assert.deepEqual(await errors(source('on receive inp.e(v) take(v); after take a();', cores, 'deploy x.take on c0.ev;')), [
         'after take a of Demo.x is not placed on a task of hw.c0; place a or Demo.x on a task, for example: deploy x.a on c0.ev;']);
@@ -376,17 +398,17 @@ test('WP8-D07 T6 (verification V3) the example respects T5, prefers a Task that 
 }`;
     // T5: the Task with a response bound above the entry's deadline is never offered; without another one, the
     // message names the bound.
-    const bounded = `component c0: Core { ${task('slow', { priority: 1, responseNs: '2ms' })} ${task('p10', { priority: 5, periodNs: '10ms' })} ${task('quick', { priority: 3 })} }`;
+    const bounded = `component c0: Core { ${task('slow', { priority: 1, responseBound: '2ms' })} ${task('p10', { priority: 5, period: '10ms' })} ${task('quick', { priority: 3 })} }`;
     assert.deepEqual(await errors(source('on every 20ms b() deadline 1ms; on receive inp.e(v) take(v);', bounded, 'deploy x.take on c0.slow;')), [
         'on every 20ms b of Demo.x is not placed on a task of hw.c0; place b or Demo.x on a task, for example: deploy x.b on c0.p10;']);
     assert.deepEqual(await errors(source('on every 15ms b() deadline 1ms; on receive inp.e(v) take(v);', bounded.replace(task('quick', { priority: 3 }), ''), 'deploy x.take on c0.slow;')), [
-        'on every 15ms b of Demo.x is not placed on a task of hw.c0; hw.c0 has no task that accepts it (it needs a task that is no ISR, with periodNs = 0 or a period that divides 15ms, with responseNs = 0 or at most 1ms), so add one and place b or Demo.x on it.']);
+        'on every 15ms b of Demo.x is not placed on a task of hw.c0; hw.c0 has no task that accepts it (it needs a task that is no ISR, with period = 0ms or a period that divides 15ms, with responseBound = 0ms or at most 1ms), so add one and place b or Demo.x on it.']);
     // An after successor follows its predecessor: the Task offered must accept both (here the predecessor's Task fails
     // T5 for the successor, and the periodic p10 cannot take the receive entry).
     assert.deepEqual(await errors(source('on receive inp.e(v) take(v); after take b() deadline 1ms;', bounded, 'deploy x.take on c0.slow;')), [
         'after take b of Demo.x is not placed on a task of hw.c0; an after successor runs on the task of its predecessor, so move take to a task that also accepts b and place b with it, for example: change deploy x.take on c0.slow; to deploy x.take on c0.quick; deploy x.b on c0.quick;']);
     // A receive entry is offered an event Task before the ISR, and the entries of one occurrence the same Task.
-    const isrFirst = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, periodNs: '10ms' })} ${task('ev', { priority: 3 })} }`;
+    const isrFirst = `component c0: Core { ${task('irq', { kind: 'isr', priority: 9 })} ${task('p10', { priority: 5, period: '10ms' })} ${task('ev', { priority: 3 })} }`;
     assert.deepEqual(await errors(source('on receive inp.e(v) take(v); on start a();', isrFirst, 'deploy x on c0;')), [
         'on receive inp.e take of Demo.x is not placed on a task of hw.c0; place take or Demo.x on a task, for example: deploy x.take on c0.ev;',
         'on start a of Demo.x is not placed on a task of hw.c0; place a or Demo.x on a task, for example: deploy x.a on c0.ev;']);
@@ -399,7 +421,7 @@ test('WP8-D07 T6 (verification V3) the example respects T5, prefers a Task that 
     // After successors: a predecessor that is not on a Task is placed first, with its successor, on a Task that accepts
     // both; one on a Task that does not accept the successor moves (review verification N15: a suspending successor
     // never gets its predecessor's basic Task); with no Task for both, the Core has none.
-    const cores = `component c0: Core { ${task('p10', { priority: 5, periodNs: '10ms' })} ${task('ext', { kind: 'extended', priority: 2 })} ${task('n', { priority: 1 })} component node: Node; }`;
+    const cores = `component c0: Core { ${task('p10', { priority: 5, period: '10ms' })} ${task('ext', { kind: 'extended', priority: 2 })} ${task('n', { priority: 1 })} component node: Node; }`;
     assert.deepEqual(await errors(source('on receive inp.e(v) take(v); after take w();', cores, 'deploy x on c0.node;')), [
         'on receive inp.e take of Demo.x is not placed on a task of hw.c0; place take or Demo.x on a task, for example: deploy x.take on c0.ext;',
         'after take w of Demo.x is not placed on a task of hw.c0; an after successor runs on the task of its predecessor, so place take on a task first and place w with it, for example: deploy x.take on c0.ext; deploy x.w on c0.ext;']);
@@ -408,7 +430,7 @@ test('WP8-D07 T6 (verification V3) the example respects T5, prefers a Task that 
     assert.deepEqual(await errors(source('on every 20ms a(); after a w(); on receive inp.e(v) take(v);', cores.replace(task('ext', { kind: 'extended', priority: 2 }), ''), 'deploy x on c0.node; deploy x.a on c0.p10; deploy x.take on c0.n;')), [
         'after a w of Demo.x is not placed on a task of hw.c0; hw.c0 has no task that accepts it (it needs a task that also accepts its predecessor a, of kind extended), so add one and place w or Demo.x on it.']);
     // Review verification N14: a Task with an attribute problem (WP8-D11) is never offered, even first in rank.
-    const broken = `component c0: Core { component bad: Task { redefines const attribute priority: uint = 9007199254740991 + 1; } ${task('p10', { priority: 5, periodNs: '10ms' })} ${task('ok', { priority: 3 })} }`;
+    const broken = `component c0: Core { component bad: Task { redefines const attribute priority: uint = 9007199254740991 + 1; } ${task('p10', { priority: 5, period: '10ms' })} ${task('ok', { priority: 3 })} }`;
     assert.deepEqual(await errors(source('on start a(); on receive inp.e(v) take(v);', broken, 'deploy x on c0;')), [
         'priority of task hw.c0.bad must be a constant uint value up to 9007199254740991.',
         'on start a of Demo.x is not placed on a task of hw.c0; place a or Demo.x on a task, for example: deploy x.a on c0.ok;',
@@ -542,7 +564,7 @@ test('WP8-R01 equal-time releases and dispatches follow priority, then placed be
     assert.equal(simulate([latent.model], 'Test::Demo', { untilNs: 20000000, latencyNs: 10000000 }).stores['Demo.x'].log, 212);
     // With the source on another Core nothing else takes x's Core first, so only the delivery key puts take before b
     // (review mutation M9: with the Core lock the same-Core variant above no longer depends on it).
-    const remote = await valid(ONE('on every 10ms b(); on receive inp.e(v) take(v);')(`component k0: Core { ${slow} ${task('ev', { priority: 3 })} } component k1: Core { ${task('src', { priority: 1, periodNs: '10ms' })} }`, 'deploy s on k1.src; deploy x on k0.slow; deploy x.take on k0.ev;'));
+    const remote = await valid(ONE('on every 10ms b(); on receive inp.e(v) take(v);')(`component k0: Core { ${slow} ${task('ev', { priority: 3 })} } component k1: Core { ${task('src', { priority: 1, period: '10ms' })} }`, 'deploy s on k1.src; deploy x on k0.slow; deploy x.take on k0.ev;'));
     assert.equal(simulate([remote.model], 'Test::Demo', { untilNs: 20000000, latencyNs: 10000000 }).stores['Demo.x'].log, 212);
 });
 
@@ -580,10 +602,10 @@ test('WP8-R01 a case-script activation is unplaced, and a borrowed subject call 
     assert.ok(releases.every(o => o.subject === 'Demo.x.a' || o.subject === 'Demo.s.tick' ? o.task === 'hw.slow' : o.task === undefined || o.task === 'hw.events'));
 });
 
-test('WP8-R02 responseNs never changes a run (SCH, S5); kind and preemptive change none without a release between two statements; Timing groups activations in Task lanes (WP8-M04)', async () => {
+test('WP8-R02 responseBound never changes a run (SCH, S5); kind and preemptive change none without a release between two statements; Timing groups activations in Task lanes (WP8-M04)', async () => {
     const source = (spec: TaskSpec) => ONE('on every 10ms a(); on receive inp.e(v) take(v) deadline 5ms;')(`${slow} ${task('ev', { priority: 3, ...spec })}`, 'deploy s on slow; deploy x.a on slow; deploy x.take on ev;');
     const digest = (r: { trace: unknown[] }) => createHash('sha256').update(JSON.stringify(r.trace).replace(/file:[^"]*/gu, '')).digest('hex');
-    const basic = await runOf(source({}), 30000000), other = await runOf(source({ kind: 'extended', preemptive: false, responseNs: '5ms' }), 30000000);
+    const basic = await runOf(source({}), 30000000), other = await runOf(source({ kind: 'extended', preemptive: false, responseBound: '5ms' }), 30000000);
     assert.equal(digest(basic), digest(other));
     const timing = projectOperationTiming(basic);
     assert.deepEqual([...new Set(timing.intervals.map(i => `${i.subject}@${i.task}`))].sort(), ['Demo.s.tick@hw.slow', 'Demo.x.a@hw.slow', 'Demo.x.take@hw.ev']);
@@ -611,7 +633,7 @@ test('SCH-R02 (0.5, review F1 of WP8) preemption: a higher Task preempts a preem
 }`;
     const run = async (source: string) => { const r = await valid(source); return simulate([r.model], 'Test::app', { untilNs: 10000000 }); };
     const publishes = (r: { trace: Observation[] }) => kinds(r.trace, 'publish').map(o => o.subject);
-    const oneCore = (low: TaskSpec, high: TaskSpec) => preempt(`${task('low', { priority: 1, periodNs: '10ms', ...low })} ${task('high', { priority: 9, ...high })} ${task('sink', { priority: 50 })}`, 'deploy lo on low; deploy hi on high; deploy c on sink;');
+    const oneCore = (low: TaskSpec, high: TaskSpec) => preempt(`${task('low', { priority: 1, period: '10ms', ...low })} ${task('high', { priority: 9, ...high })} ${task('sink', { priority: 50 })}`, 'deploy lo on low; deploy hi on high; deploy c on sink;');
     // On plain Nodes (2.2 order) L runs to completion first: log 32.
     const nodes = await run(preempt('component n1: Process; component n2: Process; component n3: Process;', 'deploy lo on n1; deploy hi on n2; deploy c on n3;'));
     assert.equal(nodes.stores['app.c'].log, 32);
@@ -626,13 +648,13 @@ test('SCH-R02 (0.5, review F1 of WP8) preemption: a higher Task preempts a preem
     assert.deepEqual(preempts(tasked), ['app.c.fromH a7 over a3 on ecu']);
     // Swapped priorities: the low-priority H is not dispatched inside L; C (priority 50) preempts L (preemptive by default)
     // after its last statement, before L ends, and H after its publish.
-    const swapped = await run(preempt(`${task('low', { priority: 9, periodNs: '10ms' })} ${task('high', { priority: 1 })} ${task('sink', { priority: 50 })}`, 'deploy lo on low; deploy hi on high; deploy c on sink;'));
+    const swapped = await run(preempt(`${task('low', { priority: 9, period: '10ms' })} ${task('high', { priority: 1 })} ${task('sink', { priority: 50 })}`, 'deploy lo on low; deploy hi on high; deploy c on sink;'));
     assert.equal(swapped.stores['app.c'].log, 32);
     assert.deepEqual(kinds(swapped.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.c.fromL', 'app.hi.h', 'app.c.fromH']);
     assert.deepEqual(preempts(swapped), ['app.c.fromL a5 over a1 on ecu', 'app.c.fromH a7 over a3 on ecu']);
     // L preemptive (the default), H not: H preempts L after L's first publish and runs to its end (C, no ISR, does not
-    // preempt H); then C preempts L, which is preemptive, before L's second publish: log 23. responseNs changes nothing.
-    const other = await run(oneCore({ preemptive: true, kind: 'extended', responseNs: '1ms' }, { kind: 'extended', preemptive: false }));
+    // preempt H); then C preempts L, which is preemptive, before L's second publish: log 23. responseBound changes nothing.
+    const other = await run(oneCore({ preemptive: true, kind: 'extended', responseBound: '1ms' }, { kind: 'extended', preemptive: false }));
     assert.equal(other.stores['app.c'].log, 23);
     assert.deepEqual(publishes(other), ['app.lo.toH.e', 'app.hi.toC.e', 'app.lo.toC.e']);
     assert.deepEqual(kinds(other.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.hi.h', 'app.c.fromH', 'app.c.fromL']);
@@ -641,7 +663,7 @@ test('SCH-R02 (0.5, review F1 of WP8) preemption: a higher Task preempts a preem
     assert.equal(digest(await run(oneCore({ preemptive: true, kind: 'extended' }, { kind: 'extended', preemptive: false }))), digest(other));
     // Different Cores are independent: H and C on another Core are dispatched as soon as they are released and, with
     // higher keys, their statements run before L's next one at that instant, so C sees H first: log 23.
-    const twoCores = await run(preempt(`component k0: Core { ${task('low', { priority: 1, periodNs: '10ms' })} } component k1: Core { ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy lo on k0.low; deploy hi on k1.high; deploy c on k1.sink;'));
+    const twoCores = await run(preempt(`component k0: Core { ${task('low', { priority: 1, period: '10ms' })} } component k1: Core { ${task('high', { priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy lo on k0.low; deploy hi on k1.high; deploy c on k1.sink;'));
     assert.equal(twoCores.stores['app.c'].log, 23);
     assert.deepEqual(kinds(twoCores.trace, 'dispatch').map(o => o.subject), ['app.lo.l', 'app.hi.h', 'app.c.fromH', 'app.c.fromL']);
 });
@@ -663,14 +685,14 @@ test('WP8-R02 a waiting activation frees its Core; a resumed one waits for the C
 }`;
     // H (extended, priority 9) waits in a receive statement from 0; L's first publish at 10 ms resumes it while L runs on
     // the same Core. L's Task is not preemptive, so H continues only after L ends: C logs 3 before 2.
-    const one = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, periodNs: '10ms', preemptive: false })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
+    const one = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, period: '10ms', preemptive: false })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
     assert.equal(one.stores['Demo.c'].log, 32);
     // L's Task preemptive (the default): the resumed H preempts L at once, and C preempts both: 23.
-    const preempted = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, periodNs: '10ms' })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
+    const preempted = await runOf(source(`${task('ext', { kind: 'extended', priority: 9 })} ${task('low', { priority: 1, period: '10ms' })} ${task('sink', { priority: 50 })}`, 'deploy hi on ext; deploy lo on low; deploy c on sink;'));
     assert.equal(preempted.stores['Demo.c'].log, 23);
     assert.deepEqual(kinds(preempted.trace, 'preempt').map(o => `${o.subject} over ${o.preempted}`), ['Demo.hi.h over a2', 'Demo.c.fromH over a1', 'Demo.c.fromL over a2']);
     // With H and C on another Core, H's continuation and C run at once, before L's second publish: 23.
-    const two = await runOf(source(`component k0: Core { ${task('low', { priority: 1, periodNs: '10ms' })} } component k1: Core { ${task('ext', { kind: 'extended', priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy hi on k1.ext; deploy lo on k0.low; deploy c on k1.sink;'));
+    const two = await runOf(source(`component k0: Core { ${task('low', { priority: 1, period: '10ms' })} } component k1: Core { ${task('ext', { kind: 'extended', priority: 9 })} ${task('sink', { priority: 50 })} }`, 'deploy hi on k1.ext; deploy lo on k0.low; deploy c on k1.sink;'));
     assert.equal(two.stores['Demo.c'].log, 23);
 });
 
@@ -897,12 +919,12 @@ test('WP8 examples 52 and 53 validate, pass their cases and fail under the obvio
     // In-task position: placing rxMainFunction after the rest of ComMain transmits one slot later.
     assert.deepEqual(await cases(door.replace('    deploy comMain.rxMainFunction on doorModules[0].core1.task20ms;\n    deploy comMain on doorModules[0].core1.task20ms;', '    deploy comMain on doorModules[0].core1.task20ms;\n    deploy comMain.rxMainFunction on doorModules[0].core1.task20ms;')), ['fail', 'fail', 'pass']);
     // Priority: a 10 ms task below the 20 ms task sees the slot's results.
-    assert.deepEqual(await cases(door.replace('redefines const attribute periodNs: uint = 10ms;\n      redefines const attribute priority: uint = 40;', 'redefines const attribute periodNs: uint = 10ms;\n      redefines const attribute priority: uint = 25;')), ['pass', 'fail', 'pass']);
+    assert.deepEqual(await cases(door.replace('redefines const attribute period: duration = 10ms;\n      redefines const attribute priority: uint = 40;', 'redefines const attribute period: duration = 10ms;\n      redefines const attribute priority: uint = 25;')), ['pass', 'fail', 'pass']);
     assert.deepEqual(await cases(order.replace('deploy left.smooth on task10ms;\n    deploy left on task10ms;', 'deploy left on task10ms;\n    deploy left.smooth on task10ms;')), ['fail', 'pass']);
     assert.deepEqual(await cases(order.replace('redefines const attribute priority: uint = 30;', 'redefines const attribute priority: uint = 10;')), ['fail', 'pass']);
     // The static rules reject the obvious misplacements of the door deployment.
     const rejects = async (text: string, message: RegExp) => assert.ok((await parse(text)).errors.some(e => message.test(String(e.message))), String(message));
-    await rejects(door.replace('deploy comMain.storePdu on doorModules[0].core1.isrCan;', ''), /^on receive pdus\.pdu storePdu of dcu\.comMain cannot run on periodic task vehicle\.doorModules\[0\]\.core1\.task20ms: event entries need a task with periodNs = 0\.$/u);
+    await rejects(door.replace('deploy comMain.storePdu on doorModules[0].core1.isrCan;', ''), /^on receive pdus\.pdu storePdu of dcu\.comMain cannot run on periodic task vehicle\.doorModules\[0\]\.core1\.task20ms: event entries need a task with period = 0ms\.$/u);
     await rejects(door.replace('deploy nvm on doorModules[0].core1.taskBackground;', 'deploy nvm on doorModules[0].core1.taskEventLow;'), /^on receive api\.writeAll writeAll of dcu\.nvm may suspend in wait 3ms and needs an extended task; vehicle\.doorModules\[0\]\.core1\.taskEventLow is basic\.$/u);
     await rejects(door.replace('deploy comMain.onMode on doorModules[0].core1.taskEventLow;', 'deploy comMain.onMode on doorModules[0].core0.taskEventLow;'), /^dcu\.comMain runs on vehicle\.doorModules\[0\]\.core1 and vehicle\.doorModules\[0\]\.core0; all its operations must run on one core\.$/u);
     await rejects(door.replace('redefines const attribute priority: uint = 18;', 'redefines const attribute priority: uint = 30;'), /^Tasks vehicle\.doorModules\[0\]\.core1\.task20ms and vehicle\.doorModules\[0\]\.core1\.taskEventLow of vehicle\.doorModules\[0\]\.core1 share priority 30\.$/u);
@@ -927,7 +949,7 @@ test('WP8 (review F5) the plan is linear in entries and placements; a 2.2-shaped
   component def Leaf { attribute n: int = 0; operation a() { n = n + 1; } operation b() { n = n + 2; } operation c() { n = n + 3; }
     schedule { on every 10ms a(); on every 20ms b(); on every 40ms c(); } }
   component def App { component leaves: Leaf[${k}]; }
-  component def Ecu specializes Node { ${tasks ? `${task('t10', { priority: 3, periodNs: '10ms' })} ${task('t20', { priority: 2, periodNs: '20ms' })} ${task('t40', { priority: 1, periodNs: '40ms' })}` : 'component t10: Process;'} }
+  component def Ecu specializes Node { ${tasks ? `${task('t10', { priority: 3, period: '10ms' })} ${task('t20', { priority: 2, period: '20ms' })} ${task('t40', { priority: 1, period: '40ms' })}` : 'component t10: Process;'} }
   component app: App;
   component ecu: Ecu;
   deployment D of app on ecu {

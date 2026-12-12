@@ -1,6 +1,6 @@
 # Contributing to swa.ml
 
-swa.ml 0.6 uses the model syntax, validation rules, saved views and execution semantics of 0.5. Existing 0.5 source and diagrams need no conversion. See the [release notes](docs/RELEASE_0_6_0.md). The reference baseline in `test/fixtures/behavior-0-5.json` is checked by `scripts/check-behavior.mjs`.
+The 0.7 draft introduces [typed time values](docs/MIGRATION_0_7.md). The reference baseline in `test/fixtures/behavior-0-6.json` is checked by `scripts/check-behavior.mjs`.
 
 Use the pinned Node.js 26.12.0 runtime from [.node-version](.node-version) and npm 10.2.3+ for local validation. The source confirmation job reads the same runtime file:
 

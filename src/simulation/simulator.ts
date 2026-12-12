@@ -187,6 +187,7 @@ type Yield = {
  * or not a safe integer number of nanoseconds is the runtime failure DurationRange, never Bounds.
  */
 function durationValue(v: Value): number {
+    if (v.type !== 'duration') throw new RuntimeFault('Type', 'Expected a duration with a time unit');
     if (typeof v.data !== 'number' || !Number.isSafeInteger(v.data) || v.data <= 0)
         throw new RuntimeFault('DurationRange', `Duration ${String(v.data)} ns is not a positive representable duration`);
     return v.data;
@@ -1567,7 +1568,7 @@ class Interpreter {
      */
     private libraryIntrinsic(name: LibraryIntrinsic, args: Value[]): Value {
         if (name === 'now')
-            return checked('uint', this.time);
+            return checked('duration', this.time);
         if (name === 'sqrt')
             return checked('real', squareRoot(args[0].data as number));
         return scalar('string', name === 'intText' ? intText(args[0].data as number) : realText(args[0].data as number, args[1].data as number));
@@ -1576,8 +1577,7 @@ class Interpreter {
         this.fuel();
         const env = this.env(f, local);
         if (a.isLiteral(e))
-            // A duration literal is a uint value in nanoseconds (WP4-S01).
-            return e.duration ? checked('uint', nanos(e.duration)) : e.number !== undefined ? checked(e.$cstNode!.text.includes('.') ? 'real' : 'int', e.number) : e.boolean !== undefined ? scalar('bool', e.boolean === 'true') : scalar('string', e.text!);
+            return e.duration ? checked('duration', nanos(e.duration)) : e.number !== undefined ? checked(e.$cstNode!.text.includes('.') ? 'real' : 'int', e.number) : e.boolean !== undefined ? scalar('bool', e.boolean === 'true') : scalar('string', e.text!);
         if (a.isReferenceExpression(e)) {
             const head = e.path.split('.')[0];
             let value = env.get(head)?.value, steps = valueSteps(e);

@@ -1,6 +1,6 @@
 # 1. Structure, names and types
 
-Normative chapter of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md).
+Normative chapter of [swa.ml 0.7](../LANGUAGE_SPECIFICATION.md).
 
 ## 1.1 Names and documentation
 
@@ -136,7 +136,7 @@ var declares an activation/block local. in is the default parameter direction an
 
 ## 1.4 Value domains
 
-bool, byte (0–255), uint (0–9007199254740991), int (−9007199254740991 through 9007199254740991), finite real and string are primitive domains. An operation without `returns` has no result; its completion has no value (void in the semantics, which 0.4 no longer names in source). Records and enums are nominal by qualified declaration identity. A datatype declares every field explicitly; a value in braces, `{ f = v; }`, supplies each field once, with no extra fields, and takes its data type from its place (KWR-S02). Enum literals use Type.literal; a live value named Type takes precedence, so a qualified enum reference avoids ambiguity.
+bool, byte (0–255), uint (0–9007199254740991), int (−9007199254740991 through 9007199254740991), finite real, string and duration are primitive domains. An operation without `returns` has no result; its completion has no value (void in the semantics, which 0.4 no longer names in source). Records and enums are nominal by qualified declaration identity. A datatype declares every field explicitly; a value in braces, `{ f = v; }`, supplies each field once, with no extra fields, and takes its data type from its place (KWR-S02). Enum literals use Type.literal; a live value named Type takes precedence, so a qualified enum reference avoids ambiguity.
 
 Fixed arrays have positive safe extents, copied elements and invariant element type/extent. Array literals are checked elementwise against their destination type. Index expressions are integral; literal out-of-range indexes fail statically and dynamic bounds fail at runtime.
 
@@ -177,7 +177,7 @@ package Values {
 }
 ```
 
-Scalar widening is byte to uint to int to real. Known integral literals may initialize smaller integral domains if in range. General computed integral assignments are range-checked by the backend where permitted by the type rule; real never implicitly narrows. Integral arithmetic yields int; slash or a real operand yields real. Integer operations are exact within the safe domain and overflow fails. Division/remainder by zero and non-finite reals fail. Equality is recursive and type-compatible; ordering is numeric. Only and/or short-circuit. The grammar defines precedence.
+Scalar widening is byte to uint to int to real. Known integral literals may initialize smaller integral domains if in range. General computed integral assignments are range-checked by the backend where permitted by the type rule; real never implicitly narrows. Integral arithmetic yields int; slash or a real operand yields real. Integer operations are exact within the safe domain and overflow fails. Division/remainder by zero and non-finite reals fail. Equality is recursive and type-compatible; ordering compares numbers or two durations. Only and/or short-circuit. The grammar defines precedence.
 
 | ID | Rule |
 | --- | --- |
@@ -202,11 +202,13 @@ package Debounce {
 }
 ```
 
-**Durations (3.0).** A duration literal such as `250ms` is an expression value from 3.0: a `uint` number of nanoseconds, so `pulseMs * 1ms` is a computed duration and `const attribute timeoutNs: uint = 5ms;` is an ordinary const attribute. Computed durations are written in parentheses in waits, receive timeouts, state timers, periods and deadlines (chapter 3; the [computed backoff](../../examples/41-computed-backoff.swaml), [lock pulse](../../examples/42-lock-pulse.swaml) and [derived period](../../examples/43-derived-period.swaml) examples).
+**Durations (0.7).** Write `const attribute timeout: duration = 250ms;` for a time interval. A count becomes a duration by multiplication with a unit, for example `pulseMs * 1ms`. Use parentheses around computed times in schedules, waits, state timers, receive timeouts and case expectations.
 
 | ID | Rule |
 | --- | --- |
-| WP4-S01 | **Duration literals as values.** A duration literal in an expression is a `uint` value in nanoseconds (`1us` is 1000; `5 ms` with layout between value and unit is the same literal). It must be a safe integer number of nanoseconds or it is SW2013 `Duration must be positive safe integer nanoseconds.`; inside an expression `0ms` is the value 0, while every 2.2 position (`wait 5ms`, `or after`, state `after`, `every`, `deadline` and a policy setting) still requires a positive literal. Like an integer literal, a duration literal initializes a smaller integral domain when its value is in range (`var b: byte = 200ns;`). The unit words `ns`, `us`, `ms` and `s` stay contextual names: `ms * 2` reads a name. A computed duration (chapter 3.3, 3.5, 3.6) is an integral expression (`byte`, `uint` or `int`); any other type, `real` included, is SW2002 `A duration must be integral, found {type}.` (WP4-D02). |
+| WP4-S01 | **Duration literals as values.** A literal has type `duration` (DUR-S01). Whitespace between value and unit is optional. The value of `1us` equals `1000ns`. Zero is a value. Direct waits, deadlines, periods, state and receive timers and policy times still require a positive duration (SW2013). |
+| DUR-S01 | **Time values.** `duration` is a primitive with a nonnegative integral number of nanoseconds through 9007199254740991 inclusive. The supported units are `ns`, `us`, `ms` and `s`. There is no implicit conversion between a number and a duration, even for zero. The same rule applies to arguments, results, initializers, comparisons, conditionals, assignments, records and arrays (SW2002). |
+| DUR-S02 | **Operators.** Two durations may be added, subtracted, compared or combined by remainder (`%`). The result is a duration except for comparisons, which yield bool. An integral count may multiply a duration in either order. Dividing a duration by an integral count requires an exact number of nanoseconds. An undefined remainder or division, including inexact division, fails with Arithmetic during execution and SW2013 in constant schedules. A negative or out-of-range time result fails with DurationRange. All other arithmetic involving a duration is ill-typed (SW2002). |
 
 ## 1.5 Reuse and library boundaries
 
@@ -220,13 +222,13 @@ From 3.0, three more packages supply numbers, text and the logical clock. They a
 | --- | --- |
 | WP3-L01 | `Swaml::Numeric` declares `operation def minInt(a: int, b: int) returns int`, `maxInt(a: int, b: int) returns int`, `clampInt(v: int, low: int, high: int) returns int` and `clamp(v: real, low: real, high: real) returns real` with swa.ml source bodies, and `sqrt(v: real) returns real` as a host intrinsic. `clampInt` and `clamp` test `low` first: a value below `low` is `low`, otherwise a value above `high` is `high`. |
 | WP3-L02 | `Swaml::Text` declares `intText(v: int) returns string` and `realText(v: real, decimals: uint) returns string` as host intrinsics and `boolText(v: bool) returns string` with a source body (`"true"` or `"false"`). |
-| WP3-L03 | `Swaml::Time` declares `now() returns uint` as a host intrinsic. Its effect is *reads state* (chapter 3.1, WP3-S01). |
+| WP3-L03 | `Swaml::Time` declares `now() returns duration` as a host intrinsic. Its effect is *reads state* (chapter 3.1, WP3-S01). |
 | WP3-L04 | No operation is added to `Swaml::Math` or `Swaml::Platform`; the 2.2 library source keeps its bytes. **A workspace that declares a package named like a 3.0 library package uses its own; the library package is not available there.** Such a package, declared in any document of the workspace other than a library copy, hides the built-in `Swaml::Numeric`, `Swaml::Text` or `Swaml::Time` of the same name for scope, linking, resolution, validation and runs (the others stay available); its operations are ordinary operations, never intrinsics, and no diagnostic is added, so a 2.2 source that declares such a package keeps its 2.2 meaning. Hiding is workspace-global, as package resolution and duplicate detection are: it applies to every document of the workspace and follows every change, a deleted or renamed declaration included. A workspace with such a package cannot reach the library operations of that name, by import or qualified name. Otherwise a workspace that imports one of the new packages and declares a same-named element follows the ambiguity rule: a reference that two visible declarations share is SW2001 (`Ambiguous name …`), and so is a short call name shared with a 3.0 library operation, reported with the same message and the declarations as related information; a short call name that only user packages share keeps the 2.2 SW2006 `Unknown operation …`. A component's own or nested operation is found first, as before. A qualified name resolves either. Because no 2.2 source can import the new packages, no 2.2 model becomes ambiguous. |
-| WP3-M01 | The new packages are part of the versioned library source, `libraries/swaml-3.0.swaml`, loaded as a built-in document next to `libraries/swaml-2.0.swaml` and imported explicitly (a qualified name needs no import). Intrinsic bodies are documentation only, as for the `Swaml::Math` intrinsics; the return-path and package-definition checks exempt them by identity in the built-in document and in a copy of it that differs at most by a leading byte order mark, line ends and whitespace at the end of the file, as they exempt `Swaml::Math`. Only the built-in declarations are evaluated as intrinsics, and an operation usage of one without its own body is that intrinsic. Such a copy of a library document loaded as a workspace source duplicates the built-in packages (SW2001), as a copy of the 2.2 library always did, and hides nothing; a copy with any other change is user source and hides the library packages it declares. A run lists the 3.0 library document among its sources only when a supplied model imports or references one of its visible packages. |
+| WP3-M01 | The new packages are part of the runtime library source, `libraries/runtime.swaml`, loaded as a built-in document next to `libraries/foundation.swaml` and imported explicitly (a qualified name needs no import). Intrinsic bodies are documentation only, as for the `Swaml::Math` intrinsics; the return-path and package-definition checks exempt them by identity in the built-in document and in a copy of it that differs at most by a leading byte order mark, line ends and whitespace at the end of the file, as they exempt `Swaml::Math`. Only the built-in declarations are evaluated as intrinsics, and an operation usage of one without its own body is that intrinsic. Such a copy of a library document loaded as a workspace source duplicates the built-in packages (SW2001), as a copy of the 2.2 library always did, and hides nothing; a copy with any other change is user source and hides the library packages it declares. A run lists the 3.0 library document among its sources only when a supplied model imports or references one of its visible packages. |
 | WP3-R01 | `sqrt` is IEEE-754 correctly rounded. An argument below zero is the runtime failure `Arithmetic`; `-0.0` is not below zero and its root is `0.0`. A real value is always finite (chapter 1.4), so no NaN or infinity reaches or leaves `sqrt`. |
 | WP3-R02 | `intText` writes decimal digits, with `-` for negatives and no leading zeros. `realText` rounds the exact binary value of `v` to exactly `decimals` fraction digits, ties away from zero, and writes plain decimal notation with no exponent: `realText(2.5, 0)` is `3` and `realText(-2.5, 0)` is `-3`. A result that rounds to zero has no sign: `realText(-0.0001, 2)` is `0.00`. `decimals` above 15, or `abs(v)` of at least 1e21, is the runtime failure `Bounds`. This is not the tie rule of `Swaml::Math::round`, which rounds ties toward positive infinity. An implementation must not rely on JavaScript `toFixed` alone, which writes `-0.00` and switches to exponent notation from 1e21; the reference implementation computes in integers from the binary64 value. Because the exact binary value is rounded, `realText(1.005, 2)` is `1.00` and `realText(0.125, 2)` is `0.13`. |
-| WP3-R03 | `now()` returns the logical time of the evaluating step, in nanoseconds since the run epoch, as `uint`. Every activation reads the live clock: a concurrent activation reads live time, not its dispatch snapshot, which holds attributes only (chapter 3.4). In a handler it is the delivery step, after latency and fault delays; after a wait it is the resumption step; in a case script it is the script's step. Clock overflow remains the `ClockRange` violation. Since WP4 a duration literal is a `uint` value in nanoseconds (WP4-S01), the unit of `now()`, so `now() - lastRxNs >= 100ms` compares like units. |
-| WP8-L01 | `Swaml::Os` declares `enum TaskKind { basic, extended, isr }`, `component def Core specializes Node { }` and `component def Task specializes Process` with the const attributes `kind: TaskKind = TaskKind.basic`, `priority: uint = 0`, `preemptive: bool = true`, `periodNs: uint = 0` and `responseNs: uint = 0`, documented as in ADR 0025; from 0.5 the documentation states the preemption rule of chapter 6 (SCH-R02) and that `responseNs` has no runtime effect. It imports `Swaml::Platform`. Only the built-in declarations have this meaning: a workspace that declares its own `Swaml::Os` uses it (WP3-L04), and its `Task` and `Core` are ordinary Nodes. The rules for Cores and Tasks are in [chapter 4.1](04-systems-and-conformance.md#41-deployment). |
+| WP3-R03 | `now()` returns elapsed time since the simulation started as `duration`. Every activation reads the live clock: a concurrent activation reads live time, not its dispatch snapshot, which holds attributes only (chapter 3.4). In a handler it is the delivery step, after latency and fault delays; after a wait it is the resumption step; in a case script it is the script's step. Clock overflow remains the `ClockRange` violation. Since WP4 a duration literal is a `uint` value in nanoseconds (WP4-S01), the unit of `now()`, so `now() - lastRxNs >= 100ms` compares like units. |
+| WP8-L01 | `Swaml::Os` declares `enum TaskKind { basic, extended, isr }`, `component def Core specializes Node { }` and `component def Task specializes Process` with the const attributes `kind: TaskKind = TaskKind.basic`, `priority: uint = 0`, `preemptive: bool = true`, `period: duration = 0ms` and `responseBound: duration = 0ms`, documented as in ADR 0025; from 0.5 the documentation states the preemption rule of chapter 6 (SCH-R02) and that `responseBound` has no runtime effect. It imports `Swaml::Platform`. Only the built-in declarations have this meaning: a workspace that declares its own `Swaml::Os` uses it (WP3-L04), and its `Task` and `Core` are ordinary Nodes. The rules for Cores and Tasks are in [chapter 4.1](04-systems-and-conformance.md#41-deployment). |
 
 `sqrt`, `intText` and `realText` failures are ordinary runtime failures: `try` catches them and a caught one is a `caught` observation (chapter 6). A hazard distance, a reception age and a diagnostic label use all three packages:
 
@@ -236,20 +238,20 @@ package LibraryUse {
   import Swaml::Text;
   import Swaml::Time;
   component def Monitor {
-    const attribute timeoutMs: uint = 100;
-    attribute lastRxNs: uint = 0;
+    const attribute timeout: duration = 100ms;
+    attribute lastRx: duration = 0ms;
     attribute distanceM: real = 0.0;
     attribute label: string = "";
     attribute level: int = 0;
     operation onFrame(dx: real, dy: real, raw: int) {
-      lastRxNs = now();
+      lastRx = now();
       distanceM = sqrt(dx * dx + dy * dy);
       level = clampInt(raw, 0, 10);
       label = "level " + intText(level) + " at " + realText(distanceM, 1) + " m, stale " + boolText(false);
     }
     operation check() {
-      if (now() - lastRxNs >= timeoutMs * 1000000) {
-        label = "stale for " + realText((now() - lastRxNs) / 1000000.0, 3) + " ms";
+      if (now() - lastRx >= timeout) {
+        label = "timeout reached";
       }
     }
     operation guarded(v: real) returns real {
