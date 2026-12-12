@@ -356,6 +356,18 @@ test('WP4-S05 WP4-D03 the constant sublanguage: literals, const attributes, arit
     assert.ok((await errors(periodic('on receive p.m(v) tock() deadline (v * 1ms);', 'port p { requires event m(v: uint); }').replace('operation tock()', 'operation tock()'))).some(([c, m]) => c === 'SW2007' && m === 'v * 1ms is not a constant duration: mutable state are not allowed.'));
 });
 
+test('WP4-S05 constant booleans short-circuit arithmetic and still check both operands', async () => {
+    const entry = (condition: string) => periodic(`on every (if (${condition}) 1ms else 2ms) tick();`);
+    for (const [condition, count] of [['true or (1ms - 2ms == 0ms)', 2], ['false and (1ms / 0 == 0ms)', 1]] as const) {
+        const result = await valid(entry(condition));
+        assert.equal(simulate([result.model], 'Test::Demo', { untilNs: 2_500_000 }).stores.Demo.n, count);
+    }
+    for (const condition of ['false or (1ms - 2ms == 0ms)', 'true and (1ms / 0 == 0ms)'])
+        assert.ok((await errors(entry(condition))).some(([code]) => code === 'SW2013'));
+    assert.ok((await errors(entry('true or (n > 0)'))).some(([code]) => code === 'SW2007'));
+    assert.ok((await errors(entry('false and (1.0 == 1.0)'))).some(([code]) => code === 'SW2007'));
+});
+
 test('WP4-S05 comparisons cannot hide non-constant types inside a duration', async () => {
     for (const expr of ['if (1.0 == 1.0) 10ms else 1ms', 'if ("a" == "b") 1ms else 2ms', 'if (true) 10ms else (if (1.1 == 2.2) 1ms else 0ms)']) {
         for (const entry of [`on every (${expr}) tick();`, `on every 10ms tick() deadline (${expr});`])

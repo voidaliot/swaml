@@ -851,7 +851,10 @@ function evaluateConstant(e: a.Expression, occurrence: Structure, typesOnly = fa
     const l = evaluateConstant(e.left, occurrence, typesOnly);
     if (l.problem)
         return l;
-    const r = evaluateConstant(e.right, occurrence, typesOnly);
+    // Membership has already visited both sides. A skipped boolean operand
+    // must still type-check, but its arithmetic never runs (WP4-S05).
+    const skipped = e.operator === 'and' && l.value === false || e.operator === 'or' && l.value === true;
+    const r = evaluateConstant(e.right, occurrence, typesOnly || skipped);
     if (r.problem)
         return r;
     const x = l.value, y = r.value, op = e.operator;
