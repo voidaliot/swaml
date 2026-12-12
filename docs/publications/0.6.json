@@ -33,7 +33,7 @@
     },
     {
       "path": "docs/spec/06-execution-contract.md",
-      "sha256": "f80999c214e4006b8956a1f4c147f42c51162d2b6c071fb4f82eb5dbe0b22498"
+      "sha256": "8ce07d13ec270f65fcc4d6b88bdbfab14741314c815e6362c61c5afb2523835a"
     },
     {
       "path": "docs/spec/07-normalized-model.md",
@@ -517,7 +517,7 @@
     },
     {
       "path": "docs/SWAML-0.6-Reference.md",
-      "sha256": "af9fd3f2cf17fdc8b9e969039b01d3aed6f69fa2a0fce28fa0966d8f51773174"
+      "sha256": "bfcbd2637ffa638f8cc91c617fd02644f94e34283c1596ae03f99528c53e6972"
     },
     {
       "path": "spec/binding.schema.json",

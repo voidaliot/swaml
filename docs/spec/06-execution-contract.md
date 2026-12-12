@@ -1,6 +1,6 @@
 # 6. Reference execution contract
 
-Normative contract of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md), profile **swaml-reference/0.6**. The execution rules of 0.5 are unchanged. Trace vocabulary is unchanged apart from the new `preempt` observation (SCH-T01): an event is still observed with the kind `publish` and a served request releases with the cause `call`. A run records parser/package identity, source bytes, run target, applied deployments, options, limits, fault assumptions and an ordinal logical trace. Host adapters load files and hash sources; the language core performs neither filesystem access nor hashing.
+Normative contract of [swa.ml 0.6](../LANGUAGE_SPECIFICATION.md), profile **swaml-reference/0.6**. The execution rules of 0.5 are unchanged. Trace vocabulary includes the `preempt` observation introduced in 0.5 (SCH-T01). An event is still observed with the kind `publish` and a served request releases with the cause `call`. A run records parser/package identity, source bytes, run target, applied deployments, options, limits, fault assumptions and an ordinal logical trace. Host adapters load files and hash sources; the language core performs neither filesystem access nor hashing.
 
 ## 6.1 Lifecycle and time
 
@@ -114,7 +114,7 @@ An operation with states (chapter 3.6) keeps its place in its own activation: a 
 
 Trace ordinals distinguish equal-time observations. Record initialize, release, dispatch, ready, unlock, wait/requestWait/receiveWait, messages/offers/delivery, writes, states, cancellation, completion/failure, caught failures, timeout, overflow/discards, late replies and violations. Retain activation/correlation/route identities where applicable. Each observation caused by a statement or schedule entry records its statement identity as source: writes, emissions, asserts, failures and suspensions name the executing statement, a state arrival or look its state or the line that worked, releases and dispatches the schedule entry, and every message lifecycle observation (offer, delivery, replacement, overflow, drop, retry, age or input discard, interruption, request, reply, timeout, cancellation, late reply) the statement that emitted or requested the message. Messages and correlations keep the identity of the emitting or requesting statement. Final stores are occurrence-indexed and timing projections leave live intervals open. No-failure-observed means only that finite run under its recorded assumptions. Step, backlog and concurrent limits are finite, explicit options. Production timing, real transport guarantees and universal verification remain separate claims.
 
-New and extended observations of 3.0 appear only where new syntax is used, so a 2.2 model's trace is unchanged.
+The 3.0 release added observations for the syntax introduced in that edition.
 
 | ID | Observation | Fields and meaning |
 | --- | --- | --- |
