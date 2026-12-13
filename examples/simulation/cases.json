@@ -293,7 +293,12 @@
       "DoorEcu::Frozen Hall, one-touch falls back to held close": "pass",
       "DoorEcu::Frozen Hall, degraded close stops at an obstacle": "pass",
       "DoorEcu::Blocked window trips the bridge": "pass",
-      "DoorEcu::Lock actuator fault": "pass"
+      "DoorEcu::Lock actuator fault": "pass",
+      "DoorEcu::Crash wakes a locked door": "pass",
+      "DoorEcu::Jammed unlock keeps the confirmed lock": "pass",
+      "DoorEcu::Clear codes while supply stays low": "pass",
+      "DoorEcu::Small voltage change crosses the inhibit threshold": "pass",
+      "DoorEcu::Sleep neutralizes comfort outputs": "pass"
     },
     "examples/tutorial/window-lifter/steps/step6-requirements.swaml": {
       "WindowLifter::Close with one touch": "pass",

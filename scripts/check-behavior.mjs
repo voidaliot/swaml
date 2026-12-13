@@ -3,6 +3,7 @@
 // Compare ordered traces, stores, diagnostics, targets and saved selections.
 // Check embedded sources against the exact inputs of this run, including the
 // runtime library, so a change of spelling does not mask a stale source.
+import { historicalDoor } from '../out/test/v2/door-baseline.js';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,7 +12,11 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const baseline = join(root, 'test/fixtures/behavior-0-6.json');
-const read = file => readFileSync(join(root, file), 'utf8');
+// The live example has a new component hierarchy and new cases. Replay the frozen
+// model and views at their original URI here. check-simulations runs the current model.
+const door = 'examples/showcase/autosar-classic-door-controller.swaml';
+const originalDoor = historicalDoor();
+const read = file => file === door ? originalDoor : readFileSync(join(root, file), 'utf8');
 const models = readdirSync(join(root, 'examples'), { recursive: true })
     .map(p => 'examples/' + p.replaceAll('\\', '/')).sort();
 async function subjects(read, examples, buildRoot) {
@@ -65,7 +70,7 @@ async function* results(buildRoot, list, read, views) {
 async function savedSelections(model, models, base) {
     const { readSavedViews, selectView } = await import(base + 'out/src/language/presentation.js');
     const { sideFilePath } = await import(base + 'out/src/migrate/side-file.js');
-    const file = join(root, ...sideFilePath(model).split('/'));
+    const file = model === door ? join(root, 'test/fixtures/states-in-flow/door-controller-0-6.views.json') : join(root, ...sideFilePath(model).split('/'));
     if (!existsSync(file))
         return undefined;
     const { views, problems } = readSavedViews(JSON.parse(readFileSync(file, 'utf8')).views);

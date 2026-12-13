@@ -8,6 +8,10 @@
 // interpreter prototype's (states-p7: p6-periodic, p6-window-10ms, p6-traffic-connection, p6-heater-supply, p7-own-writes);
 // results and step counts are those of its recorded evidence unless a comment says otherwise. Each runtime case names the
 // mutation of the plan's package 5 it kills (scripts/mutations-sif2.mjs, E1 to E9, D7).
+import { createHash } from 'node:crypto';
+import { historicalDoor, MIGRATED, periodicDoor } from './door-baseline.js';
+import { readSavedViews, selectView } from '../../src/language/presentation.js';
+import { sideFilePath } from '../../src/migrate/side-file.js';
 import nodeTest from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -454,29 +458,12 @@ test('4.6 the Timing projection of a periodic machine: the phases of each releas
 
 // ---------------------------------------------------------------- gate F
 
-const HEATER = readFileSync(new URL('mirror-heater-periodic.swaml-fragment', fixtures), 'utf8'), SUPPLY = readFileSync(new URL('supply-monitor-periodic.swaml-fragment', fixtures), 'utf8');
-function replaceOperation(text: string, component: string, operation: string, replacement: string): string {
-    const at = text.indexOf(`  component def ${component} {`), start = text.indexOf(`    operation ${operation}() {`, at);
-    let depth = 0, end = start;
-    for (; end < text.length; end++) {
-        if (text[end] === '{')
-            depth++;
-        else if (text[end] === '}' && --depth === 0)
-            break;
-    }
-    return text.slice(0, start) + replacement.trimEnd() + text.slice(end + 1);
-}
 const REWRITTEN = ['heater', 'supply'];
 /**
  * The heater's tick counter, which the periodic machine replaces by its 600 s timer (1.12: "the counter is gone"); it stays
  * declared and is never written by the rewrite, so it is not compared.
  */
 const REPLACED = new Set(['heaterTicks', 'heaterLimitTicks', 'heaterLimitMs']);
-/** The heater attributes of the migrated text, which the periodic machine replaces by one constant limit in milliseconds. */
-const HEATER_ATTRIBUTES = '    const attribute heaterLimitTicks: uint = 6000 /** 10 minutes in 100 ms ticks. */;\n    attribute requested: bool = false;\n    attribute heating: bool = false;\n    attribute heaterTicks: uint = 0;\n';
-const HEATER_LIMIT = '    const attribute heaterLimitMs: uint = 600000 /** 10 minutes. */;\n    attribute requested: bool = false;\n    attribute heating: bool = false;\n';
-/** The baseline of gates D and F: the door showcase as migrated from 2.2 (a flat machine and flag code); the showcase is the rewrite. */
-const MIGRATED = () => readFileSync(new URL('door-controller-migrated.swaml', fixtures), 'utf8').replaceAll('\r\n', '\n');
 /**
  * What gate F compares of one case: the verdict, every final store (but the replaced counter), and the sends and the value
  * changes of the attributes of the rewritten components, in order.
@@ -498,7 +485,7 @@ function compared(result: CaseResult, initial: ReadonlyMap<string, unknown>) {
 
 test('gate F: the door showcase with MirrorHeater.tick and SupplyMonitor.classify as periodic machines gives the same verdicts, stores, sends and writes in all cases', async () => {
     const original = MIGRATED();
-    const rewritten = replaceOperation(replaceOperation(original, 'MirrorHeater', 'tick', HEATER), 'SupplyMonitor', 'classify', SUPPLY).replace(HEATER_ATTRIBUTES, HEATER_LIMIT);
+    const rewritten = periodicDoor(original);
     assert.notEqual(rewritten, original);
     const uri = 'file:///examples/showcase/autosar-classic-door-controller.swaml', options = { untilNs: 10_000_000_000, maxSteps: 200000 };
     const before = await load(original, uri), after = await load(rewritten, uri);
@@ -523,8 +510,25 @@ test('gate F: the door showcase with MirrorHeater.tick and SupplyMonitor.classif
     assert.equal(identical, 36);
 });
 
-test('the door showcase is the migrated text with the three rewrites: the window lifter with parents (gate D), the heater and the supply monitor as periodic machines (gate F)', () => {
-    const LIFTER = readFileSync(new URL('window-lifter-parents.swaml-fragment', fixtures), 'utf8');
-    const composed = replaceOperation(replaceOperation(replaceOperation(MIGRATED(), 'WindowLifter', 'control', LIFTER), 'MirrorHeater', 'tick', HEATER), 'SupplyMonitor', 'classify', SUPPLY).replace(HEATER_ATTRIBUTES, HEATER_LIMIT);
-    assert.equal(readFileSync(new URL('examples/showcase/autosar-classic-door-controller.swaml', root), 'utf8').replaceAll('\r\n', '\n'), composed);
+test('the three state rewrites still reconstruct the original 0.6 door showcase (gates D and F)', () => {
+    assert.equal(createHash('sha256').update(historicalDoor()).digest('hex'), '5e5c284780c75b6bc7cbd179cc4e00f1eccd4433ba01bc12fbfb7b96be6ee2ea');
+});
+
+test('the current Door ECU resolves every saved view and reproduces the three demo checks', async () => {
+    const file = 'examples/showcase/autosar-classic-door-controller.swaml';
+    const { model, diagnostics } = await load(readFileSync(new URL(file, root), 'utf8'), 'file:///' + file);
+    assert.deepEqual(diagnostics.filter(d => d.severity === 1), []);
+    const sidecar = JSON.parse(readFileSync(new URL(sideFilePath(file), root), 'utf8'));
+    const { views, problems } = readSavedViews(sidecar.views);
+    assert.deepEqual(problems, []);
+    assert.equal(views.length, 16);
+    for (const view of views) {
+        const selected = selectView(view, [model]);
+        assert.ok(selected.length > 0, view.name);
+        if (view.name === 'sensingTiming')
+            assert.equal(selected.length, 7);
+    }
+    const [demo] = eachTest([model], { untilNs: 10_000_000_000, maxSteps: 200000 }, { case: 'DoorEcu::Lock and unlock' });
+    assert.equal(demo.result, 'pass');
+    assert.deepEqual(demo.run?.trace.filter(e => e.kind === 'assert').map(e => e.timeNs), [310e6, 650e6, 900e6]);
 });
