@@ -93,6 +93,7 @@ package DoorEcu::Types {
     /** Window lifter H-bridge command: direction and PWM duty cycle. */
     direction: MotorDirection;
     dutyPercent: uint;
+    reversal: bool /** Only the protective reversal may finish at low supply. */;
   }
   datatype MirrorDrive {
     /** Mirror glass motors: -1, 0 or +1 for the horizontal and vertical axes. */
@@ -289,6 +290,15 @@ package DoorEcu::Interfaces {
   port def WindowFeedbackPort {
     provides attribute feedback: WindowFeedback;
   }
+  port def SupplyProtection {
+    /** Current protection state is independent of stored trouble codes. */
+    provides attribute low: bool;
+    provides event inhibit();
+  }
+  port def OutputShutdown {
+    provides event quiescent();
+    provides event motionRequested();
+  }
   port def SupplyVoltage {
     provides attribute supplyMv: uint;
   }
@@ -367,10 +377,12 @@ package DoorEcu::Interfaces {
   }
   port def LockMotorPort {
     provides attribute lockMotor: LockDrive;
+    requires event started(drive: LockDrive);
   }
   port def MirrorMotorPort {
     provides attribute mirrorMotors: MirrorDrive;
     provides attribute foldMotor: FoldRequest;
+    requires event foldCancelled();
   }
   port def HeaterPort {
     provides attribute heaterPercent: uint;
@@ -444,7 +456,7 @@ package DoorEcu::Requirements {
     attribute responseMs: uint = 400;
   }
   requirement 'Lock actuator supervision' {
-    /** A lock pulse that does not reach the locked position is a pre-failed lock actuator report. */
+    /** A lock or unlock pulse needs fresh feedback confirming the requested position. Missing or contrary feedback reports an actuator fault. */
     attribute pulseMs: uint = 250;
   }
   requirement 'Speed-dependent auto-lock' {
@@ -471,7 +483,8 @@ package DoorEcu::Requirements {
     /**
      * After ignition off the ECU keeps its own network request for the post-run time, then
      * stays awake while the body CAN is active and goes to sleep only after the bus has been
-     * silent for the NM timeout, writing NVRAM first. It wakes on CAN, LIN or the door handle.
+     * silent for the NM timeout. Finish lock pulses and window motion before committing to sleep,
+     * and require the NVRAM job to finish or time out. CAN, LIN and the door handle can wake the ECU.
      */
     attribute postRunMs: uint = 1000;
     attribute nmTimeoutMs: uint = 500;
@@ -533,17 +546,11 @@ package DoorEcu {
    * vehicle platform, and the interface-only actors driver, passenger, body control
    * module, diagnostic tester and power supply.
    *
-   * Task mapping and what swa.ml 2.2 cannot express: an OS task is a Process node with a
-   * period or response bound and a priority, and each component occurrence is placed on
-   * exactly one task. Components are split so that the runnables carrying deadlines of
-   * one occurrence belong to that task: interrupt-like receive sides (CAN, ADC), periodic
-   * main functions and event tasks are separate occurrences. A receive entry that only
-   * copies a value into an attribute stands for the RTE's implicit buffer update in the
-   * sender's context; swa.ml has no non-activating read of a required attribute. The
-   * language places occurrences, not individual runnables; task priority, preemption,
-   * category and core binding are recorded as constant attributes without effect; the
-   * reference run executes in logical zero time and does not simulate placement, so
-   * deadlines and route latencies are declared budgets, checked only as logical evidence.
+   * Open dcu for the nine collaborating subsystems, then open a subsystem to see
+   * its runnables and local connections. Forwarded ports preserve the leaf endpoints.
+   * The deployment maps those leaves to the existing Process nodes. Their priority
+   * and timing attributes document the design. These nodes are not Swaml::Os tasks.
+   * Simulation times here are logical observations of this model.
    * Core rule for routes: every route between occurrences placed on different cores names
    * the CrossCore policy; routes within a core use the default policy or RteQueued.
    */
@@ -565,6 +572,7 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     port window: WindowFeedbackPort;
     port supply: SupplyVoltage;
+    port voltage: SupplyVoltage;
     port latch: LatchInputs;
     port lockSense: LockFeedback;
     port mirrorSense: MirrorFeedback;
@@ -591,7 +599,8 @@ package DoorEcu {
       primary = true;
       secondary = true;
     };
-    attribute reportedLockSwitch: bool = false;
+    attribute voltageInitialized: bool = false;
+    attribute lastVoltageMv: uint = 0;
     attribute lastFoldEndStop: bool = false;
     attribute sleeping: bool = false;
     attribute trips: uint = 0;
@@ -615,10 +624,16 @@ package DoorEcu {
       send window.feedback({
         positionCounts = raw.hallCount; currentMa = currentMa; supplyMv = supplyMv;
       });
-      if (supplyMv + supplyHysteresisMv <= reportedSupplyMv or supplyMv >= reportedSupplyMv + supplyHysteresisMv) {
+      // Only the diagnostic stream uses the 100 mV reporting filter.
+      if (not voltageInitialized or supplyMv != lastVoltageMv) {
+        lastVoltageMv = supplyMv;
+        send voltage.supplyMv(supplyMv);
+      }
+      if (not voltageInitialized or supplyMv + supplyHysteresisMv <= reportedSupplyMv or supplyMv >= reportedSupplyMv + supplyHysteresisMv) {
         reportedSupplyMv = supplyMv;
         send supply.supplyMv(supplyMv);
       }
+      voltageInitialized = true;
       var latchNow: LatchSample = {
         primary = raw.latchPrimary;
         secondary = raw.latchSecondary;
@@ -627,20 +642,17 @@ package DoorEcu {
         reportedLatch = latchNow;
         send latch.latchSample(latchNow);
       }
-      if (raw.lockSwitchLocked != reportedLockSwitch) {
-        reportedLockSwitch = raw.lockSwitchLocked;
-        send lockSense.lockSwitchLocked(reportedLockSwitch);
-      }
+      // A fresh sample during a pulse confirms an unchanged switch, too.
+      send lockSense.lockSwitchLocked(raw.lockSwitchLocked);
       if (raw.foldEndStop and not lastFoldEndStop) {
         send mirrorSense.foldEndStop();
       }
       lastFoldEndStop = raw.foldEndStop;
     }
     operation onLinWake() {
-      if (sleeping) {
-        sleeping = false;
-        send wake.request(WakeSource.lin);
-      }
+      // A local motion request also keeps polling alive during shutdown and debounce.
+      sleeping = false;
+      send wake.request(WakeSource.lin);
     }
     operation onMode(current: PowerMode) {
       sleeping = current == PowerMode.sleep;
@@ -660,6 +672,11 @@ package DoorEcu {
      */
     port outputs: EcuOutputs;
     reversed port windowDrive: WindowMotorPort;
+    port shutdownStatus: OutputShutdown;
+    reversed port protection: SupplyProtection;
+    attribute lowSupply: bool = false;
+    attribute lockActive: bool = false;
+    attribute pendingDrive: LockDrive = LockDrive.idle;
     reversed port lockDrive: LockMotorPort;
     reversed port mirrorDrive: MirrorMotorPort;
     reversed port heaterDrive: HeaterPort;
@@ -669,7 +686,7 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     attribute bridge: MotorCommand = {
       direction = MotorDirection.stop;
-      dutyPercent = 0;
+      dutyPercent = 0; reversal = false;
     };
     attribute bridgeTripped: bool = false;
     attribute sleeping: bool = false;
@@ -677,7 +694,7 @@ package DoorEcu {
     attribute courtesyDuty: uint = 0;
     operation stopBridge() {
       send outputs.windowBridge({
-        direction = MotorDirection.stop; dutyPercent = 0;
+        direction = MotorDirection.stop; dutyPercent = 0; reversal = false;
       });
     }
     operation driveWindow(command: MotorCommand) {
@@ -685,7 +702,7 @@ package DoorEcu {
       if (command.direction == MotorDirection.stop) {
         bridgeTripped = false;
       }
-      if (bridgeTripped or sleeping) {
+      if (bridgeTripped or sleeping or (lowSupply and not command.reversal and command.direction != MotorDirection.stop)) {
         return;
       }
       send outputs.windowBridge(command);
@@ -696,19 +713,45 @@ package DoorEcu {
         stopBridge();
       }
     }
+    operation startDrive(drive: LockDrive) {
+      lockActive = drive != LockDrive.idle;
+      send outputs.lockMotor(drive);
+      if (drive != LockDrive.idle) {
+        send lockDrive.started(drive);
+      }
+    }
     operation driveLock(drive: LockDrive) {
-      if (not sleeping) {
-        send outputs.lockMotor(drive);
+      // The CAN indication also requests wake. Hold the command until outputs are enabled.
+      if (sleeping) {
+        pendingDrive = drive;
+      } else {
+        startDrive(drive);
+      }
+    }
+    operation setLowSupply(low: bool) {
+      lowSupply = low;
+    }
+    operation inhibitWindow() {
+      if (not bridge.reversal) {
+        stopBridge();
       }
     }
     operation driveMirror(drive: MirrorDrive) {
-      send outputs.mirrorMotors(drive);
+      if (not sleeping) {
+        send outputs.mirrorMotors(drive);
+      }
     }
     operation driveFold(command: FoldRequest) {
-      send outputs.foldMotor(command);
+      if (not sleeping) {
+        send outputs.foldMotor(command);
+      } else if (command != FoldRequest.none) {
+        send mirrorDrive.foldCancelled();
+      }
     }
     operation driveHeater(percent: uint) {
-      send outputs.mirrorHeaterPercent(percent);
+      if (not sleeping) {
+        send outputs.mirrorHeaterPercent(percent);
+      }
     }
     operation drivePuddle(percent: uint) {
       puddleDuty = percent;
@@ -724,15 +767,28 @@ package DoorEcu {
     }
     operation onMode(current: PowerMode) {
       /** Sleep switches every output off; leaving sleep restores the requested lamp duties. */
-      var asleep: bool = current == PowerMode.sleep;
+      var asleep: bool = current == PowerMode.shutdown or current == PowerMode.sleep;
       if (asleep and not sleeping) {
+        // The driver can refuse shutdown. Leave an active pulse or window reversal powered.
+        if (lockActive or (bridge.direction != MotorDirection.stop and not bridgeTripped)) {
+          send shutdownStatus.motionRequested();
+          return;
+        }
         stopBridge();
         send outputs.lockMotor(LockDrive.idle);
+        send outputs.mirrorMotors({ horizontal = 0; vertical = 0; });
+        send mirrorDrive.foldCancelled();
+        send outputs.foldMotor(FoldRequest.none);
         send outputs.mirrorHeaterPercent(0);
         send outputs.puddleLampPercent(0);
         send outputs.courtesyLampPercent(0);
+        send shutdownStatus.quiescent();
       }
       if (sleeping and not asleep) {
+        if (pendingDrive != LockDrive.idle) {
+          startDrive(pendingDrive);
+          pendingDrive = LockDrive.idle;
+        }
         send outputs.puddleLampPercent(puddleDuty);
         send outputs.courtesyLampPercent(courtesyDuty);
       }
@@ -740,6 +796,8 @@ package DoorEcu {
     }
     schedule {
       on receive windowDrive.windowMotor(command) driveWindow(command) deadline 1ms;
+      on receive protection.low(low) setLowSupply(low);
+      on receive protection.inhibit() inhibitWindow();
       on receive trip.tripped() onTrip() deadline 1ms;
       on receive lockDrive.lockMotor(drive) driveLock(drive) deadline 1ms;
       on receive mirrorDrive.mirrorMotors(drive) driveMirror(drive) deadline 5ms;
@@ -754,7 +812,7 @@ package DoorEcu {
     /**
      * CAN interface in the CAN receive interrupt (CanIf/PduR-like): Rx indications of
      * VehicleStatus (handed to the Com main function), immediate routing of the crash,
-     * central-lock and comfort-close event frames, transmit requests, bus-activity
+     * central-lock and awake comfort-close requests, transmit requests, bus-activity
      * indications for network management and the CAN wake-up while asleep.
      */
     reversed port can: BodyCan;
@@ -770,34 +828,45 @@ package DoorEcu {
     reversed port modeIn: ModeBroadcast;
     const attribute crashSeverityThreshold: uint = 1;
     attribute sleeping: bool = false;
+    attribute readySleep: bool = false;
+    attribute shuttingDown: bool = false;
+    attribute pendingClose: bool = false;
     attribute wakeRequested: bool = false;
     attribute frames: uint = 0;
-    operation indication() {
-      /** Every received frame is bus activity; the first one while asleep is a CAN wake-up. */
+    operation indication(motion: bool) {
+      /** Every frame signals bus activity. Motion requests can also wake the ECU at write-all completion. */
       frames = frames + 1;
       send nm.frameReceived();
-      if (sleeping and not wakeRequested) {
+      if ((sleeping or (motion and shuttingDown)) and not wakeRequested) {
         wakeRequested = true;
         send wake.request(WakeSource.can);
       }
     }
     operation rxVehicleStatus(pdu: VehicleStatusPdu) {
-      indication();
+      indication(false);
       send rx.vehicleStatus(pdu);
     }
     operation rxCrash(severity: uint) {
+      indication(severity >= crashSeverityThreshold);
       if (severity >= crashSeverityThreshold) {
         send crash.crashUnlock();
       }
-      indication();
     }
     operation rxCentralLock(request: LockRequest) {
-      indication();
+      indication(request != LockRequest.none);
       send lockRequests.request(request);
     }
     operation rxComfortClose() {
-      indication();
-      send windowRequests.request(WindowRequest.autoUp);
+      indication(true);
+      // Keep at most one close while waiting for the mode broadcast. WindowLifter
+      // still checks motion permission and voltage when the request arrives.
+      if (sleeping or shuttingDown or readySleep) {
+        pendingClose = true;
+        // A frame at the last ready-sleep tick can race the shutdown broadcast.
+        if (readySleep) { send wake.request(WakeSource.can); }
+      } else {
+        send windowRequests.request(WindowRequest.autoUp);
+      }
     }
     operation txDoorStatus(pdu: DoorStatusPdu) {
       send can.doorStatus(pdu);
@@ -810,7 +879,17 @@ package DoorEcu {
     }
     operation onMode(current: PowerMode) {
       sleeping = current == PowerMode.sleep;
+      readySleep = current == PowerMode.readySleep;
+      shuttingDown = current == PowerMode.shutdown;
       wakeRequested = false;
+      if (pendingClose and sleeping) {
+        // The frame may have arrived in the same tick as write-all completion.
+        wakeRequested = true;
+        send wake.request(WakeSource.can);
+      } else if (pendingClose and not shuttingDown) {
+        pendingClose = false;
+        send windowRequests.request(WindowRequest.autoUp);
+      }
     }
     schedule {
       on receive can.vehicleStatus(pdu) rxVehicleStatus(pdu) deadline 2ms;
@@ -1123,16 +1202,15 @@ package DoorEcu {
       statuses = [pickStatus(index == 0, value, statuses[0]), pickStatus(index == 1, value, statuses[1]), pickStatus(index == 2, value, statuses[2]), pickStatus(index == 3, value, statuses[3]), pickStatus(index == 4, value, statuses[4]), pickStatus(index == 5, value, statuses[5])];
     }
     operation derivePermission() {
-      /** Undervoltage or a confirmed overcurrent stops window motion; a confirmed Hall fault disables one-touch. */
+      /** The diagnostic inhibits cover overcurrent and Hall failure. SupplyMonitor owns live undervoltage. */
       var overcurrent: DtcStatus = statuses[0];
       var hall: DtcStatus = statuses[1];
-      var supply: DtcStatus = statuses[3];
       if (hall.confirmed != hallConfirmed) {
         hallConfirmed = hall.confirmed;
         send hall.hallConfirmed(hallConfirmed);
       }
       var next: FunctionPermission = {
-        windowMotion = not supply.testFailed and not overcurrent.confirmed;
+        windowMotion = not overcurrent.confirmed;
         oneTouch = not hall.confirmed;
       };
       if (next != permission) {
@@ -1484,6 +1562,8 @@ package DoorEcu {
     reversed port wake: WakeIndication;
     reversed port bus: BusActivity;
     reversed port nvm: NvmJobs;
+    reversed port outputs: OutputShutdown;
+    attribute outputsOff: bool = false;
     port modeOut: ModeBroadcast;
     attribute current: PowerMode = PowerMode.startup;
     attribute lastWake: WakeSource = WakeSource.none;
@@ -1493,6 +1573,7 @@ package DoorEcu {
     attribute shutdownsAborted: uint = 0;
     operation announce(next: PowerMode) {
       current = next;
+      if (next != PowerMode.shutdown and next != PowerMode.sleep) { outputsOff = false; }
       send modeOut.changed(next);
     }
     operation control() {
@@ -1558,16 +1639,25 @@ package DoorEcu {
          * aborts the shutdown.
          */
         on entry {
+          outputsOff = false;
           announce(PowerMode.shutdown);
           send nvm.writeAll();
         }
+        on receive outputs.motionRequested() {
+          send nvm.cancelWriteAll();
+          shutdownsAborted = shutdownsAborted + 1;
+          to postRun;
+        }
+        on receive outputs.quiescent() { outputsOff = true; }
         after 200ms {
           nvmStored = false;
           send nvm.cancelWriteAll();
+          if (not outputsOff) to postRun;
           exit;
         }
         on receive nvm.writeAllDone(ok) {
           nvmStored = ok;
+          if (not outputsOff) to postRun;
           exit;
         }
         on receive bus.frameReceived() {
@@ -1745,6 +1835,7 @@ package DoorEcu {
   component def SupplyMonitor {
     /** Supply voltage monitor: undervoltage below 9.0 V for two 50 ms samples, recovery only above 9.5 V. */
     reversed port supply: SupplyVoltage;
+    port protection: SupplyProtection;
     port diag: DiagEvents;
     port alive: AliveSupervision;
     const attribute underMv: uint = 9000;
@@ -1761,13 +1852,20 @@ package DoorEcu {
       while (true) {
         state normal {
           if (supplyMv < underMv and lowSamples < qualifySamples) { lowSamples = lowSamples + 1; }
-          if (supplyMv >= recoverMv) { lowSamples = 0; }
+          if (supplyMv >= underMv) { lowSamples = 0; }
           if (lowSamples >= qualifySamples) exit;
         }
         state under {
-          on entry { undervoltage = true; }
-          on exit { undervoltage = false; }
-          if (supplyMv >= recoverMv) { lowSamples = 0; exit; }
+          on entry {
+            undervoltage = true;
+            send protection.low(true);
+            send protection.inhibit();
+          }
+          on exit {
+            undervoltage = false;
+            send protection.low(false);
+          }
+          if (supplyMv > recoverMv) { lowSamples = 0; exit; }
         }
       }
     }
@@ -2048,6 +2146,9 @@ package DoorEcu {
      */
     reversed port requests: WindowRequests;
     reversed port supervision: WindowSupervision;
+    reversed port protection: SupplyProtection;
+    attribute lowSupply: bool = false;
+    attribute diagnosticMotion: bool = true;
     reversed port permissionIn: PermissionPort;
     reversed port modeIn: ModeBroadcast;
     port motor: WindowMotorPort;
@@ -2063,17 +2164,20 @@ package DoorEcu {
     attribute inhibitedStops: uint = 0;
     attribute stalledStops: uint = 0;
     attribute obstructionStops: uint = 0;
-    operation drive(direction: MotorDirection) {
+    operation commandMotor(direction: MotorDirection, reversal: bool) {
       var duty: uint = 0;
       if (direction != MotorDirection.stop) {
         duty = dutyPercent;
       }
       send motor.windowMotor({
-        direction = direction; dutyPercent = duty;
+        direction = direction; dutyPercent = duty; reversal = reversal;
       });
     }
+    operation drive(direction: MotorDirection) {
+      commandMotor(direction, false);
+    }
     operation motionAllowed() returns bool {
-      return permission.windowMotion and powerMode != PowerMode.sleep;
+      return permission.windowMotion and powerMode != PowerMode.sleep and powerMode != PowerMode.shutdown;
     }
     operation oneTouchAllowed() returns bool {
       return motionAllowed() and permission.oneTouch;
@@ -2100,6 +2204,7 @@ package DoorEcu {
         on receive supervision.motionStalled() { stalledStops = stalledStops + 1; to idle; }
         state driven {
           /** Movements requested by the switch; a withdrawn motion permission stops them, not the reversal. */
+          on receive protection.inhibit() { inhibitedStops = inhibitedStops + 1; to idle; }
           on receive permissionIn.motionInhibited() { inhibitedStops = inhibitedStops + 1; to idle; }
           state manualUp {
             on entry { drive(MotorDirection.up); }
@@ -2151,7 +2256,7 @@ package DoorEcu {
         }
         state reversing {
           /** Pinch reversal: switch requests and a withdrawn motion permission are dropped here. */
-          on entry { drive(MotorDirection.down); }
+          on entry { commandMotor(MotorDirection.down, true); }
           after 1600ms { runTimeouts = runTimeouts + 1; to idle; }
           on receive supervision.reversalComplete() to idle;
           on receive supervision.endPosition(closed) { if (not closed) to idle; }
@@ -2160,13 +2265,20 @@ package DoorEcu {
       }
     }
     operation updatePermission(next: FunctionPermission) {
-      permission = next;
+      diagnosticMotion = next.windowMotion;
+      permission.oneTouch = next.oneTouch;
+      permission.windowMotion = diagnosticMotion and not lowSupply;
+    }
+    operation updateSupply(low: bool) {
+      lowSupply = low;
+      permission.windowMotion = diagnosticMotion and not low;
     }
     operation onMode(current: PowerMode) {
       powerMode = current;
     }
     schedule {
       on start control();
+      on receive protection.low(low) updateSupply(low);
       on receive permissionIn.permission(next) updatePermission(next);
       on receive modeIn.changed(current) onMode(current);
     }
@@ -2190,6 +2302,8 @@ package DoorEcu {
     const attribute autoLockKph: real = 15.0;
     attribute ajar: bool = false;
     attribute switchLocked: bool = false;
+    attribute feedbackValid: bool = false;
+    attribute failedPulses: uint = 0;
     attribute autoLockArmed: bool = true;
     attribute autoLocked: bool = false;
     attribute crashLatched: bool = false;
@@ -2199,83 +2313,90 @@ package DoorEcu {
       locked = next == LockState.locked;
       send status.changed(next);
     }
-    operation checkFeedback(expectLocked: bool) {
-      send diag.report(FaultId.lockActuator, switchLocked != expectLocked);
+    operation confirm(expectLocked: bool) returns bool {
+      send motor.lockMotor(LockDrive.idle);
+      lockCycles = lockCycles + 1;
+      if (not feedbackValid or switchLocked != expectLocked) {
+        // A crash can interrupt a lock after the bolt has moved but before publication.
+        // On a failed retry retain the observed position without announcing success.
+        if (feedbackValid) { locked = switchLocked; }
+        failedPulses = failedPulses + 1;
+        send diag.report(FaultId.lockActuator, true);
+        return false;
+      }
+      send diag.report(FaultId.lockActuator, false);
+      if (expectLocked) {
+        announce(LockState.locked);
+      } else {
+        announce(LockState.unlocked);
+      }
+      return true;
     }
     operation control() {
       state unlocked {
         on receive crash.crashUnlock() to crashUnlocking;
         on receive requests.request(command) {
-          if (command == LockRequest.lock and not ajar) {
-            exit;
-          }
+          if (command == LockRequest.lock and not ajar) to locking;
         }
         on receive vehicle.signals(s) {
-          if (s.speedValid and s.speedKph >= autoLockKph and autoLockArmed and not ajar) {
+          if (s.speedValid and s.speedKph >= autoLockKph and autoLockArmed and not crashLatched and not ajar) {
             autoLockArmed = false;
             autoLocked = true;
-            exit;
+            to locking;
           }
         }
       }
       state locking {
-        on entry {
-          send motor.lockMotor(LockDrive.lockPulse);
+        on entry { send motor.lockMotor(LockDrive.lockPulse); }
+        on receive motor.started(drive) {
+          if (drive == LockDrive.lockPulse) to lockPulse;
         }
+        on receive crash.crashUnlock() to crashUnlocking;
+      }
+      state lockPulse {
+        on entry { feedbackValid = false; }
         after 250ms {
-          send motor.lockMotor(LockDrive.idle);
-          lockCycles = lockCycles + 1;
-          checkFeedback(true);
-          announce(LockState.locked);
-          exit;
+          if (confirm(true)) to locked;
+          autoLocked = false;
+          to unlocked;
         }
-        on receive crash.crashUnlock() {
-          send motor.lockMotor(LockDrive.idle);
-          to crashUnlocking;
-        }
+        on receive crash.crashUnlock() to crashUnlocking;
       }
       state locked {
         on receive crash.crashUnlock() to crashUnlocking;
         on receive requests.request(command) {
-          if (command == LockRequest.unlock) {
-            exit;
-          }
-        }
-      }
-      state unlocking {
-        on entry {
-          send motor.lockMotor(LockDrive.unlockPulse);
-        }
-        after 250ms {
-          send motor.lockMotor(LockDrive.idle);
-          lockCycles = lockCycles + 1;
-          announce(LockState.unlocked);
-          to unlocked;
-        }
-        on receive crash.crashUnlock() {
-          send motor.lockMotor(LockDrive.idle);
-          exit;
+          if (command == LockRequest.unlock) to unlocking;
         }
       }
       state crashUnlocking {
-        /** Crash unlock: drive the actuator open immediately, whatever the speed. */
-        on entry {
-          crashLatched = true;
-          send motor.lockMotor(LockDrive.unlockPulse);
+        /** The urgent CAN route bypasses the periodic signal processing task. */
+        on entry { crashLatched = true; }
+        to unlocking;
+      }
+      state unlocking {
+        on entry { send motor.lockMotor(LockDrive.unlockPulse); }
+        on receive motor.started(drive) {
+          if (drive == LockDrive.unlockPulse) to unlockPulse;
         }
+        on receive crash.crashUnlock() { crashLatched = true; }
+      }
+      state unlockPulse {
+        on entry { feedbackValid = false; }
+        on receive crash.crashUnlock() { crashLatched = true; }
         after 250ms {
-          send motor.lockMotor(LockDrive.idle);
-          announce(LockState.unlocked);
-          exit;
+          if (confirm(false)) {
+            if (crashLatched) to crashHold;
+            to unlocked;
+          }
+          if (locked) to locked;
+          to unlocked;
         }
       }
       state crashHold {
-        /** After a crash: auto-lock stays inhibited; a manual lock is still accepted. */
+        /** Automatic locking remains inhibited. A deliberate lock is still accepted. */
         on receive crash.crashUnlock() to crashUnlocking;
         on receive requests.request(command) {
-          if (command == LockRequest.lock and not ajar) {
-            to locking;
-          }
+          if (command == LockRequest.lock and not ajar) to locking;
         }
       }
     }
@@ -2284,6 +2405,7 @@ package DoorEcu {
     }
     operation setFeedback(value: bool) {
       switchLocked = value;
+      feedbackValid = true;
     }
     operation onMode(current: PowerMode) {
       if (current == PowerMode.postRun and not crashLatched) {
@@ -2359,6 +2481,7 @@ package DoorEcu {
           foldTimeouts = foldTimeouts + 1;
           to stopped;
         }
+        on receive drive.foldCancelled() to stopped;
         on receive feedback.foldEndStop() {
           folded = true;
           to stopped;
@@ -2383,6 +2506,7 @@ package DoorEcu {
           foldTimeouts = foldTimeouts + 1;
           to stopped;
         }
+        on receive drive.foldCancelled() to stopped;
         on receive feedback.foldEndStop() {
           folded = false;
           to stopped;
@@ -2521,15 +2645,264 @@ package DoorEcu {
     }
   }
   // ------------------------------------------------------------- software composition
+  component def PanelLink {
+    /** Decode the LIN switch frames and debounce local requests. */
+    reversed port linBus: LinBus;
+    port windowRequests: WindowRequests;
+    port lockRequests: LockRequests;
+    port mirrorRequests: MirrorRequests;
+    port heaterRequests: HeaterRequest;
+    port remoteMirror: RemoteMirror;
+    reversed port mode: ModeBroadcast;
+    port faults: DiagEvents;
+    port alive: AliveSupervision;
+    component linIf: LinMaster;
+    component switches: SwitchDebounce;
+    connect (linBus, linIf.bus);
+    connect (windowRequests, switches.window);
+    connect (lockRequests, switches.lock);
+    connect (mirrorRequests, switches.mirror);
+    connect (heaterRequests, switches.heater);
+    connect (remoteMirror, switches.remoteMirror);
+    connect (mode, linIf.modeIn);
+    connect (faults, linIf.diag);
+    connect (alive, linIf.alive);
+    connect switchFrames (linIf.frames, switches.frames);
+  }
+  component def VehicleLink {
+    /** Receive body CAN frames, check signal freshness and publish door status. */
+    reversed port canBus: BodyCan;
+    port windowRequests: WindowRequests;
+    port lockRequests: LockRequests;
+    reversed port remoteMirror: RemoteMirror;
+    reversed port windowStatus: WindowStatusPort;
+    port signals: VehicleSignalsPort;
+    port crash: CrashPort;
+    reversed port doorState: DoorState;
+    reversed port canIfLockStatus: LockStatus;
+    reversed port comMainLockStatus: LockStatus;
+    port canWake: WakeIndication;
+    port activity: BusActivity;
+    reversed port canIfModeIn: ModeBroadcast;
+    reversed port comMainModeIn: ModeBroadcast;
+    port faults: DiagEvents;
+    port alive: AliveSupervision;
+    component canIf: CanInterface;
+    component comMain: ComMain;
+    connect (canBus, canIf.can);
+    connect (windowRequests, canIf.windowRequests);
+    connect (lockRequests, canIf.lockRequests);
+    connect (remoteMirror, canIf.remoteMirror);
+    connect (windowStatus, comMain.window);
+    connect (signals, comMain.vehicle);
+    connect (crash, canIf.crash);
+    connect (doorState, comMain.door);
+    connect (canIfLockStatus, canIf.lockStatus);
+    connect (comMainLockStatus, comMain.lockStatus);
+    connect (canWake, canIf.wake);
+    connect (activity, canIf.nm);
+    connect (canIfModeIn, canIf.modeIn);
+    connect (comMainModeIn, comMain.modeIn);
+    connect (faults, comMain.diag);
+    connect (alive, comMain.alive);
+    connect (canIf.rx, comMain.rx);
+    connect (comMain.tx, canIf.tx);
+  }
+  component def HardwareIO {
+    /** Convert pin samples, qualify the supply and gate the output stages. */
+    reversed port pins: EcuInputs;
+    reversed port linWake: LinWakeLine;
+    port outputs: EcuOutputs;
+    port windowFeedback: WindowFeedbackPort;
+    port protection: SupplyProtection;
+    port outputStatus: OutputShutdown;
+    port reportedVoltage: SupplyVoltage;
+    port latchInputs: LatchInputs;
+    port bolt: LockFeedback;
+    port foldStop: MirrorFeedback;
+    reversed port windowDrive: WindowMotorPort;
+    reversed port lockDrive: LockMotorPort;
+    reversed port mirrorDrive: MirrorMotorPort;
+    reversed port heaterDrive: HeaterPort;
+    reversed port puddleLamp: LampPwm;
+    reversed port courtesyLamp: LampPwm;
+    port localWake: WakeIndication;
+    reversed port ioInModeIn: ModeBroadcast;
+    reversed port ioOutModeIn: ModeBroadcast;
+    port ioInDiag: DiagEvents;
+    port supplyDiag: DiagEvents;
+    port alive: AliveSupervision;
+    component ioIn: IoHwAbInput;
+    component supply: SupplyMonitor;
+    component ioOut: IoHwAbOutput;
+    connect (pins, ioIn.pins);
+    connect (linWake, ioIn.linWake);
+    connect (outputs, ioOut.outputs);
+    connect (windowFeedback, ioIn.window);
+    connect (protection, supply.protection);
+    connect (outputStatus, ioOut.shutdownStatus);
+    connect (reportedVoltage, ioIn.supply);
+    connect (latchInputs, ioIn.latch);
+    connect (bolt, ioIn.lockSense);
+    connect (foldStop, ioIn.mirrorSense);
+    connect (windowDrive, ioOut.windowDrive);
+    connect (lockDrive, ioOut.lockDrive);
+    connect (mirrorDrive, ioOut.mirrorDrive);
+    connect (heaterDrive, ioOut.heaterDrive);
+    connect (puddleLamp, ioOut.puddleLamp);
+    connect (courtesyLamp, ioOut.courtesyLamp);
+    connect (localWake, ioIn.wake);
+    connect (ioInModeIn, ioIn.modeIn);
+    connect (ioOutModeIn, ioOut.modeIn);
+    connect (ioInDiag, ioIn.diag);
+    connect (supplyDiag, supply.diag);
+    connect (alive, supply.alive);
+    connect (ioIn.voltage, supply.supply);
+    connect (supply.protection, ioOut.protection);
+    connect bridgeTrip: RteQueued (ioIn.trip, ioOut.trip);
+  }
+  component def DoorAccess {
+    /** Monitor the latch and announce only confirmed bolt positions. */
+    reversed port latchInputs: LatchInputs;
+    reversed port feedback: LockFeedback;
+    port motor: LockMotorPort;
+    reversed port requests: LockRequests;
+    reversed port signals: VehicleSignalsPort;
+    reversed port crash: CrashPort;
+    port doorState: DoorState;
+    port status: LockStatus;
+    reversed port mode: ModeBroadcast;
+    port faults: DiagEvents;
+    port alive: AliveSupervision;
+    component latch: DoorLatchMonitor;
+    component lock: LockControl;
+    connect (latchInputs, latch.latch);
+    connect (feedback, lock.feedback);
+    connect (motor, lock.motor);
+    connect (requests, lock.requests);
+    connect (signals, lock.vehicle);
+    connect (crash, lock.crash);
+    connect (doorState, latch.door);
+    connect (status, lock.status);
+    connect (mode, lock.modeIn);
+    connect (faults, lock.diag);
+    connect (alive, latch.alive);
+    connect (latch.door, lock.door);
+  }
+  component def WindowControl {
+    /** Supervise the glass independently of the motion state machine. */
+    reversed port feedback: WindowFeedbackPort;
+    reversed port protection: SupplyProtection;
+    port motor: WindowMotorPort;
+    reversed port requests: WindowRequests;
+    port status: WindowStatusPort;
+    reversed port calibration: CalibrationBlock;
+    reversed port mode: ModeBroadcast;
+    port faults: DiagEvents;
+    reversed port permission: PermissionPort;
+    reversed port hall: HallState;
+    port alive: AliveSupervision;
+    component antiPinch: AntiPinch;
+    component window: WindowLifter;
+    connect (feedback, antiPinch.feedback);
+    connect (protection, window.protection);
+    connect (motor, window.motor);
+    connect (requests, window.requests);
+    connect (status, antiPinch.status);
+    connect (calibration, antiPinch.calibration);
+    connect (mode, window.modeIn);
+    connect (faults, antiPinch.diag);
+    connect (permission, window.permissionIn);
+    connect (hall, antiPinch.hall);
+    connect (alive, antiPinch.alive);
+    connect (window.motor, antiPinch.drive);
+    connect pinch: RteQueued (antiPinch.events, window.supervision);
+  }
+  component def ComfortFunctions {
+    /** Control the mirror, heater and two independently driven lamps. */
+    reversed port foldStop: MirrorFeedback;
+    port mirrorDrive: MirrorMotorPort;
+    port heaterDrive: HeaterPort;
+    port puddle: LampPwm;
+    port courtesy: LampPwm;
+    reversed port mirrorRequests: MirrorRequests;
+    reversed port heaterRequests: HeaterRequest;
+    reversed port doorState: DoorState;
+    reversed port lockStatus: LockStatus;
+    reversed port lightingLock: LockStatus;
+    component mirror: MirrorControl;
+    component heater: MirrorHeater;
+    component lighting: CourtesyLighting;
+    component lamps: CourtesyLamp[2] {
+      /** lamps[0] is the puddle lamp, lamps[1] the courtesy lamp. */
+    }
+    connect (foldStop, mirror.feedback);
+    connect (mirrorDrive, mirror.drive);
+    connect (heaterDrive, heater.drive);
+    connect (puddle, lamps[0].output);
+    connect (courtesy, lamps[1].output);
+    connect (mirrorRequests, mirror.request);
+    connect (heaterRequests, heater.request);
+    connect (doorState, lighting.door);
+    connect (lockStatus, mirror.lockStatus);
+    connect (lightingLock, lighting.lockStatus);
+    connect (lighting.puddle, lamps[0].request);
+    connect (lighting.courtesy, lamps[1].request);
+  }
+  component def Lifecycle {
+    /** Coordinate wake, shutdown and supervision of the software. */
+    port wdgLine: WatchdogLine;
+    reversed port outputStatus: OutputShutdown;
+    reversed port signals: VehicleSignalsPort;
+    reversed port wake: WakeIndication;
+    reversed port activity: BusActivity;
+    reversed port jobs: NvmJobs;
+    port mode: ModeBroadcast;
+    reversed port checkpoints: AliveSupervision;
+    component ecuMode: ModeManager;
+    component wdgM: WdgM;
+    connect (wdgLine, wdgM.line);
+    connect (outputStatus, ecuMode.outputs);
+    connect (signals, ecuMode.vehicle);
+    connect (wake, ecuMode.wake);
+    connect (activity, ecuMode.bus);
+    connect (jobs, ecuMode.nvm);
+    connect (mode, ecuMode.modeOut);
+    connect (checkpoints, wdgM.alive);
+    connect (ecuMode.modeOut, wdgM.modeIn);
+  }
+  component def DiagnosticsService {
+    /** Debounce faults, maintain trouble codes and serve diagnostic requests. */
+    port uds: Diagnostics;
+    reversed port reportedVoltage: SupplyVoltage;
+    reversed port windowStatus: WindowStatusPort;
+    reversed port faults: DiagEvents;
+    port permission: PermissionPort;
+    port hall: HallState;
+    component dem: Dem;
+    component dcm: Dcm;
+    connect (uds, dcm.service);
+    connect (reportedVoltage, dcm.supply);
+    connect (windowStatus, dcm.window);
+    connect (faults, dem.events);
+    connect (permission, dem.fim);
+    connect (hall, dem.hall);
+    connect dtcAccess (dcm.dem, dem.access);
+  }
+  component def Persistence {
+    /** Keep calibration and coordinate nonvolatile writes. */
+    port calibration: CalibrationBlock;
+    port jobs: NvmJobs;
+    component nvm: NvM;
+    connect (calibration, nvm.calibration);
+    connect (jobs, nvm.control);
+  }
   component def DoorControlUnit {
     /**
-     * Software of the front-left door control unit: basic-software-like services and the
-     * application components, joined by explicit routes in the manner of an RTE. The
-     * boundary ports are the ECU connector, LIN with its wake line, CAN, the diagnostic
-     * channel and the watchdog line. Core 0 hosts ioIn, ioOut, antiPinch, window, lock,
-     * switches, ecuMode, linIf, latch, wdgM and supply; core 1 hosts canIf, comMain, dem,
-     * dcm, nvm, mirror, heater, lighting and the lamps. Every route between the two cores
-     * names the CrossCore policy.
+     * Three interfaces (panel, vehicleLink, hardware), three door functions (access,
+     * windows, comfort) and three services (lifecycle, diagnostics, persistence).
+     * The seven external ports retain the bench contract. Forwarding inside a
+     * subsystem adds no scheduling step. Inter-core routes keep their explicit QoS.
      */
     reversed port pins: EcuInputs;
     port outputs: EcuOutputs;
@@ -2538,117 +2911,94 @@ package DoorEcu {
     reversed port canBus: BodyCan;
     port uds: Diagnostics;
     port wdgLine: WatchdogLine;
-    component ioIn: IoHwAbInput;
-    component ioOut: IoHwAbOutput;
-    component canIf: CanInterface;
-    component comMain: ComMain;
-    component linIf: LinMaster;
-    component dem: Dem;
-    component dcm: Dcm;
-    component nvm: NvM;
-    component wdgM: WdgM;
-    component ecuMode: ModeManager;
-    component switches: SwitchDebounce;
-    component latch: DoorLatchMonitor;
-    component supply: SupplyMonitor;
-    component antiPinch: AntiPinch;
-    component window: WindowLifter;
-    component lock: LockControl;
-    component mirror: MirrorControl;
-    component heater: MirrorHeater;
-    component lighting: CourtesyLighting;
-    component lamps: CourtesyLamp[2] {
-      /** lamps[0] is the puddle lamp, lamps[1] the courtesy lamp. */
-    }
+    component panel: PanelLink;
+    component vehicleLink: VehicleLink;
+    component hardware: HardwareIO;
+    component access: DoorAccess;
+    component windows: WindowControl;
+    component comfort: ComfortFunctions;
+    component lifecycle: Lifecycle;
+    component diagnostics: DiagnosticsService;
+    component persistence: Persistence;
     // boundary forwarding
-    connect (pins, ioIn.pins);
-    connect (linWake, ioIn.linWake);
-    connect (outputs, ioOut.outputs);
-    connect (linBus, linIf.bus);
-    connect (canBus, canIf.can);
-    connect (uds, dcm.service);
-    connect (wdgLine, wdgM.line);
+    connect (pins, hardware.pins);
+    connect (linWake, hardware.linWake);
+    connect (outputs, hardware.outputs);
+    connect (linBus, panel.linBus);
+    connect (canBus, vehicleLink.canBus);
+    connect (uds, diagnostics.uds);
+    connect (wdgLine, lifecycle.wdgLine);
     // sensing and actuation (core 0)
-    connect windowFeedback (ioIn.window, antiPinch.feedback);
-    connect (ioIn.supply, supply.supply);
-    connect: CrossCore(ioIn.supply, dcm.supply);
-    connect (ioIn.latch, latch.latch);
-    connect (ioIn.lockSense, lock.feedback);
-    connect: CrossCore(ioIn.mirrorSense, mirror.feedback);
-    connect bridgeTrip: RteQueued (ioIn.trip, ioOut.trip);
-    connect windowMotor (window.motor, ioOut.windowDrive);
-    connect (window.motor, antiPinch.drive);
-    connect lockMotor (lock.motor, ioOut.lockDrive);
-    connect: CrossCore(mirror.drive, ioOut.mirrorDrive);
-    connect: CrossCore(heater.drive, ioOut.heaterDrive);
-    connect (lighting.puddle, lamps[0].request);
-    connect (lighting.courtesy, lamps[1].request);
-    connect: CrossCore(lamps[0].output, ioOut.puddleLamp);
-    connect: CrossCore(lamps[1].output, ioOut.courtesyLamp);
+    connect windowFeedback (hardware.windowFeedback, windows.feedback);
+    connect (hardware.protection, windows.protection);
+    connect (hardware.outputStatus, lifecycle.outputStatus);
+    connect: CrossCore(hardware.reportedVoltage, diagnostics.reportedVoltage);
+    connect (hardware.latchInputs, access.latchInputs);
+    connect (hardware.bolt, access.feedback);
+    connect: CrossCore(hardware.foldStop, comfort.foldStop);
+    connect windowMotor (windows.motor, hardware.windowDrive);
+    connect lockMotor (access.motor, hardware.lockDrive);
+    connect: CrossCore(comfort.mirrorDrive, hardware.mirrorDrive);
+    connect: CrossCore(comfort.heaterDrive, hardware.heaterDrive);
+    connect: CrossCore(comfort.puddle, hardware.puddleLamp);
+    connect: CrossCore(comfort.courtesy, hardware.courtesyLamp);
     // switch panel requests
-    connect switchFrames (linIf.frames, switches.frames);
-    connect windowRequests: RteQueued (switches.window, window.requests);
-    connect comfortClose: CrossCore (canIf.windowRequests, window.requests);
-    connect lockRequests: RteQueued (switches.lock, lock.requests);
-    connect keyFob: CrossCore (canIf.lockRequests, lock.requests);
-    connect mirrorRequests: CrossCore (switches.mirror, mirror.request);
-    connect heaterRequests: CrossCore (switches.heater, heater.request);
-    connect remoteMirror: CrossCore (switches.remoteMirror, canIf.remoteMirror);
+    connect windowRequests: RteQueued (panel.windowRequests, windows.requests);
+    connect comfortClose: CrossCore (vehicleLink.windowRequests, windows.requests);
+    connect lockRequests: RteQueued (panel.lockRequests, access.requests);
+    connect keyFob: CrossCore (vehicleLink.lockRequests, access.requests);
+    connect mirrorRequests: CrossCore (panel.mirrorRequests, comfort.mirrorRequests);
+    connect heaterRequests: CrossCore (panel.heaterRequests, comfort.heaterRequests);
+    connect remoteMirror: CrossCore (panel.remoteMirror, vehicleLink.remoteMirror);
     // window supervision
-    connect pinch: RteQueued (antiPinch.events, window.supervision);
-    connect: CrossCore(antiPinch.status, comMain.window);
-    connect: CrossCore(antiPinch.status, dcm.window);
-    connect: CrossCore(nvm.calibration, antiPinch.calibration);
+    connect: CrossCore(windows.status, vehicleLink.windowStatus);
+    connect: CrossCore(windows.status, diagnostics.windowStatus);
+    connect: CrossCore(persistence.calibration, windows.calibration);
     // CAN and vehicle state
-    connect (canIf.rx, comMain.rx);
-    connect (comMain.tx, canIf.tx);
-    connect: CrossCore(comMain.vehicle, lock.vehicle);
-    connect: CrossCore(comMain.vehicle, ecuMode.vehicle);
-    connect crashPath: CrossCore (canIf.crash, lock.crash);
-    connect (latch.door, lock.door);
-    connect: CrossCore(latch.door, lighting.door);
-    connect: CrossCore(latch.door, comMain.door);
-    connect lockStatusToCan: CrossCore (lock.status, canIf.lockStatus);
-    connect: CrossCore(lock.status, comMain.lockStatus);
-    connect lockStatusToMirror: CrossCore (lock.status, mirror.lockStatus);
-    connect: CrossCore(lock.status, lighting.lockStatus);
+    connect: CrossCore(vehicleLink.signals, access.signals);
+    connect: CrossCore(vehicleLink.signals, lifecycle.signals);
+    connect crashPath: CrossCore (vehicleLink.crash, access.crash);
+    connect: CrossCore(access.doorState, comfort.doorState);
+    connect: CrossCore(access.doorState, vehicleLink.doorState);
+    connect lockStatusToCan: CrossCore (access.status, vehicleLink.canIfLockStatus);
+    connect: CrossCore(access.status, vehicleLink.comMainLockStatus);
+    connect lockStatusToMirror: CrossCore (access.status, comfort.lockStatus);
+    connect: CrossCore(access.status, comfort.lightingLock);
     // mode and network management
-    connect (ioIn.wake, ecuMode.wake);
-    connect canWake: CrossCore (canIf.wake, ecuMode.wake);
-    connect busActivity: CrossCore (canIf.nm, ecuMode.bus);
-    connect nvmJobs: CrossCore (ecuMode.nvm, nvm.control);
-    connect (ecuMode.modeOut, ioIn.modeIn);
-    connect (ecuMode.modeOut, ioOut.modeIn);
-    connect: CrossCore(ecuMode.modeOut, canIf.modeIn);
-    connect: CrossCore(ecuMode.modeOut, comMain.modeIn);
-    connect (ecuMode.modeOut, linIf.modeIn);
-    connect (ecuMode.modeOut, wdgM.modeIn);
-    connect (ecuMode.modeOut, window.modeIn);
-    connect (ecuMode.modeOut, lock.modeIn);
+    connect (hardware.localWake, lifecycle.wake);
+    connect canWake: CrossCore (vehicleLink.canWake, lifecycle.wake);
+    connect busActivity: CrossCore (vehicleLink.activity, lifecycle.activity);
+    connect nvmJobs: CrossCore (lifecycle.jobs, persistence.jobs);
+    connect (lifecycle.mode, hardware.ioInModeIn);
+    connect (lifecycle.mode, hardware.ioOutModeIn);
+    connect: CrossCore(lifecycle.mode, vehicleLink.canIfModeIn);
+    connect: CrossCore(lifecycle.mode, vehicleLink.comMainModeIn);
+    connect (lifecycle.mode, panel.mode);
+    connect (lifecycle.mode, windows.mode);
+    connect (lifecycle.mode, access.mode);
     // diagnostics
-    connect: CrossCore(ioIn.diag, dem.events);
-    connect: CrossCore(antiPinch.diag, dem.events);
-    connect: CrossCore(lock.diag, dem.events);
-    connect: CrossCore(supply.diag, dem.events);
-    connect: CrossCore(linIf.diag, dem.events);
-    connect (comMain.diag, dem.events);
-    connect permission: CrossCore (dem.fim, window.permissionIn);
-    connect hallState: CrossCore (dem.hall, antiPinch.hall);
-    connect dtcAccess (dcm.dem, dem.access);
+    connect: CrossCore(hardware.ioInDiag, diagnostics.faults);
+    connect: CrossCore(windows.faults, diagnostics.faults);
+    connect: CrossCore(access.faults, diagnostics.faults);
+    connect: CrossCore(hardware.supplyDiag, diagnostics.faults);
+    connect: CrossCore(panel.faults, diagnostics.faults);
+    connect (vehicleLink.faults, diagnostics.faults);
+    connect permission: CrossCore (diagnostics.permission, windows.permission);
+    connect hallState: CrossCore (diagnostics.hall, windows.hall);
     // alive supervision
-    connect (linIf.alive, wdgM.alive);
-    connect (latch.alive, wdgM.alive);
-    connect (supply.alive, wdgM.alive);
-    connect: CrossCore(comMain.alive, wdgM.alive);
-    connect (antiPinch.alive, wdgM.alive);
+    connect (panel.alive, lifecycle.checkpoints);
+    connect (access.alive, lifecycle.checkpoints);
+    connect (hardware.alive, lifecycle.checkpoints);
+    connect: CrossCore(vehicleLink.alive, lifecycle.checkpoints);
+    connect (windows.alive, lifecycle.checkpoints);
   }
   // --------------------------------------------------------- environment and bench
   component def LinSwitchPanel {
     /**
      * Driver's door switch panel, a LIN slave: scans its contacts, answers each frame header
-     * with the switch states and a rolling alive counter, and sends a wake-up pulse when a
-     * contact changes while the cluster sleeps (no header for at least 100 ms). The bench
-     * can unplug its connector.
+     * with the switch states and a rolling alive counter. Lock and window requests signal
+     * activity immediately so debounce can finish even as the ECU prepares for sleep.
+     * Other contacts wake a sleeping cluster. The bench can unplug the connector.
      */
     reversed port contacts: SwitchContacts;
     port bus: LinBus;
@@ -2681,34 +3031,34 @@ package DoorEcu {
         }; alive = alive; valid = true;
       });
     }
-    operation contactChanged() {
-      if (busAsleep and connected) {
+    operation contactChanged(motionRequest: bool) {
+      if (connected and (motionRequest or busAsleep)) {
         wakePulses = wakePulses + 1;
         send wake.wakeup();
       }
     }
     operation onWindow(value: WindowRequest) {
       window = value;
-      contactChanged();
+      contactChanged(value != WindowRequest.neutral);
     }
     operation onLock(value: LockRequest) {
       lock = value;
-      contactChanged();
+      contactChanged(value != LockRequest.none);
     }
     operation onMirror(value: MirrorRequest) {
       mirror = value;
-      contactChanged();
+      contactChanged(false);
     }
     operation onSide(value: MirrorSide) {
       side = value;
     }
     operation onFold(value: FoldRequest) {
       fold = value;
-      contactChanged();
+      contactChanged(false);
     }
     operation onHeat(value: bool) {
       mirrorHeat = value;
-      contactChanged();
+      contactChanged(false);
     }
     operation monitorBus() {
       idleTicks = idleTicks + 1;
@@ -2752,7 +3102,7 @@ package DoorEcu {
     attribute newtonPerMs: real = 2.0 /** Obstacle stiffness: force rise per millisecond of blocked travel. */;
     attribute motor: MotorCommand = {
       direction = MotorDirection.stop;
-      dutyPercent = 0;
+      dutyPercent = 0; reversal = false;
     };
     attribute motorRunMs: uint = 0;
     attribute pinchForceN: real = 0.0;
@@ -2790,7 +3140,7 @@ package DoorEcu {
       lockSwitchLocked = false;
       foldEndStop = false;
     }
-    /** The last converted sample: conversions run every step while the window motor is commanded, otherwise only on a change. */;
+    /** The last converted sample: convert every step while the window or lock motor is commanded, otherwise only on a change. */;
     operation setObstacleStiffness(rate: real) {
       /** Bench setting: a softer or harder obstacle in the window opening. */
       newtonPerMs = rate;
@@ -2932,7 +3282,7 @@ package DoorEcu {
         lockSwitchLocked = boltLocked;
         foldEndStop = foldDrive != FoldRequest.none and foldMs >= 800;
       };
-      if (motor.direction != MotorDirection.stop or sample != lastSample) {
+      if (motor.direction != MotorDirection.stop or lockDrive != LockDrive.idle or sample != lastSample) {
         lastSample = sample;
         send sensors.inputs(sample);
       }
@@ -3121,34 +3471,32 @@ package DoorEcu {
      * of its runnables and does not exceed their deadlines' release grid, or an interrupt or
      * event task whose response bound is at most the smallest deadline it serves.
      *
-     * Crash chain budget, hop by hop from the crash frame's transmission:
-     * body CAN route (BodyCanFrames maxLatency) 5 ms; CanInterface.rxCrash on isrCan,
-     * deadline 1 ms; crashPath route (CrossCore maxLatency) 1 ms; LockControl transition to
-     * crashUnlocking on taskEventHigh, response 1 ms; lockMotor route within core 0 and
-     * IoHwAbOutput.driveLock, deadline 1 ms. The unlock pulse starts at most 9 ms after
-     * transmission (4 ms after reception), against the 10 ms requirement.
+     * The crash indication goes directly from canIf to lock. CAN activity also wakes
+     * the ECU. If the outputs are asleep, the driver holds the unlock request until
+     * wake-up and acknowledges the actual start of the pulse. The crash cases check
+     * the 10 ms budget in logical time, both awake and asleep.
      */
     deploy on doorModules[0];
-    deploy ioIn on doorModules[0].core0.isrAdc;
-    deploy ioOut on doorModules[0].core0.taskEventHigh;
-    deploy antiPinch on doorModules[0].core0.taskEventHigh;
-    deploy window on doorModules[0].core0.taskEventHigh;
-    deploy lock on doorModules[0].core0.taskEventHigh;
-    deploy switches on doorModules[0].core0.taskEventHigh;
-    deploy ecuMode on doorModules[0].core0.taskEventLow;
-    deploy linIf on doorModules[0].core0.task20ms;
-    deploy latch on doorModules[0].core0.task20ms;
-    deploy wdgM on doorModules[0].core0.task40ms;
-    deploy supply on doorModules[0].core0.task50ms;
-    deploy canIf on doorModules[0].core1.isrCan;
-    deploy dem on doorModules[0].core1.taskDem;
-    deploy comMain on doorModules[0].core1.task20ms;
-    deploy lamps on doorModules[0].core1.task50ms;
-    deploy heater on doorModules[0].core1.task100ms;
-    deploy lighting on doorModules[0].core1.task100ms;
-    deploy mirror on doorModules[0].core1.taskEventLow;
-    deploy dcm on doorModules[0].core1.taskDcm;
-    deploy nvm on doorModules[0].core1.taskBackground;
+    deploy hardware.ioIn on doorModules[0].core0.isrAdc;
+    deploy hardware.ioOut on doorModules[0].core0.taskEventHigh;
+    deploy windows.antiPinch on doorModules[0].core0.taskEventHigh;
+    deploy windows.window on doorModules[0].core0.taskEventHigh;
+    deploy access.lock on doorModules[0].core0.taskEventHigh;
+    deploy panel.switches on doorModules[0].core0.taskEventHigh;
+    deploy lifecycle.ecuMode on doorModules[0].core0.taskEventLow;
+    deploy panel.linIf on doorModules[0].core0.task20ms;
+    deploy access.latch on doorModules[0].core0.task20ms;
+    deploy lifecycle.wdgM on doorModules[0].core0.task40ms;
+    deploy hardware.supply on doorModules[0].core0.task50ms;
+    deploy vehicleLink.canIf on doorModules[0].core1.isrCan;
+    deploy diagnostics.dem on doorModules[0].core1.taskDem;
+    deploy vehicleLink.comMain on doorModules[0].core1.task20ms;
+    deploy comfort.lamps on doorModules[0].core1.task50ms;
+    deploy comfort.heater on doorModules[0].core1.task100ms;
+    deploy comfort.lighting on doorModules[0].core1.task100ms;
+    deploy comfort.mirror on doorModules[0].core1.taskEventLow;
+    deploy diagnostics.dcm on doorModules[0].core1.taskDcm;
+    deploy persistence.nvm on doorModules[0].core1.taskBackground;
   }
   deployment 'Switch panel' of switchPanel on vehicle {
     deploy on switchPanelNode;
@@ -3255,7 +3603,7 @@ package DoorEcu {
     assert door.mirrorMotors.horizontal == 0;
     send driver.contacts.mirrorHeat(true);
     wait 180ms;
-    assert door.heaterPercent == 70 and dcu.heater.heating;
+    assert door.heaterPercent == 70 and dcu.comfort.heater.heating;
     send driver.contacts.side(MirrorSide.passenger);
     send driver.contacts.mirror(MirrorRequest.up);
     on receive bcm.bus.remoteMirror(direction) {
@@ -3283,10 +3631,10 @@ package DoorEcu {
         speedKph = 0.0; ignitionOn = true; rolling = cycle;
       });
     }
-    assert dcu.window.pinchReversals == 1;
-    assert dcu.antiPinch.pinchEvents == 1 and not dcu.antiPinch.reversing;
+    assert dcu.windows.window.pinchReversals == 1;
+    assert dcu.windows.antiPinch.pinchEvents == 1 and not dcu.windows.antiPinch.reversing;
     assert door.peakPinchForceN > 0.0 and door.peakPinchForceN < 100.0;
-    assert door.position >= 420.0 and door.position >= dcu.antiPinch.pinchPosition + 280.0;
+    assert door.position >= 420.0 and door.position >= dcu.windows.antiPinch.pinchPosition + 280.0;
     assert door.motor.direction == MotorDirection.stop;
     on receive bcm.bus.doorStatus(status) {
       assert status.pinchActive;
@@ -3304,22 +3652,22 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60) {
+    until (dcu.windows.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 100ms;
     send supply.terminal.batteryMv(5500);
     wait 200ms;
     assert door.motor.direction == MotorDirection.stop;
-    assert dcu.window.stalledStops == 1 and not dcu.antiPinch.reversing;
+    assert dcu.windows.window.stalledStops == 1 and not dcu.windows.antiPinch.reversing;
     send supply.terminal.batteryMv(13500);
     wait 300ms;
-    assert dcu.window.permission.windowMotion;
+    assert dcu.windows.window.permission.windowMotion;
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
     wait 400ms;
-    assert dcu.antiPinch.pinchEvents == 2 and dcu.window.pinchReversals == 2;
+    assert dcu.windows.antiPinch.pinchEvents == 2 and dcu.windows.window.pinchReversals == 2;
     assert door.peakPinchForceN < 100.0;
   }
   test 'One-touch close learns the closed stop' of dcu {
@@ -3338,9 +3686,9 @@ package DoorEcu {
     }
     assert door.position <= 6.0;
     assert door.motor.direction == MotorDirection.stop;
-    assert dcu.window.oneTouchCloses == 1 and dcu.window.pinchReversals == 0;
-    assert dcu.antiPinch.cal.learned;
-    assert dcu.nvm.dirty;
+    assert dcu.windows.window.oneTouchCloses == 1 and dcu.windows.window.pinchReversals == 0;
+    assert dcu.windows.antiPinch.cal.learned;
+    assert dcu.persistence.nvm.dirty;
     var learned: uint = tester.uds.readData(64771);
     assert learned == 1;
   }
@@ -3364,7 +3712,7 @@ package DoorEcu {
     } or after 300ms {
       fail "no crash unlock";
     }
-    assert dcu.lock.crashLatched and not door.boltLocked;
+    assert dcu.access.lock.crashLatched and not door.boltLocked;
     send bcm.bus.vehicleStatus({
       speedKph = 40.0; ignitionOn = true; rolling = 1;
     });
@@ -3373,8 +3721,8 @@ package DoorEcu {
       speedKph = 42.0; ignitionOn = true; rolling = 2;
     });
     wait 600ms;
-    assert not dcu.lock.locked and not dcu.lock.autoLocked;
-    assert dcu.mirror.foldMoves == 2 and not dcu.mirror.folded and not door.mirrorFolded;
+    assert not dcu.access.lock.locked and not dcu.access.lock.autoLocked;
+    assert dcu.comfort.mirror.foldMoves == 2 and not dcu.comfort.mirror.folded and not door.mirrorFolded;
   }
   test 'Auto-lock by speed' of dcu {
     /** The door locks once when the speed passes 15 km/h and the mirror folds; unlocking with the panel unfolds it. */
@@ -3386,7 +3734,7 @@ package DoorEcu {
       speedKph = 12.0; ignitionOn = true; rolling = 2;
     });
     wait 100ms;
-    assert not dcu.lock.locked;
+    assert not dcu.access.lock.locked;
     send bcm.bus.vehicleStatus({
       speedKph = 18.0; ignitionOn = true; rolling = 3;
     });
@@ -3395,9 +3743,9 @@ package DoorEcu {
     } or after 400ms {
       fail "no auto-lock";
     }
-    assert dcu.lock.autoLocked and not dcu.lock.autoLockArmed;
+    assert dcu.access.lock.autoLocked and not dcu.access.lock.autoLockArmed;
     wait 900ms;
-    assert door.mirrorFolded and dcu.mirror.folded and dcu.mirror.foldTimeouts == 0;
+    assert door.mirrorFolded and dcu.comfort.mirror.folded and dcu.comfort.mirror.foldTimeouts == 0;
     send driver.contacts.lock(LockRequest.unlock);
     on receive bcm.bus.lockStatus(reported) {
       assert reported == LockState.unlocked;
@@ -3405,7 +3753,7 @@ package DoorEcu {
       fail "the panel did not unlock";
     }
     wait 900ms;
-    assert not door.mirrorFolded and not dcu.mirror.folded and dcu.mirror.foldMoves == 2;
+    assert not door.mirrorFolded and not dcu.comfort.mirror.folded and dcu.comfort.mirror.foldMoves == 2;
   }
   test 'Bus timeout fallback' of dcu {
     /**
@@ -3425,11 +3773,11 @@ package DoorEcu {
       speedKph = 9.0; ignitionOn = true; rolling = 2;
     });
     wait 290ms;
-    assert not dcu.comMain.timedOut and dcu.comMain.aliveErrors == 1;
+    assert not dcu.vehicleLink.comMain.timedOut and dcu.vehicleLink.comMain.aliveErrors == 1;
     wait 60ms;
-    assert dcu.comMain.timedOut and dcu.comMain.timeouts == 1;
-    assert not dcu.comMain.lastSignals.speedValid and dcu.comMain.lastSignals.ignitionOn;
-    assert dcu.ecuMode.current == PowerMode.run;
+    assert dcu.vehicleLink.comMain.timedOut and dcu.vehicleLink.comMain.timeouts == 1;
+    assert not dcu.vehicleLink.comMain.lastSignals.speedValid and dcu.vehicleLink.comMain.lastSignals.ignitionOn;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.run;
     wait 300ms;
     var status: DtcStatus = tester.uds.readDtcStatus(12664967);
     assert status.confirmed and status.testFailed;
@@ -3437,7 +3785,7 @@ package DoorEcu {
       speedKph = 20.0; ignitionOn = true; rolling = 3;
     });
     wait 30ms;
-    assert not dcu.comMain.timedOut and dcu.comMain.lastSignals.speedValid;
+    assert not dcu.vehicleLink.comMain.timedOut and dcu.vehicleLink.comMain.lastSignals.speedValid;
     on receive bcm.bus.lockStatus(reported) {
       assert reported == LockState.locked;
     } or after 400ms {
@@ -3456,28 +3804,28 @@ package DoorEcu {
       speedKph = 0.0; ignitionOn = true; rolling = 1;
     });
     wait 100ms;
-    assert dcu.ecuMode.current == PowerMode.run;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.run;
     send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 2;
     });
     wait 100ms;
-    assert dcu.ecuMode.current == PowerMode.postRun;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.postRun;
     wait 1000ms;
-    assert dcu.ecuMode.current == PowerMode.readySleep and door.courtesyPercent == 100;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.readySleep and door.courtesyPercent == 100;
     wait 600ms;
-    assert dcu.ecuMode.current == PowerMode.sleep and dcu.ecuMode.sleeps == 1;
-    assert dcu.nvm.writeAllRequests == 1 and dcu.ecuMode.nvmStored;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep and dcu.lifecycle.ecuMode.sleeps == 1;
+    assert dcu.persistence.nvm.writeAllRequests == 1 and dcu.lifecycle.ecuMode.nvmStored;
     assert watchdogIc.lowPower and watchdogIc.expirations == 0;
     assert door.courtesyPercent == 0 and door.puddlePercent == 0;
     wait 200ms;
     send driver.contacts.window(WindowRequest.manualDown);
     wait 100ms;
     assert switchPanel.wakePulses == 1;
-    assert dcu.ecuMode.lastWake == WakeSource.lin and dcu.ecuMode.wakeups == 1;
-    assert dcu.ecuMode.current == PowerMode.postRun;
+    assert dcu.lifecycle.ecuMode.lastWake == WakeSource.lin and dcu.lifecycle.ecuMode.wakeups == 1;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.postRun;
     assert door.courtesyPercent == 100;
     wait 400ms;
-    assert not dcu.wdgM.expired and watchdogIc.expirations == 0;
+    assert not dcu.lifecycle.wdgM.expired and watchdogIc.expirations == 0;
   }
   test 'Bus keeps the ECU awake after ignition off' of dcu {
     /** While the body control module keeps sending after ignition off, the ECU stays in ready-sleep; 500 ms after the bus falls silent it sleeps. */
@@ -3491,11 +3839,11 @@ package DoorEcu {
       });
       wait 100ms;
     }
-    assert dcu.ecuMode.current == PowerMode.readySleep;
-    assert dcu.ecuMode.sleeps == 0 and dcu.nvm.writeAllRequests == 0;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.readySleep;
+    assert dcu.lifecycle.ecuMode.sleeps == 0 and dcu.persistence.nvm.writeAllRequests == 0;
     wait 600ms;
-    assert dcu.ecuMode.current == PowerMode.sleep and dcu.ecuMode.sleeps == 1;
-    assert dcu.nvm.writeAllRequests == 1;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep and dcu.lifecycle.ecuMode.sleeps == 1;
+    assert dcu.persistence.nvm.writeAllRequests == 1;
   }
   test 'Calibration stored at shutdown' of dcu {
     /** A first complete close in post-run marks the window calibration learned; the write-all at shutdown stores the block. */
@@ -3503,10 +3851,10 @@ package DoorEcu {
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
     wait 900ms;
-    assert dcu.nvm.dirty and not dcu.nvm.nvBlock.learned;
+    assert dcu.persistence.nvm.dirty and not dcu.persistence.nvm.nvBlock.learned;
     wait 650ms;
-    assert dcu.ecuMode.current == PowerMode.sleep;
-    assert dcu.nvm.writeCycles == 1 and not dcu.nvm.dirty and dcu.nvm.nvBlock.learned;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep;
+    assert dcu.persistence.nvm.writeCycles == 1 and not dcu.persistence.nvm.dirty and dcu.persistence.nvm.nvBlock.learned;
   }
   test 'Undervoltage fault reported' of dcu {
     /**
@@ -3515,29 +3863,29 @@ package DoorEcu {
      * tester reads and clears the code.
      */
     send supply.terminal.batteryMv(8000);
-    var counters: int[6] = dcu.dem.counters;
+    var counters: int[6] = dcu.diagnostics.dem.counters;
     until (counters[3] > 0, 50) {
       wait 10ms;
-      counters = dcu.dem.counters;
+      counters = dcu.diagnostics.dem.counters;
     }
     var first: DtcStatus = tester.uds.readDtcStatus(10100758);
     assert counters[3] == 64 and not first.confirmed;
     wait 110ms;
     var failed: DtcStatus = tester.uds.readDtcStatus(10100758);
     assert failed.confirmed and failed.testFailed;
-    assert not dcu.window.permission.windowMotion;
+    assert not dcu.windows.window.permission.windowMotion;
     send driver.contacts.window(WindowRequest.manualDown);
     wait 200ms;
     assert door.position == 200.0;
     send driver.contacts.window(WindowRequest.neutral);
     send supply.terminal.batteryMv(9200);
     wait 300ms;
-    assert dcu.supply.undervoltage and not dcu.window.permission.windowMotion;
+    assert dcu.hardware.supply.undervoltage and not dcu.windows.window.permission.windowMotion;
     send supply.terminal.batteryMv(13500);
     wait 300ms;
     var recovered: DtcStatus = tester.uds.readDtcStatus(10100758);
     assert recovered.confirmed and not recovered.testFailed;
-    assert dcu.window.permission.windowMotion;
+    assert dcu.windows.window.permission.windowMotion;
     var cleared: uint = tester.uds.clearDtcs();
     assert cleared == 1;
   }
@@ -3551,7 +3899,7 @@ package DoorEcu {
     assert door.motor.direction == MotorDirection.down;
     send supply.terminal.batteryMv(8000);
     wait 450ms;
-    assert not dcu.window.permission.windowMotion and dcu.window.inhibitedStops == 1;
+    assert not dcu.windows.window.permission.windowMotion and dcu.windows.window.inhibitedStops == 1;
     assert door.motor.direction == MotorDirection.stop;
     var stoppedAt: real = door.position;
     wait 100ms;
@@ -3560,22 +3908,22 @@ package DoorEcu {
   test 'Watchdog serviced' of dcu {
     /** With every supervised entity alive, the external watchdog is triggered in every window. */
     wait 1s;
-    assert not dcu.wdgM.expired and dcu.wdgM.failedWindows == 0;
-    assert dcu.wdgM.triggers >= 24;
+    assert not dcu.lifecycle.wdgM.expired and dcu.lifecycle.wdgM.failedWindows == 0;
+    assert dcu.lifecycle.wdgM.triggers >= 24;
     assert watchdogIc.windows >= 9 and watchdogIc.expirations == 0;
   }
   test 'Watchdog stops on a supervision failure' of dcu {
     /** Extra alive indications of one entity (it runs too often) fail the window; triggering stops and the external watchdog expires. */
     wait 300ms;
-    dcu.wdgM.checkpoint(SupervisedEntity.communication);
-    dcu.wdgM.checkpoint(SupervisedEntity.communication);
-    dcu.wdgM.checkpoint(SupervisedEntity.communication);
-    dcu.wdgM.checkpoint(SupervisedEntity.communication);
+    dcu.lifecycle.wdgM.checkpoint(SupervisedEntity.communication);
+    dcu.lifecycle.wdgM.checkpoint(SupervisedEntity.communication);
+    dcu.lifecycle.wdgM.checkpoint(SupervisedEntity.communication);
+    dcu.lifecycle.wdgM.checkpoint(SupervisedEntity.communication);
     wait 300ms;
-    assert dcu.wdgM.expired and dcu.wdgM.failedWindows == 1;
-    var triggersAfterFailure: uint = dcu.wdgM.triggers;
+    assert dcu.lifecycle.wdgM.expired and dcu.lifecycle.wdgM.failedWindows == 1;
+    var triggersAfterFailure: uint = dcu.lifecycle.wdgM.triggers;
     wait 200ms;
-    assert dcu.wdgM.triggers == triggersAfterFailure;
+    assert dcu.lifecycle.wdgM.triggers == triggersAfterFailure;
     assert watchdogIc.expirations >= 2;
   }
   test 'Courtesy light afterglow' of dcu {
@@ -3585,11 +3933,11 @@ package DoorEcu {
     });
     send passenger.body.innerHandle(true);
     wait 400ms;
-    assert dcu.latch.ajar and dcu.latch.latchState == LatchState.open;
+    assert dcu.access.latch.ajar and dcu.access.latch.latchState == LatchState.open;
     assert door.courtesyPercent == 100 and door.puddlePercent == 100;
     send passenger.body.innerHandle(false);
     wait 1s;
-    assert not dcu.latch.ajar;
+    assert not dcu.access.latch.ajar;
     assert door.courtesyPercent == 100 and door.puddlePercent == 0;
     wait 1600ms;
     assert door.courtesyPercent == 0;
@@ -3601,14 +3949,14 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60) {
+    until (dcu.windows.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 150ms;
-    assert dcu.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
+    assert dcu.windows.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
     assert door.peakPinchForceN > 0.0 and door.peakPinchForceN < 100.0;
-    assert dcu.antiPinch.pinchReferenceMa >= 5400 and dcu.antiPinch.pinchReferenceMa <= 5600;
-    var counters: int[6] = dcu.dem.counters;
+    assert dcu.windows.antiPinch.pinchReferenceMa >= 5400 and dcu.windows.antiPinch.pinchReferenceMa <= 5600;
+    var counters: int[6] = dcu.diagnostics.dem.counters;
     assert counters[1] <= 0;
   }
   test 'Close starting against an obstacle' of dcu {
@@ -3628,7 +3976,7 @@ package DoorEcu {
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
     wait 250ms;
-    assert dcu.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
+    assert dcu.windows.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
     assert door.peakPinchForceN > 0.0 and door.peakPinchForceN < 100.0;
   }
   test 'Obstructed opening stops' of dcu {
@@ -3637,9 +3985,9 @@ package DoorEcu {
     door.blockRegulator(true);
     send driver.contacts.window(WindowRequest.manualDown);
     wait 250ms;
-    assert door.motor.direction == MotorDirection.stop and dcu.window.obstructionStops == 1;
-    assert dcu.ioIn.trips == 0;
-    var counters: int[6] = dcu.dem.counters;
+    assert door.motor.direction == MotorDirection.stop and dcu.windows.window.obstructionStops == 1;
+    assert dcu.hardware.ioIn.trips == 0;
+    var counters: int[6] = dcu.diagnostics.dem.counters;
     assert counters[1] <= 0;
   }
   test 'Very soft obstacle reverses' of dcu {
@@ -3649,13 +3997,13 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60) {
+    until (dcu.windows.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
     wait 150ms;
-    assert dcu.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
+    assert dcu.windows.window.pinchReversals == 1 and door.motor.direction == MotorDirection.down;
     assert door.peakPinchForceN > 0.0 and door.peakPinchForceN < 100.0;
-    var counters: int[6] = dcu.dem.counters;
+    var counters: int[6] = dcu.diagnostics.dem.counters;
     assert counters[1] <= 64;
   }
   test 'Reversal distance at minimum supply' of dcu {
@@ -3668,10 +4016,10 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.autoUp);
     wait 50ms;
     send driver.contacts.window(WindowRequest.neutral);
-    until (dcu.antiPinch.pinchEvents == 1, 60) {
+    until (dcu.windows.antiPinch.pinchEvents == 1, 60) {
       wait 10ms;
     }
-    var at: uint = dcu.antiPinch.pinchPosition;
+    var at: uint = dcu.windows.antiPinch.pinchPosition;
     for (var cycle: uint = 1; cycle <= 12; cycle = cycle + 1) {
       wait 100ms;
       send bcm.bus.vehicleStatus({
@@ -3679,7 +4027,7 @@ package DoorEcu {
       });
     }
     assert door.motor.direction == MotorDirection.stop;
-    assert dcu.window.runTimeouts == 0 and dcu.window.pinchReversals == 1;
+    assert dcu.windows.window.runTimeouts == 0 and dcu.windows.window.pinchReversals == 1;
     assert door.position >= at + 280.0;
   }
   test 'Shutdown aborts on bus activity and wake-up' of dcu {
@@ -3691,47 +4039,47 @@ package DoorEcu {
       speedKph = 0.0; ignitionOn = false; rolling = 1;
     });
     wait 1500ms;
-    until (dcu.ecuMode.current == PowerMode.shutdown, 100) {
+    until (dcu.lifecycle.ecuMode.current == PowerMode.shutdown, 100) {
       wait 1ms;
     }
     send bcm.bus.vehicleStatus({
       speedKph = 0.0; ignitionOn = false; rolling = 2;
     });
     wait 2ms;
-    assert dcu.ecuMode.current == PowerMode.readySleep and dcu.ecuMode.shutdownsAborted == 1;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.readySleep and dcu.lifecycle.ecuMode.shutdownsAborted == 1;
     wait 10ms;
-    assert dcu.nvm.cancelled == 1 and dcu.nvm.writeAllRequests == 0 and dcu.ecuMode.sleeps == 0;
-    dcu.nvm.hangFlash();
-    until (dcu.ecuMode.current == PowerMode.shutdown, 600) {
+    assert dcu.persistence.nvm.cancelled == 1 and dcu.persistence.nvm.writeAllRequests == 0 and dcu.lifecycle.ecuMode.sleeps == 0;
+    dcu.persistence.nvm.hangFlash();
+    until (dcu.lifecycle.ecuMode.current == PowerMode.shutdown, 600) {
       wait 1ms;
     }
     send passenger.body.innerHandle(true);
     wait 20ms;
-    assert dcu.ecuMode.current == PowerMode.postRun and dcu.ecuMode.lastWake == WakeSource.localInput;
-    assert dcu.ecuMode.shutdownsAborted == 2 and dcu.nvm.cancelled == 2 and dcu.ecuMode.sleeps == 0;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.postRun and dcu.lifecycle.ecuMode.lastWake == WakeSource.localInput;
+    assert dcu.lifecycle.ecuMode.shutdownsAborted == 2 and dcu.persistence.nvm.cancelled == 2 and dcu.lifecycle.ecuMode.sleeps == 0;
   }
   test 'Shutdown falls back when the write-all hangs' of dcu {
     /** The data flash answers too slowly: 200 ms after shutdown entry the ECU cancels the write-all and sleeps, recording that NVRAM was not stored. */
-    dcu.nvm.hangFlash();
+    dcu.persistence.nvm.hangFlash();
     wait 1500ms;
-    until (dcu.ecuMode.current == PowerMode.shutdown, 100) {
+    until (dcu.lifecycle.ecuMode.current == PowerMode.shutdown, 100) {
       wait 1ms;
     }
     wait 150ms;
-    assert dcu.ecuMode.current == PowerMode.shutdown;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.shutdown;
     wait 100ms;
-    assert dcu.ecuMode.current == PowerMode.sleep and not dcu.ecuMode.nvmStored;
-    assert dcu.nvm.cancelled == 1 and dcu.nvm.writeAllRequests == 0;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep and not dcu.lifecycle.ecuMode.nvmStored;
+    assert dcu.persistence.nvm.cancelled == 1 and dcu.persistence.nvm.writeAllRequests == 0;
   }
   test 'Watchdog detects a hung anti-pinch path' of dcu {
     /** The anti-pinch runnables stop executing: their heartbeat is missing, supervision fails, triggering stops and the external watchdog expires. */
     wait 300ms;
-    dcu.antiPinch.simulateHang();
+    dcu.windows.antiPinch.simulateHang();
     wait 400ms;
-    assert dcu.wdgM.expired and dcu.wdgM.failedWindows == 1;
-    var triggersAfterFailure: uint = dcu.wdgM.triggers;
+    assert dcu.lifecycle.wdgM.expired and dcu.lifecycle.wdgM.failedWindows == 1;
+    var triggersAfterFailure: uint = dcu.lifecycle.wdgM.triggers;
     wait 200ms;
-    assert dcu.wdgM.triggers == triggersAfterFailure and watchdogIc.expirations >= 1;
+    assert dcu.lifecycle.wdgM.triggers == triggersAfterFailure and watchdogIc.expirations >= 1;
   }
   test 'Debounced switch and latch inputs' of dcu {
     /**
@@ -3745,8 +4093,8 @@ package DoorEcu {
     wait 5ms;
     send passenger.body.innerHandle(false);
     wait 370ms;
-    assert not dcu.lock.locked and dcu.lock.lockCycles == 0;
-    assert not dcu.latch.ajar and dcu.lighting.afterglowLeft == 0 and door.courtesyPercent == 0;
+    assert not dcu.access.lock.locked and dcu.access.lock.lockCycles == 0;
+    assert not dcu.access.latch.ajar and dcu.comfort.lighting.afterglowLeft == 0 and door.courtesyPercent == 0;
     send driver.contacts.lock(LockRequest.lock);
     on receive bcm.bus.lockStatus(reported) {
       assert reported == LockState.locked;
@@ -3765,7 +4113,7 @@ package DoorEcu {
     assert door.motor.direction == MotorDirection.down;
     switchPanel.unplug();
     wait 200ms;
-    assert dcu.linIf.missed >= 5;
+    assert dcu.panel.linIf.missed >= 5;
     assert door.motor.direction == MotorDirection.stop;
     wait 200ms;
     var status: DtcStatus = tester.uds.readDtcStatus(12728199);
@@ -3782,7 +4130,7 @@ package DoorEcu {
     send driver.contacts.window(WindowRequest.manualDown);
     wait 250ms;
     assert door.motor.direction == MotorDirection.stop;
-    assert not dcu.window.permission.oneTouch;
+    assert not dcu.windows.window.permission.oneTouch;
     send driver.contacts.window(WindowRequest.neutral);
     door.freezeHall(false);
     wait 60ms;
@@ -3791,7 +4139,7 @@ package DoorEcu {
     assert door.motor.direction == MotorDirection.up;
     send driver.contacts.window(WindowRequest.neutral);
     wait 80ms;
-    assert door.motor.direction == MotorDirection.stop and dcu.window.oneTouchCloses == 0;
+    assert door.motor.direction == MotorDirection.stop and dcu.windows.window.oneTouchCloses == 0;
   }
   test 'Frozen Hall, closing with the switch held' of dcu {
     /**
@@ -3810,8 +4158,8 @@ package DoorEcu {
       wait 100ms;
     }
     assert door.position <= 6.0 and door.motor.direction == MotorDirection.stop;
-    assert dcu.window.pinchReversals == 1 and dcu.antiPinch.hallConfirmed;
-    assert dcu.antiPinch.degradedStops >= 1 and dcu.ioIn.trips == 0;
+    assert dcu.windows.window.pinchReversals == 1 and dcu.windows.antiPinch.hallConfirmed;
+    assert dcu.windows.antiPinch.degradedStops >= 1 and dcu.hardware.ioIn.trips == 0;
   }
   test 'Frozen Hall, one-touch falls back to held close' of dcu {
     /** With a frozen Hall counter one-touch is inhibited after the first attempt; holding the one-touch detent closes the window. */
@@ -3826,8 +4174,8 @@ package DoorEcu {
       wait 100ms;
     }
     assert door.position <= 6.0 and door.motor.direction == MotorDirection.stop;
-    assert dcu.window.pinchReversals == 1 and dcu.window.oneTouchCloses == 1;
-    assert not dcu.window.permission.oneTouch;
+    assert dcu.windows.window.pinchReversals == 1 and dcu.windows.window.oneTouchCloses == 1;
+    assert not dcu.windows.window.permission.oneTouch;
   }
   test 'Frozen Hall, degraded close stops at an obstacle' of dcu {
     /**
@@ -3844,11 +4192,11 @@ package DoorEcu {
     wait 250ms;
     send driver.contacts.window(WindowRequest.neutral);
     wait 60ms;
-    assert dcu.antiPinch.hallConfirmed;
+    assert dcu.windows.antiPinch.hallConfirmed;
     send passenger.body.handInWindow(true);
     send driver.contacts.window(WindowRequest.manualUp);
     wait 600ms;
-    assert door.motor.direction == MotorDirection.stop and dcu.antiPinch.degradedStops == 1;
+    assert door.motor.direction == MotorDirection.stop and dcu.windows.antiPinch.degradedStops == 1;
     assert door.peakPinchForceN > 0.0 and door.peakPinchForceN < 100.0;
     send driver.contacts.window(WindowRequest.neutral);
   }
@@ -3857,13 +4205,13 @@ package DoorEcu {
     door.blockRegulator(true);
     send driver.contacts.window(WindowRequest.manualDown);
     wait 150ms;
-    assert dcu.ioIn.trips == 1 and door.motor.direction == MotorDirection.stop;
+    assert dcu.hardware.ioIn.trips == 1 and door.motor.direction == MotorDirection.stop;
     send driver.contacts.window(WindowRequest.neutral);
     wait 60ms;
     send driver.contacts.window(WindowRequest.manualDown);
     wait 150ms;
-    assert dcu.ioIn.trips == 2 and door.motor.direction == MotorDirection.stop;
-    assert not dcu.window.permission.windowMotion;
+    assert dcu.hardware.ioIn.trips == 2 and door.motor.direction == MotorDirection.stop;
+    assert not dcu.windows.window.permission.windowMotion;
     send driver.contacts.window(WindowRequest.neutral);
     door.blockRegulator(false);
     wait 60ms;
@@ -3872,18 +4220,204 @@ package DoorEcu {
     assert door.motor.direction == MotorDirection.stop and door.position == 200.0;
   }
   test 'Lock actuator fault' of dcu {
-    /** A jammed lock bolt makes two lock pulses fail their position check; the lock actuator code is confirmed. */
+    /** Failed attempts leave the confirmed position, CAN status and mirror unchanged. */
     door.jamLockActuator(true);
     send bcm.bus.centralLock(LockRequest.lock);
-    wait 300ms;
-    send bcm.bus.centralLock(LockRequest.unlock);
-    wait 300ms;
+    on receive bcm.bus.lockStatus(reported) {
+      fail "a jammed bolt was announced as locked";
+    } or after 300ms {
+      assert not door.boltLocked and not dcu.access.lock.locked and not dcu.vehicleLink.comMain.locked;
+    }
     send bcm.bus.centralLock(LockRequest.lock);
     wait 300ms;
-    assert not door.boltLocked and dcu.lock.lockCycles == 3;
+    assert dcu.access.lock.lockCycles == 2 and dcu.access.lock.failedPulses == 2;
+    assert not door.boltLocked and not dcu.access.lock.locked and dcu.comfort.mirror.foldMoves == 0;
     var status: DtcStatus = tester.uds.readDtcStatus(10096647);
     assert status.confirmed and status.occurrences == 1;
   }
+  test 'Crash wakes a locked door' of dcu {
+    /** A crash arriving after sleep must start a real pulse before the timer can expire. */
+    send bcm.bus.centralLock(LockRequest.lock);
+    on receive bcm.bus.lockStatus(reported) {
+      assert reported == LockState.locked;
+    } or after 400ms {
+      fail "lock setup failed";
+    }
+    wait 1550ms;
+    assert door.boltLocked and dcu.lifecycle.ecuMode.current == PowerMode.sleep;
+    send bcm.bus.crash(3);
+    wait 10ms;
+    assert door.lockDrive == LockDrive.unlockPulse and dcu.access.lock.crashLatched;
+    wait 230ms;
+    assert door.lockDrive == LockDrive.unlockPulse and not door.boltLocked;
+    on receive bcm.bus.lockStatus(reported) {
+      assert reported == LockState.unlocked and not door.boltLocked;
+    } or after 60ms {
+      fail "missing confirmed unlock";
+    }
+    assert door.lockDrive == LockDrive.idle and not dcu.access.lock.locked;
+  }
+  test 'Jammed unlock keeps the confirmed lock' of dcu {
+    send bcm.bus.centralLock(LockRequest.lock);
+    on receive bcm.bus.lockStatus(reported) {
+      assert reported == LockState.locked and door.boltLocked;
+    } or after 400ms {
+      fail "lock setup failed";
+    }
+    door.jamLockActuator(true);
+    send bcm.bus.centralLock(LockRequest.unlock);
+    on receive bcm.bus.lockStatus(reported) {
+      fail "unconfirmed unlock";
+    } or after 300ms {
+      assert door.boltLocked and dcu.access.lock.locked and dcu.vehicleLink.comMain.locked;
+      assert dcu.access.lock.failedPulses == 1 and dcu.comfort.mirror.foldMoves == 1;
+    }
+  }
+  test 'Clear codes while supply stays low' of dcu {
+    send supply.terminal.batteryMv(8000);
+    wait 310ms;
+    assert dcu.hardware.supply.undervoltage;
+    var cleared: uint = tester.uds.clearDtcs();
+    assert cleared > 0;
+    send driver.contacts.window(WindowRequest.manualDown);
+    wait 100ms;
+    assert not dcu.windows.window.permission.windowMotion and door.motor.direction == MotorDirection.stop;
+    wait 100ms;
+    assert door.position == 200.0 and not dcu.hardware.ioOut.bridgeTripped;
+  }
+  test 'Small voltage change crosses the inhibit threshold' of dcu {
+    send supply.terminal.batteryMv(9050);
+    wait 300ms;
+    assert not dcu.hardware.supply.undervoltage;
+    send supply.terminal.batteryMv(8955);
+    wait 350ms;
+    assert dcu.hardware.ioIn.reportedSupplyMv == 9050 and dcu.hardware.supply.supplyMv == 8955;
+    send driver.contacts.window(WindowRequest.manualDown);
+    wait 150ms;
+    assert not dcu.windows.window.permission.windowMotion and door.position == 200.0;
+    send supply.terminal.batteryMv(9500);
+    wait 150ms;
+    assert dcu.hardware.supply.undervoltage;
+    send supply.terminal.batteryMv(9505);
+    wait 150ms;
+    assert not dcu.hardware.supply.undervoltage and dcu.windows.window.permission.windowMotion;
+    assert door.motor.direction == MotorDirection.stop;
+  }
+  test 'Sleep neutralizes comfort outputs' of dcu {
+    send driver.contacts.mirror(MirrorRequest.left);
+    send driver.contacts.mirrorHeat(true);
+    wait 1400ms;
+    assert door.mirrorMotors.horizontal == -1 and door.heaterPercent > 0;
+    send driver.contacts.fold(FoldRequest.fold);
+    wait 100ms;
+    assert door.foldDrive == FoldRequest.fold;
+    wait 400ms;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep and dcu.lifecycle.ecuMode.outputsOff;
+    assert door.mirrorMotors.horizontal == 0 and door.mirrorMotors.vertical == 0;
+    assert door.foldDrive == FoldRequest.none and door.heaterPercent == 0;
+    send bcm.bus.vehicleStatus({
+      speedKph = 0.0; ignitionOn = true; rolling = 1;
+    });
+    wait 160ms;
+    assert not dcu.hardware.ioOut.sleeping and door.mirrorMotors.horizontal == 0;
+    send driver.contacts.mirror(MirrorRequest.right);
+    wait 100ms;
+    assert door.mirrorMotors.horizontal == 1;
+  }
+  test 'Crash with the bolt already open' of dcu {
+    /** Each pulse needs a fresh conversion even when the bolt never moves. */
+    wait 100ms;
+    send bcm.bus.crash(3);
+    wait 300ms;
+    send bcm.bus.crash(3);
+    wait 300ms;
+    assert dcu.access.lock.lockCycles == 2 and dcu.access.lock.failedPulses == 0;
+    var status: DtcStatus = tester.uds.readDtcStatus(10096647);
+    assert not status.confirmed and not status.testFailed;
+  }
+  test 'Crash at write-all completion' of dcu {
+    /** The crash and the final NVRAM reply arrive on the same logical tick. */
+    send bcm.bus.centralLock(LockRequest.lock);
+    wait 1524ms;
+    assert door.boltLocked;
+    send bcm.bus.crash(3);
+    wait 10ms;
+    assert door.lockDrive == LockDrive.unlockPulse and dcu.lifecycle.ecuMode.lastWake == WakeSource.can;
+    wait 260ms;
+    assert not door.boltLocked and not dcu.access.lock.locked and dcu.access.lock.failedPulses == 0;
+  }
+  test 'Retry a jam after interrupted locking' of dcu {
+    send bcm.bus.centralLock(LockRequest.lock);
+    wait 150ms;
+    assert door.boltLocked and not dcu.access.lock.locked;
+    door.jamLockActuator(true);
+    send bcm.bus.crash(3);
+    wait 280ms;
+    assert door.boltLocked and dcu.access.lock.locked and dcu.access.lock.failedPulses == 1;
+    door.jamLockActuator(false);
+    send bcm.bus.centralLock(LockRequest.unlock);
+    wait 280ms;
+    assert not door.boltLocked and not dcu.access.lock.locked;
+  }
+  test 'First sample at zero volts' of dcu {
+    send supply.terminal.batteryMv(0);
+    wait 300ms;
+    assert dcu.hardware.supply.undervoltage and not dcu.windows.window.permission.windowMotion;
+    var mv: uint = tester.uds.readData(64769);
+    assert mv == 0;
+  }
+  test 'Lock request during shutdown preparation' of dcu {
+    wait 1480ms;
+    send driver.contacts.lock(LockRequest.lock);
+    wait 350ms;
+    assert door.boltLocked and dcu.access.lock.locked and dcu.access.lock.failedPulses == 0;
+    assert door.lockDrive == LockDrive.idle and dcu.hardware.ioOut.pendingDrive == LockDrive.idle;
+    wait 1400ms;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep;
+  }
+  test 'Finish reversal before sleep' of dcu {
+    wait 1100ms;
+    send passenger.body.handInWindow(true);
+    send driver.contacts.window(WindowRequest.autoUp);
+    wait 1100ms;
+    assert dcu.windows.window.pinchReversals == 1;
+    assert door.motor.direction == MotorDirection.stop and door.position >= dcu.windows.antiPinch.pinchPosition + 280.0;
+  }
+  test 'Comfort close at shutdown entry' of dcu {
+    wait 1520ms;
+    send bcm.bus.comfortClose();
+    wait 750ms;
+    assert dcu.windows.window.oneTouchCloses == 1 and not dcu.vehicleLink.canIf.pendingClose;
+    assert door.position <= 6.0 and door.motor.direction == MotorDirection.stop;
+  }
+  test 'Comfort close at the sleep boundary' of dcu {
+    wait 1524ms;
+    send bcm.bus.comfortClose();
+    wait 750ms;
+    assert dcu.windows.window.oneTouchCloses == 1 and not dcu.vehicleLink.canIf.pendingClose;
+    assert door.position <= 6.0 and door.motor.direction == MotorDirection.stop;
+  }
+  test 'Resume mirror folding after sleep' of dcu {
+    wait 1400ms;
+    send driver.contacts.fold(FoldRequest.fold);
+    wait 400ms;
+    assert dcu.lifecycle.ecuMode.current == PowerMode.sleep and not door.mirrorFolded;
+    send driver.contacts.fold(FoldRequest.none);
+    send bcm.bus.centralLock(LockRequest.lock);
+    wait 1200ms;
+    assert door.boltLocked and door.mirrorFolded and dcu.comfort.mirror.foldTimeouts == 0;
+  }
+  associate bcm, door to 'Comfort close at shutdown entry', 'Comfort close at the sleep boundary';
+  associate bcm, tester to 'Crash with the bolt already open';
+  associate bcm, door to 'Crash at write-all completion', 'Retry a jam after interrupted locking';
+  associate supply, tester to 'First sample at zero volts';
+  associate driver, door to 'Lock request during shutdown preparation';
+  associate driver, passenger, door to 'Finish reversal before sleep';
+  associate driver, door, bcm to 'Resume mirror folding after sleep';
+  associate bcm, door to 'Crash wakes a locked door', 'Jammed unlock keeps the confirmed lock';
+  associate driver, door, supply, tester to 'Clear codes while supply stays low';
+  associate driver, door, supply to 'Small voltage change crosses the inhibit threshold';
+  associate driver, door, bcm to 'Sleep neutralizes comfort outputs';
   associate driver to 'Lock and unlock';
   associate bcm to 'Lock and unlock';
   associate driver to 'Close the window with one touch';
@@ -3981,30 +4515,31 @@ package DoorEcu {
   associate bcm to 'Lock actuator fault';
   associate tester to 'Lock actuator fault';
   associate door to 'Lock actuator fault';
-  satisfy 'Anti-pinch protection' by dcu.antiPinch;
-  satisfy 'Anti-pinch protection' by dcu.window;
-  satisfy 'One-touch close' by dcu.window;
-  satisfy 'Central locking' by dcu.lock;
-  satisfy 'Lock actuator supervision' by dcu.lock;
-  satisfy 'Speed-dependent auto-lock' by dcu.lock;
-  satisfy 'Crash unlock' by dcu.lock;
-  satisfy 'Crash unlock' by dcu.canIf;
-  satisfy 'Bus timeout substitution' by dcu.comMain;
-  satisfy 'Network-managed sleep' by dcu.ecuMode;
-  satisfy 'Network-managed sleep' by dcu.canIf;
-  satisfy 'Network-managed sleep' by dcu.nvm;
-  satisfy 'Fault memory' by dcu.dem;
-  satisfy 'Fault memory' by dcu.dcm;
-  satisfy 'Supply voltage protection' by dcu.supply;
-  satisfy 'Supply voltage protection' by dcu.window;
-  satisfy 'Window motor protection' by dcu.ioIn;
-  satisfy 'Window motor protection' by dcu.ioOut;
-  satisfy 'Window motor protection' by dcu.antiPinch;
-  satisfy 'Input debouncing' by dcu.switches;
-  satisfy 'Input debouncing' by dcu.latch;
-  satisfy 'Switch panel communication' by dcu.linIf;
-  satisfy 'Watchdog supervision' by dcu.wdgM;
-  satisfy 'Mirror auto-fold' by dcu.mirror;
+  satisfy 'Anti-pinch protection' by dcu.windows.antiPinch;
+  satisfy 'Anti-pinch protection' by dcu.windows.window;
+  satisfy 'One-touch close' by dcu.windows.window;
+  satisfy 'Central locking' by dcu.access.lock;
+  satisfy 'Lock actuator supervision' by dcu.access.lock;
+  satisfy 'Speed-dependent auto-lock' by dcu.access.lock;
+  satisfy 'Crash unlock' by dcu.access.lock;
+  satisfy 'Crash unlock' by dcu.vehicleLink.canIf;
+  satisfy 'Bus timeout substitution' by dcu.vehicleLink.comMain;
+  satisfy 'Network-managed sleep' by dcu.hardware.ioOut;
+  satisfy 'Network-managed sleep' by dcu.lifecycle.ecuMode;
+  satisfy 'Network-managed sleep' by dcu.vehicleLink.canIf;
+  satisfy 'Network-managed sleep' by dcu.persistence.nvm;
+  satisfy 'Fault memory' by dcu.diagnostics.dem;
+  satisfy 'Fault memory' by dcu.diagnostics.dcm;
+  satisfy 'Supply voltage protection' by dcu.hardware.supply;
+  satisfy 'Supply voltage protection' by dcu.windows.window;
+  satisfy 'Window motor protection' by dcu.hardware.ioIn;
+  satisfy 'Window motor protection' by dcu.hardware.ioOut;
+  satisfy 'Window motor protection' by dcu.windows.antiPinch;
+  satisfy 'Input debouncing' by dcu.panel.switches;
+  satisfy 'Input debouncing' by dcu.access.latch;
+  satisfy 'Switch panel communication' by dcu.panel.linIf;
+  satisfy 'Watchdog supervision' by dcu.lifecycle.wdgM;
+  satisfy 'Mirror auto-fold' by dcu.comfort.mirror;
   verify 'Anti-pinch protection' by 'Pinch reversal';
   verify 'Anti-pinch protection' by 'Pinch protection after an interrupted reversal';
   verify 'Anti-pinch protection' by 'Soft obstacle reverses';
@@ -4019,6 +4554,21 @@ package DoorEcu {
   verify 'Central locking' by 'Debounced switch and latch inputs';
   verify 'Central locking' by 'Crash unlocks a locked door';
   verify 'Lock actuator supervision' by 'Lock actuator fault';
+  verify 'Lock actuator supervision' by 'Jammed unlock keeps the confirmed lock';
+  verify 'Lock actuator supervision' by 'Crash with the bolt already open';
+  verify 'Lock actuator supervision' by 'Retry a jam after interrupted locking';
+  verify 'Crash unlock' by 'Crash at write-all completion';
+  verify 'Supply voltage protection' by 'First sample at zero volts';
+  verify 'Central locking' by 'Lock request during shutdown preparation';
+  verify 'Network-managed sleep' by 'Lock request during shutdown preparation';
+  verify 'Anti-pinch protection' by 'Finish reversal before sleep';
+  verify 'One-touch close' by 'Comfort close at shutdown entry';
+  verify 'One-touch close' by 'Comfort close at the sleep boundary';
+  verify 'Mirror auto-fold' by 'Resume mirror folding after sleep';
+  verify 'Crash unlock' by 'Crash wakes a locked door';
+  verify 'Network-managed sleep' by 'Sleep neutralizes comfort outputs';
+  verify 'Supply voltage protection' by 'Clear codes while supply stays low';
+  verify 'Supply voltage protection' by 'Small voltage change crosses the inhibit threshold';
   verify 'Crash unlock' by 'Crash unlocks a locked door';
   verify 'Speed-dependent auto-lock' by 'Auto-lock by speed';
   verify 'Mirror auto-fold' by 'Auto-lock by speed';

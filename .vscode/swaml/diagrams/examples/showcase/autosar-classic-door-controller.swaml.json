@@ -101,42 +101,42 @@
       "package": "DoorEcu",
       "name": "windowStates",
       "kind": "Flow",
-      "of": "dcu.window.control"
+      "of": "dcu.windows.window.control"
     },
     {
       "schema": "swaml-saved-view/1",
       "package": "DoorEcu",
       "name": "lockStates",
       "kind": "Flow",
-      "of": "dcu.lock.control"
+      "of": "dcu.access.lock.control"
     },
     {
       "schema": "swaml-saved-view/1",
       "package": "DoorEcu",
       "name": "modeStates",
       "kind": "Flow",
-      "of": "dcu.ecuMode.control"
+      "of": "dcu.lifecycle.ecuMode.control"
     },
     {
       "schema": "swaml-saved-view/1",
       "package": "DoorEcu",
       "name": "foldStates",
       "kind": "Flow",
-      "of": "dcu.mirror.foldControl"
+      "of": "dcu.comfort.mirror.foldControl"
     },
     {
       "schema": "swaml-saved-view/1",
       "package": "DoorEcu",
       "name": "antiPinchFlow",
       "kind": "Flow",
-      "of": "dcu.antiPinch.evaluate"
+      "of": "dcu.windows.antiPinch.evaluate"
     },
     {
       "schema": "swaml-saved-view/1",
       "package": "DoorEcu",
       "name": "writeAllFlow",
       "kind": "Flow",
-      "of": "dcu.nvm.writeAllJob"
+      "of": "dcu.persistence.nvm.writeAllJob"
     },
     {
       "schema": "swaml-saved-view/1",
@@ -145,25 +145,25 @@
       "kind": "Timing",
       "include": [
         {
-          "path": "dcu.ioIn.acquire"
+          "path": "dcu.hardware.ioIn.acquire"
         },
         {
-          "path": "dcu.ioIn.distribute"
+          "path": "dcu.hardware.ioIn.distribute"
         },
         {
-          "path": "dcu.antiPinch.evaluate"
+          "path": "dcu.windows.antiPinch.evaluate"
         },
         {
-          "path": "dcu.ioOut.driveWindow"
+          "path": "dcu.hardware.ioOut.driveWindow"
         },
         {
-          "path": "dcu.linIf.slot"
+          "path": "dcu.panel.linIf.slot"
         },
         {
-          "path": "dcu.comMain.rxMainFunction"
+          "path": "dcu.vehicleLink.comMain.rxMainFunction"
         },
         {
-          "path": "dcu.comMain.txMainFunction"
+          "path": "dcu.vehicleLink.comMain.txMainFunction"
         }
       ],
       "documentation": "The conversion-triggered sense, decide and actuate chain and the 20 ms LIN and CAN main functions."
